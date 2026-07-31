@@ -257,7 +257,7 @@ describe("shared contracts", () => {
       ocrProviders: [provider],
       requireNetworkOcrConfirmation: true,
       autoUpdateCheck: true,
-      reader_referenceOpenMode: "ask-each-time",
+      pdfOpenMode: "ask-each-time",
       resumeLastPage: true,
       pageNumberIndicator: "current-of-total",
       language: "zh-CN",
