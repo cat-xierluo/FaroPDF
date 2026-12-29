@@ -144,7 +144,9 @@ impl OcrJobQueue {
                 if job.completed_at.is_none() {
                     job.completed_at = Some(job.updated_at.clone());
                 }
-                if let Some(message) = job.progress.message.as_mut() {
+                if matches!(job.backend.as_str(), "paddleocr" | "mineru") {
+                    job.progress.message = Some("已取消本地 OCR 请求；已上传的数据无法撤回，远端处理状态未知。".to_string());
+                } else if let Some(message) = job.progress.message.as_mut() {
                     message.push_str("（已取消）");
                 } else {
                     job.progress.message = Some("已取消".to_string());
@@ -409,7 +411,7 @@ mod tests {
 
     #[test]
     fn redacts_paths_in_summary() {
-        let summary = redact_path("/Users/case/file, conf.pdf");
+        let summary = redact_path("/tmp/faropdf-fixture/file, conf.pdf");
         assert_eq!(summary.kind, "local-pdf");
         assert!(!summary.fingerprint.is_empty());
         assert_eq!(summary.redacted, "[path].pdf");
