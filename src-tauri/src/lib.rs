@@ -1845,6 +1845,13 @@ fn validate_ocr_request(request: &OcrCommandRequest) -> Result<(), String> {
         }
     }
 
+    // 云端实现发送完整文件；若只选择一些页面，绝不能把全卷作为代替。
+    if matches!(request.provider.provider_type.as_str(), "paddleocr" | "mineru")
+        && request.page_range.is_some()
+    {
+        return Err("当前联网 OCR 不能保证仅上传指定页，请先导出所选页为新 PDF。".to_string());
+    }
+
     let input_path = PathBuf::from(input_path);
     let output_path = request
         .output_path
@@ -2203,6 +2210,21 @@ mod ocr_bridge_tests {
     }
 
     #[test]
+    fn audit_cloud_ocr_rejects_partial_page_upload_before_dispatch() {
+        let error_message = "当前联网 OCR 不能保证仅上传指定页，请先导出所选页为新 PDF。";
+        for provider in [paddle_provider(), mineru_provider()] {
+            let mut request = default_ocr_request();
+            request.privacy_audit_record = Some(granted_ocr_privacy_audit(&provider.id, &provider.provider_type));
+            request.provider = provider;
+            request.network_consent_granted = true;
+            assert_eq!(validate_ocr_request(&request).expect_err("partial cloud request must fail closed"), error_message);
+            request.page_range = None;
+            validate_ocr_request(&request).expect("whole-document cloud request with consent is still allowed");
+        }
+        validate_ocr_request(&default_ocr_request()).expect("local OCR retains page selection");
+    }
+
+    #[test]
     fn rejects_cloud_ocr_without_consent_or_api_key_ref() {
         let mut missing_consent = default_ocr_request();
         missing_consent.provider = paddle_provider();
@@ -2261,6 +2283,7 @@ mod ocr_bridge_tests {
         );
 
         request.provider.endpoint = Some("http://127.0.0.1:8080/paddle".to_string());
+        request.page_range = None;
 
         validate_ocr_request(&request).expect("loopback http is allowed for debug");
     }
