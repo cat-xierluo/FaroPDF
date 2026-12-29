@@ -100,6 +100,7 @@ FaroPDF 是一个清亮、快速、法律材料友好的 PDF 阅读器。它要�
 - [x] 提供 OCR bridge，优先连接本地 Legal Skills / `ocrmypdf`（`start_ocr_job` 按 provider 分发到 `ocrmypdf` 子进程，DEC-030 / PR #18）。
 - [x] PaddleOCR / MinerU 等联网 OCR 需用户明确确认（`ocrPrivacyConsentGuard` notice/consent 双匹配 + 桥接 fingerprint/nonce/有效期，DEC-010 / PR #47）。
 - [x] OCR 任务后台运行，显示进度、后端、输出路径和失败原因（`createTauriOcrJobController` + `OcrJobList`，DEC-042 / PR #29）。
+- [ ] 取消 OCR 需实际停止本地进程、阻止迟到发布并保留终态（ISS-AUD-OCR-CANCEL-20261229，依赖 #92，候选待审）。
 - [ ] OCR 新输出安全硬化：无覆盖发布、解析校验与真实页数（ISS-AUD-OCR-20261229，候选已验证，待 PR 审查）。
 - [x] OCR 后生成双层 PDF，并执行文字搜索质量抽查（`extract_ocr_text` 调 `pdftotext` 抽取 + `OcrQualityReportView`，DEC-030 / DEC-050 / PR #33）。
 - [x] 支持只 OCR 指定页码范围（`startOcrJob` 请求体 `pageRange` 字段）。

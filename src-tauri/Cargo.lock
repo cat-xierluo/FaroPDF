@@ -1032,6 +1032,7 @@ name = "faropdf"
 version = "0.2.0"
 dependencies = [
  "keyring",
+ "libc",
  "lopdf",
  "serde",
  "serde_json",

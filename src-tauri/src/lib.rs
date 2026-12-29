@@ -15,6 +15,7 @@ use lopdf::Document;
 
 mod ocr_credentials;
 mod ocr_dispatch;
+mod ocr_process;
 mod ocr_queue;
 mod ocr_text_extract;
 mod scan_preprocess;
@@ -23,7 +24,9 @@ mod util;
 mod error;
 
 use ocr_credentials::{read_keychain_secret, resolve_credential_reference, CredentialResolution};
-use ocr_dispatch::{dispatch_ocr, OcrDispatchBackend, OcrDispatchError, OcrDispatchRequest};
+use ocr_dispatch::{dispatch_ocr_staged, OcrDispatchBackend, OcrDispatchError, OcrDispatchRequest};
+#[cfg(test)]
+use ocr_dispatch::dispatch_ocr;
 use ocr_queue::{
     current_iso_timestamp, empty_path_summary, redact_path, OcrJobQueue, OcrJobQueueState,
     OcrStoredJob, OcrStoredProgress, OcrStoredQualityCheck, OcrStoredQualitySummary,
@@ -1327,8 +1330,14 @@ async fn run_ocr_job(
     provider_label: String,
 ) {
     let started_at_ms = current_unix_millis();
+    let running_queue = queue.clone();
+    let running_id = job_id.clone();
     let dispatch_result = tauri::async_runtime::spawn_blocking(move || {
-        dispatch_ocr(&dispatch_request)
+        dispatch_ocr_staged(&dispatch_request, &|| {
+            running_queue.0.lock().ok()
+                .and_then(|guard| guard.get(&running_id))
+                .is_none_or(|job| job.status != "running")
+        })
     })
     .await;
 
@@ -1337,6 +1346,13 @@ async fn run_ocr_job(
     let Some(mut job) = guard.get(&job_id) else {
         return;
     };
+    // Cancellation and publication share the same queue lock: whichever
+    // obtains it first decides the terminal state. A cancelled job never
+    // publishes its staged file or gets overwritten by a late completion.
+    if job.status != "running" {
+        return;
+    }
+    let dispatch_result = dispatch_result.map(|result| result.and_then(|staged| staged.publish()));
 
     match dispatch_result {
         Ok(Ok(result)) => {
@@ -2725,6 +2741,100 @@ mod ocr_e2e_tests {
             started_at: Some(ocr_queue::current_iso_timestamp()),
             completed_at: None,
         }
+    }
+
+    #[test]
+    fn audit_cancel_inflight_cloud_ocr_stops_before_response_and_never_publishes() {
+        use std::{io::{Read, Write}, net::TcpListener, sync::mpsc, time::{Duration, Instant}};
+        const PDF: &[u8] = include_bytes!("../../tests/fixtures/expert/reference.pdf");
+        let dir = tempfile::tempdir().unwrap();
+        let input = dir.path().join("source.pdf");
+        let output = dir.path().join("result.pdf");
+        std::fs::write(&input, PDF).unwrap();
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let endpoint = format!("http://{}", listener.local_addr().unwrap());
+        let (ready_tx, ready_rx) = mpsc::channel();
+        let (release_tx, release_rx) = mpsc::channel();
+        let server = std::thread::spawn(move || {
+            let deadline = Instant::now() + Duration::from_secs(5);
+            let (mut stream, _) = loop {
+                match listener.accept() {
+                    Ok(connection) => break connection,
+                    Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
+                        assert!(Instant::now() < deadline, "curl failed to reach local mock");
+                        std::thread::sleep(Duration::from_millis(10));
+                    }
+                    Err(error) => panic!("mock accept failed: {error}"),
+                }
+            };
+            stream.set_nonblocking(false).unwrap();
+            stream.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+            let mut bytes = Vec::new();
+            let mut chunk = [0; 4096];
+            let header_end = loop {
+                let count = stream.read(&mut chunk).unwrap();
+                assert!(count > 0);
+                bytes.extend_from_slice(&chunk[..count]);
+                if let Some(index) = bytes.windows(4).position(|slice| slice == b"\r\n\r\n") {
+                    break index + 4;
+                }
+            };
+            let headers = String::from_utf8_lossy(&bytes[..header_end]).to_ascii_lowercase();
+            let content_length = headers.lines().find_map(|line| line.strip_prefix("content-length:"))
+                .unwrap().trim().parse::<usize>().unwrap();
+            if headers.contains("expect: 100-continue") {
+                stream.write_all(b"HTTP/1.1 100 Continue\r\n\r\n").unwrap();
+            }
+            while bytes.len() < header_end + content_length {
+                let count = stream.read(&mut chunk).unwrap();
+                assert!(count > 0);
+                bytes.extend_from_slice(&chunk[..count]);
+            }
+            ready_tx.send(()).unwrap();
+            let _ = release_rx.recv_timeout(Duration::from_secs(5));
+            // Cancellation should close/kill the local client long before this response.
+            let _ = write!(stream, "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", PDF.len());
+            let _ = stream.write_all(PDF);
+        });
+        let job_id = "audit-cancel-cloud".to_string();
+        let mut stored = running_stored_job(&job_id, input.to_str().unwrap(), output.to_str().unwrap());
+        stored.backend = "paddleocr".into();
+        stored.provider_id = "paddleocr".into();
+        stored.quality_check.enabled = false;
+        let quality = stored.quality_check.clone();
+        let queue = OcrJobQueueState(std::sync::Arc::new(Mutex::new(OcrJobQueue::new(dir.path().join("queue.json")))));
+        queue.0.lock().unwrap().upsert(stored).unwrap();
+        let dispatch = OcrDispatchRequest {
+            backend: OcrDispatchBackend::PaddleOcr,
+            input_path: input.to_string_lossy().into_owned(),
+            output_path: output.to_string_lossy().into_owned(),
+            page_range: None,
+            endpoint: Some(endpoint),
+            api_key: Some("mock-value".into()),
+        };
+        let running_queue = queue.clone();
+        let running_id = job_id.clone();
+        let (done_tx, done_rx) = mpsc::channel();
+        let runner = std::thread::spawn(move || {
+            tauri::async_runtime::block_on(run_ocr_job(running_queue, running_id, dispatch, quality, "Mock OCR".into()));
+            let _ = done_tx.send(());
+        });
+
+        ready_rx.recv_timeout(Duration::from_secs(5)).unwrap();
+        let cancelled = queue.0.lock().unwrap().cancel(&job_id).unwrap().unwrap();
+        assert_eq!(cancelled.status, "cancelled");
+        assert!(cancelled.progress.message.as_deref().unwrap().contains("远端处理状态未知"));
+        let stopped_before_response = done_rx.recv_timeout(Duration::from_secs(2)).is_ok();
+        let _ = release_tx.send(());
+        runner.join().unwrap();
+        server.join().unwrap();
+        let final_job = queue.0.lock().unwrap().get(&job_id).unwrap();
+        assert!(stopped_before_response, "cancelled OCR must not wait for network response");
+        assert_eq!(final_job.status, "cancelled");
+        assert!(!output.exists(), "cancelled OCR must not publish a result");
+        assert_eq!(std::fs::read(&input).unwrap(), PDF);
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 2);
     }
 
     #[test]
