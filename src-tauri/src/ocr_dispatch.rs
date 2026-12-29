@@ -6,9 +6,11 @@
 use std::{
     fs,
     path::{Path, PathBuf},
-    process::{Child, Command, Stdio},
+    process::Command,
     sync::atomic::{AtomicU32, Ordering},
 };
+
+use crate::ocr_process::{configure_cancellable_command, ensure_not_cancelled, wait_cancellable_child};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum OcrDispatchBackend {
@@ -52,6 +54,8 @@ pub struct OcrDispatchRequest {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum OcrDispatchError {
+    /// 调用方已取消，子进程与临时结果停止收口。
+    Cancelled,
     /// 必需的工具不可用；UI 需要引导用户安装。
     ToolMissing { tool: String, install_hint: String },
     /// 启动子进程失败。
@@ -71,6 +75,7 @@ pub enum OcrDispatchError {
 impl OcrDispatchError {
     pub fn short_message(&self) -> String {
         match self {
+            Self::Cancelled => "OCR 任务已取消。".to_string(),
             Self::ToolMissing { tool, install_hint } => {
                 format!("未检测到 {tool}，请{install_hint}。")
             }
@@ -98,13 +103,35 @@ pub struct OcrDispatchResult {
     pub output_size_bytes: u64,
 }
 
-/// 同步执行 OCR 任务。完成或失败后返回；调用方负责写入 job 队列状态。
-///
-/// 进度信号在测试环境使用 `progress_sink` 回调透传；生产路径用
-/// `child_stdin` / 共享计数器模拟「按页推进」对前端的可见度。
-pub fn dispatch_ocr(
+/// Validated result which is not yet visible at the destination. The queue
+/// owner publishes it only while the task is still running.
+pub(crate) struct OcrStagedResult {
+    temporary: tempfile::TempPath,
+    destination: PathBuf,
+    result: OcrDispatchResult,
+}
+
+impl OcrStagedResult {
+    pub(crate) fn publish(self) -> Result<OcrDispatchResult, OcrDispatchError> {
+        self.temporary.persist_noclobber(&self.destination)
+            .map_err(|_| output_failed("无法保存新 OCR 文件；请确认输出路径未被占用。"))?;
+        Ok(self.result)
+    }
+}
+
+#[cfg(test)]
+pub fn dispatch_ocr(request: &OcrDispatchRequest) -> Result<OcrDispatchResult, OcrDispatchError> {
+    dispatch_ocr_staged(request, &|| false)?.publish()
+}
+
+/// Run and validate OCR while polling the caller cancellation state. A returned
+/// stage is not published until the caller has atomically decided the job was
+/// not cancelled.
+pub(crate) fn dispatch_ocr_staged(
     request: &OcrDispatchRequest,
-) -> Result<OcrDispatchResult, OcrDispatchError> {
+    cancelled: &dyn Fn() -> bool,
+) -> Result<OcrStagedResult, OcrDispatchError> {
+    ensure_not_cancelled(cancelled)?;
     let destination = Path::new(&request.output_path);
     // 新输出策略：不能覆盖已存在的文件，包含指向原件的符号链接或硬链接。
     // 预检先失败，发布阶段再次以 no-clobber 保护并发写入。
@@ -124,12 +151,14 @@ pub fn dispatch_ocr(
     staged_request.output_path = staged.to_string_lossy().into_owned();
     match request.backend {
         OcrDispatchBackend::LocalOcrMyPdf | OcrDispatchBackend::LegalSkills => {
-            dispatch_local(&staged_request)?;
+            dispatch_local(&staged_request, cancelled)?;
         }
         OcrDispatchBackend::PaddleOcr | OcrDispatchBackend::MinerU => {
-            dispatch_cloud(&staged_request)?;
+            dispatch_cloud(&staged_request, cancelled)?;
         }
     }
+
+    ensure_not_cancelled(cancelled)?;
 
     // HTTP 200/进程退出 0 并不等于生成有效 PDF；JSON 错误页、空文件或损坏的
     // 文档不得公开为新 PDF，也不能让任务队列误报完成。
@@ -141,9 +170,12 @@ pub fn dispatch_ocr(
     }
     let output_size_bytes = fs::metadata(&staged)
         .map_err(|_| output_failed("无法读取临时 OCR 输出。"))?.len();
-    staged.persist_noclobber(destination)
-        .map_err(|_| output_failed("无法保存新 OCR 文件；请确认输出路径未被占用。"))?;
-    Ok(OcrDispatchResult { total_pages, output_size_bytes })
+    ensure_not_cancelled(cancelled)?;
+    Ok(OcrStagedResult {
+        temporary: staged,
+        destination: destination.to_path_buf(),
+        result: OcrDispatchResult { total_pages, output_size_bytes },
+    })
 }
 
 fn output_failed(message: &str) -> OcrDispatchError {
@@ -158,19 +190,17 @@ fn ensure_new_output(destination: &Path) -> Result<(), OcrDispatchError> {
     }
 }
 
-fn dispatch_local(request: &OcrDispatchRequest) -> Result<(), OcrDispatchError> {
+fn dispatch_local(request: &OcrDispatchRequest, cancelled: &dyn Fn() -> bool) -> Result<(), OcrDispatchError> {
     let language = ocr_language_argument(request.language.as_deref())
         .ok_or_else(|| OcrDispatchError::ProcessFailed { exit_code: None, message: "OCR 识别语言不受支持。".into() })?;
     let tool = "ocrmypdf";
     let mut command = build_local_command(request, language, Path::new(&request.output_path));
 
-    command
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::piped());
+    configure_cancellable_command(&mut command);
+    ensure_not_cancelled(cancelled)?;
 
     let output = match command.spawn() {
-        Ok(child) => wait_for_local_child(child, tool)?,
+        Ok(child) => wait_cancellable_child(child, cancelled)?,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
             return Err(OcrDispatchError::ToolMissing {
                 tool: tool.to_string(),
@@ -180,6 +210,71 @@ fn dispatch_local(request: &OcrDispatchRequest) -> Result<(), OcrDispatchError> 
         Err(error) => {
             return Err(OcrDispatchError::SpawnFailed {
                 command: tool.to_string(),
+                message: error.to_string(),
+            });
+        }
+    };
+
+    if !output.status.success() {
+        let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
+        return Err(OcrDispatchError::ProcessFailed {
+            exit_code: output.status.code(),
+            message: if stderr.is_empty() {
+                "未知错误。".to_string()
+            } else {
+                stderr
+            },
+        });
+    }
+
+    Ok(())
+}
+
+fn dispatch_cloud(request: &OcrDispatchRequest, cancelled: &dyn Fn() -> bool) -> Result<(), OcrDispatchError> {
+    let endpoint = request
+        .endpoint
+        .as_ref()
+        .ok_or_else(|| OcrDispatchError::CredentialMissing("缺少 endpoint。".to_string()))?;
+    let api_key = request
+        .api_key
+        .as_ref()
+        .ok_or_else(|| OcrDispatchError::CredentialMissing("缺少 API 凭证。".to_string()))?;
+    if api_key.trim().is_empty() {
+        return Err(OcrDispatchError::CredentialMissing(
+            "API 凭证为空字符串。".to_string(),
+        ));
+    }
+
+    let url = build_endpoint_url(endpoint, request.backend.as_str())?;
+    let mut command = Command::new("curl");
+    command.arg("--silent")
+        .arg("--show-error")
+        .arg("--fail-with-body")
+        .arg("--max-time")
+        .arg("600")
+        .arg("-X")
+        .arg("POST")
+        .arg("-H")
+        .arg(format!("Authorization: Bearer {api_key}"))
+        .arg("-F")
+        .arg(format!("file=@{}", &request.input_path))
+        .arg(&url)
+        .arg("-o")
+        .arg(&request.output_path);
+    configure_cancellable_command(&mut command);
+    ensure_not_cancelled(cancelled)?;
+
+    let output = match command.spawn() {
+        Ok(child) => wait_cancellable_child(child, cancelled)?,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            return Err(OcrDispatchError::ToolMissing {
+                tool: "curl".to_string(),
+                install_hint: "安装 curl 后重试".to_string(),
+            });
+        }
+        Err(error) => {
+            return Err(OcrDispatchError::NetworkFailed {
+                endpoint: url,
                 message: error.to_string(),
             });
         }
@@ -222,8 +317,8 @@ pub(crate) fn ocr_language_argument(language: Option<&str>) -> Option<&'static s
     }
 }
 
-// Stage in a private sibling directory, then publish with a no-replace hard link.
-// This also prevents symlink/hardlink aliases from overwriting an existing source.
+/// Stage in a private sibling directory, then publish with a no-replace hard link.
+/// Shared with scan preprocessing so a cleaned PDF never replaces an existing file.
 pub(crate) struct StagedOutput { dir: PathBuf, pub(crate) file: PathBuf }
 
 impl StagedOutput {
@@ -262,99 +357,6 @@ impl Drop for StagedOutput {
     }
 }
 
-fn wait_for_local_child(
-    mut child: Child,
-    tool: &str,
-) -> Result<std::process::Output, OcrDispatchError> {
-    use std::io::Read;
-
-    let mut stderr_buffer = String::new();
-    if let Some(mut stderr) = child.stderr.take() {
-        if let Err(error) = stderr.read_to_string(&mut stderr_buffer) {
-            return Err(OcrDispatchError::WaitFailed { message: error.to_string() });
-        }
-    }
-
-    let output = child
-        .wait_with_output()
-        .map_err(|error| OcrDispatchError::WaitFailed { message: error.to_string() })?;
-
-    if !output.status.success() && stderr_buffer.trim().is_empty() {
-        // 兜底：wait_with_output 不包含 stderr。
-        let _ = tool;
-    }
-
-    let mut combined = output;
-    if !stderr_buffer.is_empty() {
-        combined.stderr = stderr_buffer.into_bytes();
-    }
-    Ok(combined)
-}
-
-fn dispatch_cloud(request: &OcrDispatchRequest) -> Result<(), OcrDispatchError> {
-    let endpoint = request
-        .endpoint
-        .as_ref()
-        .ok_or_else(|| OcrDispatchError::CredentialMissing("缺少 endpoint。".to_string()))?;
-    let api_key = request
-        .api_key
-        .as_ref()
-        .ok_or_else(|| OcrDispatchError::CredentialMissing("缺少 API 凭证。".to_string()))?;
-    if api_key.trim().is_empty() {
-        return Err(OcrDispatchError::CredentialMissing(
-            "API 凭证为空字符串。".to_string(),
-        ));
-    }
-
-    let url = build_endpoint_url(endpoint, request.backend.as_str())?;
-    let output = Command::new("curl")
-        .arg("--silent")
-        .arg("--show-error")
-        .arg("--fail-with-body")
-        .arg("--max-time")
-        .arg("600")
-        .arg("-X")
-        .arg("POST")
-        .arg("-H")
-        .arg(format!("Authorization: Bearer {api_key}"))
-        .arg("-F")
-        .arg(format!("file=@{}", &request.input_path))
-        .arg(&url)
-        .arg("-o")
-        .arg(&request.output_path)
-        .output();
-
-    let output = match output {
-        Ok(output) => output,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-            return Err(OcrDispatchError::ToolMissing {
-                tool: "curl".to_string(),
-                install_hint: "安装 curl 后重试".to_string(),
-            });
-        }
-        Err(error) => {
-            return Err(OcrDispatchError::NetworkFailed {
-                endpoint: url,
-                message: error.to_string(),
-            });
-        }
-    };
-
-    if !output.status.success() {
-        let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
-        return Err(OcrDispatchError::ProcessFailed {
-            exit_code: output.status.code(),
-            message: if stderr.is_empty() {
-                "未知错误。".to_string()
-            } else {
-                stderr
-            },
-        });
-    }
-
-    Ok(())
-}
-
 fn build_endpoint_url(endpoint: &str, backend: &str) -> Result<String, OcrDispatchError> {
     let trimmed = endpoint.trim_end_matches('/');
     let path = match backend {
@@ -365,8 +367,7 @@ fn build_endpoint_url(endpoint: &str, backend: &str) -> Result<String, OcrDispat
     Ok(format!("{trimmed}{path}"))
 }
 
-/// 简易 PID 跟踪：用于 cancel_ocr_job。生产路径用子进程句柄；
-/// 这里提供共享计数器便于测试断言。
+/// 历史测试计数器；真实取消由 ocr_process 进程句柄与任务队列负责。
 #[derive(Debug, Default)]
 #[allow(dead_code)]
 pub struct OcrRunningProcesses {
@@ -390,49 +391,6 @@ impl OcrRunningProcesses {
 
 #[cfg(test)]
 mod tests {
-    #[test]
-    fn language_whitelist_preserves_default_and_rejects_cli_injection() {
-        use super::ocr_language_argument;
-        assert_eq!(ocr_language_argument(None), Some("chi_sim+eng"));
-        for language in ["chi_sim+eng", "chi_sim", "chi_tra+eng", "eng"] {
-            assert_eq!(ocr_language_argument(Some(language)), Some(language));
-        }
-        for language in ["", "eng --force-ocr", "--output-type", "eng+chi_sim"] {
-            assert_eq!(ocr_language_argument(Some(language)), None);
-        }
-    }
-    #[test]
-    fn selected_language_is_passed_as_one_ocrmypdf_argument() {
-        use super::{build_local_command, ocr_language_argument, OcrDispatchBackend, OcrDispatchRequest};
-        let request = OcrDispatchRequest { backend: OcrDispatchBackend::LocalOcrMyPdf, input_path: "/tmp/input.pdf".into(), output_path: "/tmp/output.pdf".into(), page_range: None, language: Some("eng".into()), endpoint: None, api_key: None };
-        let command = build_local_command(&request, ocr_language_argument(request.language.as_deref()).unwrap(), std::path::Path::new("/tmp/staged.pdf"));
-        let args: Vec<_> = command.get_args().map(|arg| arg.to_string_lossy().into_owned()).collect();
-        assert_eq!(&args[..2], &["-l", "eng"]);
-    }
-
-    #[test]
-    fn staged_output_never_replaces_existing_file_or_alias() {
-        use super::StagedOutput;
-        use std::fs;
-        let dir = std::env::temp_dir().join(format!("faropdf-ocr-publish-{}", std::process::id()));
-        fs::create_dir_all(&dir).unwrap();
-        let original = dir.join("original.pdf");
-        let alias = dir.join("alias.pdf");
-        fs::write(&original, b"original").unwrap();
-        fs::hard_link(&original, &alias).unwrap();
-        let staged = StagedOutput::new(&alias).unwrap();
-        fs::write(&staged.file, b"result").unwrap();
-        assert!(staged.publish(&alias).is_err());
-        assert_eq!(fs::read(&original).unwrap(), b"original");
-        let output = dir.join("new.pdf");
-        staged.publish(&output).unwrap();
-        assert_eq!(fs::read(&output).unwrap(), b"result");
-        drop(staged);
-        fs::remove_file(output).unwrap();
-        fs::remove_file(alias).unwrap();
-        fs::remove_file(original).unwrap();
-        fs::remove_dir(dir).unwrap();
-    }
     use super::*;
 
     // 使用真实 curl 和本机 HTTP fixture；绝不调用真实 OCR provider 或上传用户文档。
@@ -559,6 +517,63 @@ mod tests {
     }
 
     #[test]
+    fn language_whitelist_preserves_default_and_rejects_cli_injection() {
+        use super::ocr_language_argument;
+        assert_eq!(ocr_language_argument(None), Some("chi_sim+eng"));
+        for language in ["chi_sim+eng", "chi_sim", "chi_tra+eng", "eng"] {
+            assert_eq!(ocr_language_argument(Some(language)), Some(language));
+        }
+        for language in ["", "eng --force-ocr", "--output-type", "eng+chi_sim"] {
+            assert_eq!(ocr_language_argument(Some(language)), None);
+        }
+    }
+
+    #[test]
+    fn selected_language_is_passed_as_one_ocrmypdf_argument() {
+        use super::{build_local_command, ocr_language_argument, OcrDispatchBackend, OcrDispatchRequest};
+        let request = OcrDispatchRequest { backend: OcrDispatchBackend::LocalOcrMyPdf, input_path: "/tmp/input.pdf".into(), output_path: "/tmp/output.pdf".into(), page_range: None, language: Some("eng".into()), endpoint: None, api_key: None };
+        let command = build_local_command(&request, ocr_language_argument(request.language.as_deref()).unwrap(), std::path::Path::new("/tmp/staged.pdf"));
+        let args: Vec<_> = command.get_args().map(|arg| arg.to_string_lossy().into_owned()).collect();
+        assert_eq!(&args[..2], &["-l", "eng"]);
+    }
+
+    #[test]
+    fn staged_output_never_replaces_existing_file_or_alias() {
+        use super::StagedOutput;
+        use std::fs;
+        let dir = std::env::temp_dir().join(format!("faropdf-ocr-publish-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let original = dir.join("original.pdf");
+        let alias = dir.join("alias.pdf");
+        fs::write(&original, b"original").unwrap();
+        fs::hard_link(&original, &alias).unwrap();
+        let staged = StagedOutput::new(&alias).unwrap();
+        fs::write(&staged.file, b"result").unwrap();
+        assert!(staged.publish(&alias).is_err());
+        assert_eq!(fs::read(&original).unwrap(), b"original");
+        let output = dir.join("new.pdf");
+        staged.publish(&output).unwrap();
+        assert_eq!(fs::read(&output).unwrap(), b"result");
+        drop(staged);
+        fs::remove_file(output).unwrap();
+        fs::remove_file(alias).unwrap();
+        fs::remove_file(original).unwrap();
+        fs::remove_dir(dir).unwrap();
+    }
+
+    #[test]
+    fn audit_cancel_before_dispatch_does_not_create_output() {
+        let dir = tempfile::tempdir().unwrap();
+        let input = dir.path().join("source.pdf");
+        let output = dir.path().join("result.pdf");
+        fs::write(&input, SAMPLE_PDF).unwrap();
+        let request = cloud_request(&input, &output, "http://127.0.0.1:1".into());
+        assert!(matches!(dispatch_ocr_staged(&request, &|| true), Err(OcrDispatchError::Cancelled)));
+        assert!(!output.exists());
+        assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 1);
+    }
+
+    #[test]
     fn parses_known_backend_strings() {
         assert_eq!(
             OcrDispatchBackend::from_str("local-ocrmypdf"),
@@ -585,7 +600,7 @@ mod tests {
         assert_ne!(a, b);
         assert_eq!(counter.running(), 2);
     }
-    // ISS-NEW-M M5：OcrDispatchError 7 个失败变体的 short_message 文案覆盖。
+    // ISS-NEW-M M5：OcrDispatchError 各失败/取消变体的 short_message 文案覆盖。
     // 纯构造 + 字符串断言，不依赖 ocrmypdf/curl 等真实工具，CI 无工具环境稳定通过。
     #[test]
     fn short_message_for_tool_missing_includes_tool_and_hint() {
@@ -664,8 +679,9 @@ mod tests {
 
     #[test]
     fn short_message_is_distinct_across_all_variants() {
-        // 7 个变体的 short_message 应各不相同，防止文案回归到同一兜底
+        // 8 个变体的 short_message 应各不相同，防止文案回归到同一兜底
         let messages = vec![
+            OcrDispatchError::Cancelled.short_message(),
             OcrDispatchError::ToolMissing { tool: "t".into(), install_hint: "h".into() }.short_message(),
             OcrDispatchError::SpawnFailed { command: "c".into(), message: "m".into() }.short_message(),
             OcrDispatchError::WaitFailed { message: "m".into() }.short_message(),
@@ -675,7 +691,7 @@ mod tests {
             OcrDispatchError::ResponseDecodeFailed("m".into()).short_message(),
         ];
         let unique: std::collections::BTreeSet<&str> = messages.iter().map(|s| s.as_str()).collect();
-        assert_eq!(unique.len(), 7, "7 个变体文案应各不相同，实际不同数: {}", unique.len());
+        assert_eq!(unique.len(), 8, "8 个变体文案应各不相同，实际不同数: {}", unique.len());
     }
 
 }
