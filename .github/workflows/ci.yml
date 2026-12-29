@@ -69,7 +69,8 @@ jobs:
     # 真 standardFontDataUrl fetch（jsdom 用 legacy fake worker 覆盖不到，
     # QA-02「jsdom 过、真机崩」教训）。dev server 由脚本自起自灭。
     name: reader e2e (chromium real worker)
-    runs-on: ubuntu-latest
+    # Playwright 1.60.0 支持 Ubuntu 24.04；ubuntu-latest 升级到 26.04 后安装浏览器即失败。
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4

@@ -196,6 +196,11 @@ FaroPDF 特定的额外约束（不在 skill 里、必须保留）：
 
 ---
 
+### ISS-AUD-CI-20261229　Reader E2E 运行环境修复 [P1][候选待 PR 审查]
+
+- GitHub CI runner 的 ubuntu-latest 已变为 26.04，Playwright 1.60.0 无对应依赖安装支持，Reader E2E 在安装阶段失败（PR #92）。
+- 将 Reader E2E job 固定到锁定 Playwright 支持的 ubuntu-24.04；不改变业务代码或其他 job。云端实际结果由本 PR 的 CI 复验。
+
 ### ISS-QA-05　左侧边栏各 panel 颜色不统一　[P1]
 
 - **状态**：[已修复 main 8c5cc01 2026-08-04，10 个 --panel-* token 归一；GUI 实机确认留用户]　**类型**：视觉修复　**完成线**：符合 docs/DESIGN.md
