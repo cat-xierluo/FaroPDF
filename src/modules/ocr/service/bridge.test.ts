@@ -150,6 +150,20 @@ describe("OCR bridge service", () => {
     expect(result.errors).toContain("联网 OCR 需要本次隐私确认。");
   });
 
+  test.each([paddleProvider, mineruProvider])("refuses partial cloud OCR even with a matching consent", async (provider) => {
+    const service = createOcrBridgeService(backend);
+    const request = withCurrentPrivacyConsent({
+      inputPath: "/tmp/faropdf-fixtures/source.pdf",
+      providerId: provider.id,
+      pageRange: "1-2",
+    }, provider);
+    const context = { providers: [provider] };
+    const message = "当前联网 OCR 不能保证仅上传指定页，请先导出所选页为新 PDF。";
+    expect(service.validateRequest(request, context).errors).toContain(message);
+    await expect(service.startOcr(request, context)).rejects.toThrow(message);
+    expect(backend.startOcr).not.toHaveBeenCalled();
+  });
+
   test("forwards a redacted privacy audit record when cloud OCR carries current consent", async () => {
     const service = createOcrBridgeService(backend);
     const preparedRequest = {
@@ -157,7 +171,6 @@ describe("OCR bridge service", () => {
       outputPath: "/tmp/faropdf-fixtures/private/Cases/secret/source-ocr.pdf",
       outputStrategy: "new-layered-pdf" as const,
       providerId: "paddleocr",
-      pageRange: "2-4",
       qualityCheck: { enabled: false, samplePages: [], keywords: [] },
     };
     const notice = createOcrPrivacyNotice({
@@ -188,7 +201,7 @@ describe("OCR bridge service", () => {
         privacyAuditRecord: expect.objectContaining({
           providerId: "paddleocr",
           consentStatus: "granted",
-          pageRangeLabel: "2-4",
+          pageRangeLabel: "全部页面",
           outputStrategy: "new-layered-pdf",
         }),
       }),
