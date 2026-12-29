@@ -140,6 +140,12 @@ FaroPDF 特定的额外约束（不在 skill 里、必须保留）：
 
 ---
 
+### ISS-AUD-PDFJS-20261229　PDF.js 依赖安全升级 [P0][候选待 PR 审查]
+
+- 将精确依赖 pdfjs-dist 6.0.227 升级至已修订的 6.2.108（GHSA-hq66-cqwq-w95j）；不修改阅读器功能实现。
+- 生产依赖审计由 1 项 high 降至 0；typecheck / lint / build / 1504 单测 / 8 E2E 通过。
+- Chromium 实际 worker、正常/损坏 PDF、构建产物 DPR1/2、拖选及搜索通过（显式使用已安装 Chromium 159，非锁定 Playwright 自带版本）；锁定 Chromium CI 与 Windows / WKWebView 真机尚待验证。
+
 ### ISS-QA-03　界面 emoji 清理（统一换 lucide 图标）　[P1]
 
 - **状态**：[已修复 main 8c5cc01 2026-08-04，7 处 emoji → lucide；GUI 实机确认留用户]　**类型**：体验修复　**完成线**：grep 清零 + 视觉确认

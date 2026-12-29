@@ -24,6 +24,9 @@
 - **verify:prod-render 产物层门禁 + 前端构建戳（DEC-200）**：① 新增 `npm run verify:prod-render`（`scripts/verify-prod-render.mjs`）：vite preview（**build 产物**，非 dev server）+ chromium 真实 UI 打开 PDF → canvas 像素 + 「文字层可用」断言，外加 **Retina DPR=2 场景**（backing = css × dpr）——补齐既有三层门禁都不碰 build 产物的盲区；② vite define `__FAROPDF_BUILD_ID__` 构建戳 + 启动 console 打出：tauri 资产嵌入是压缩的，静态 grep 无法判产物新旧（实测二进制同时含新旧资产哈希），构建戳让真机 devtools 一眼确认嵌入版本——本轮真机排查第 1 轮即靠它排除「产物新旧不明」，拿到决定性 console。
 - **verification gate 机械门禁补齐（ISS-VERIF-01 / DEC-198）**：把 2026-08-05「自测纪律 + 验证体系」规范落成可执行命令。① 新增 `npm run verify:reader-e2e`（`scripts/verify-reader-e2e.mjs`）：自动起 dev server → chromium 真 module Worker 打开 `reference.pdf` 断言 `textLayerStatus="available"` + `corrupt.pdf` 抛 `InvalidPDFException`，专拦「jsdom 过、真机崩」的 QA-02 类回归；② 新增 `npm run etv:dev` / `etv:run`（`scripts/etv-faropdf.mjs`）：CDP 直连真实 Tauri WKWebView 的真机门禁（app-boots 断言 + 截图存档），连不上时明确失败并给降级指引；③ `.github/workflows/ci.yml` 首次上 main：PR/push 跑 typecheck + lint + test:e2e + build，外加独立 `reader-e2e` job（chromium 真 Worker，failure 上传 artifact）；④ `verification-gate` / `cross-agent-coordination` skill 补进 `.claude/skills/`，AGENTS.md 触发表与命令表同步为真实存在命令（`verify:ui-layout` 已于公开仓库准备时移除）；⑤ legal-skills worker 默认 verify 注入加 `test:e2e`。验证：`verify:reader-e2e` 实跑 PASS / lint 0 error / typecheck / test:e2e 7/7。
 
+### Security
+- **PDF.js 安全升级**（ISS-AUD-PDFJS-20261229）：锁定 pdfjs-dist 6.2.108（GHSA-hq66-cqwq-w95j），生产依赖审计无已报告漏洞。
+
 ### Known Issues
 - **真机文字层选不中（ISS-QA-24 代码已修复，待真机确认）**：文字层 DOM 已落地（ISS-QA-18），本地全门禁含新「真实拖选」断言全绿；打包 WKWebView 上用户此前仍选不中——本轮三层修复（翻页守卫 / 拖选重渲染抑制 / 显式 user-select）已入库并重建，待用户硬刷新后实测。若仍失败需 devtools Elements（确认 `.pdf-text-layer` span 存在）+ Console 红字定位。
 
