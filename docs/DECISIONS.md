@@ -321,7 +321,7 @@ FaroPDF 默认不覆盖用户打开的原始 PDF。批注、页面重排、OCR�
 - 日期：2026-06-02
 - 状态：已采纳
 
-FaroPDF 按 `/Users/maoking/Library/Application Support/maoscripts/skills/legal-skills/skills/project-init` 进行项目初始化校准。当前目录尚未 scaffold 代码，`project-init` 检测不到 `package.json`、`pyproject.toml` 等工程指示文件，因此使用默认 `development` profile。
+FaroPDF 按 `~/Library/Application Support/maoscripts/skills/legal-skills/skills/project-init` 进行项目初始化校准。当前目录尚未 scaffold 代码，`project-init` 检测不到 `package.json`、`pyproject.toml` 等工程指示文件，因此使用默认 `development` profile。
 
 本次初始化补齐：
 
@@ -2425,7 +2425,7 @@ FaroPDF 根目录在 ISS-021 / ISS-023 等多次迭代后散落 5 个配置文�
 - `vite.config.ts`
 - `vitest.config.ts`
 
-Folia 项目（`/Users/maoking/Library/Application Support/maoscripts/folia/`）的根目录只保留 4 份说明文档 + `LICENSE` + `index.html` + npm 锁文件，配置类（`tsconfig*.json` / `eslint.config.js` / `vite.config.ts` / `playwright.config.ts`）全部收束在 `config/` 子目录。本期对齐 Folia 风格。
+Folia 项目（`~/Library/Application Support/maoscripts/folia/`）的根目录只保留 4 份说明文档 + `LICENSE` + `index.html` + npm 锁文件，配置类（`tsconfig*.json` / `eslint.config.js` / `vite.config.ts` / `playwright.config.ts`）全部收束在 `config/` 子目录。本期对齐 Folia 风格。
 
 ### 2. 决策
 
@@ -4346,7 +4346,7 @@ DEC-101 把 ISS-060 / ISS-061 / ISS-064 阶段 1 集成 push 前，跑了一次�
 
 ### 背景
 
-用户提供参考项目 `/Users/maoking/Library/Application Support/maoscripts/参考项目/PDF-Guru` 让 FaroPDF 对照学习。spawn `Explore` agent 做了全功能领域对照调研（含已完成功能学习优化点）。
+用户提供参考项目 `~/Library/Application Support/maoscripts/参考项目/PDF-Guru` 让 FaroPDF 对照学习。spawn `Explore` agent 做了全功能领域对照调研（含已完成功能学习优化点）。
 
 ### 项目元信息
 
@@ -4418,7 +4418,7 @@ DEC-101 把 ISS-060 / ISS-061 / ISS-064 阶段 1 集成 push 前，跑了一次�
 - 调研 agent: `Explore` subagent_type，本次 turn 内 spawn
 - ISS-066 / 067 / 068 / 069 / 070 / 071 / 072（基于本调研新立）
 - DEC-102（v0.2 集成 + code review 修复）
-- 参考项目本地路径：`/Users/maoking/Library/Application Support/maoscripts/参考项目/PDF-Guru`
+- 参考项目本地路径：`~/Library/Application Support/maoscripts/参考项目/PDF-Guru`
 - 参考项目 GitHub：`kevin2li/PDF-Guru`
 
 ## DEC-104 Wave 1 multi-agent spawn 实战教训：claude -p batch 模式 autocompact thrash + spawn-worker `<` redirect bug
@@ -8068,3 +8068,11 @@ M5 异常态最终状态：文件损坏 ✅、密码 PDF ✅、权限不足 ✅�
 - **验证**：typecheck / 全量 136 文件 1504 用例 / test:e2e 8 / verify:reader-e2e / build + verify:prod-render（含新拖选断言 + DPR2）/ lint 全绿。**真机 WKWebView 待用户确认**——三层修复分别对应「选区被翻页销毁」「拖动卡死」「选择被样式引擎拒绝」三种互斥失败模式，覆盖面收敛。
 - **教训**：「存在可选 DOM」≠「用户可选」。Selection API 断言只能作为文字层存在性门禁；交互可用性必须用真实鼠标事件（CDP / Playwright mouse）断言——与 Folia mermaid「节点文字可见 + getBBox 非空」同理（断言功能结果，非元素存在）。
 - **Refs**：DEC-200（文字层落地链路）/ ISS-QA-18（文字层）/ ISS-QA-24 / ISS-061（选区工具条）/ Folia `docs/TASKS.md:266` mermaid-fidelity 教训
+
+
+## DEC-213 扫描预处理页码约束与无覆盖发布（2026-12-29）
+
+- **任务**：ISS-AUD-SCAN-20261229；云端基线 c647baf。扫描预处理选择页码必须约束真正的 PDF 改写范围。
+- **决策**：对页码按实际页数校验、去重；只处理所选页面，保留整份 PDF，进度与报告使用真实处理页数。无效或越界选择在写入前失败。输出采用目标目录的随机临时 PDF，重开并核对页数后无覆盖发布；拒绝已有目标及其文件别名，并保护并发同名输出。
+- **验证**：真实 Rust 测试先在基线复现 3 个缺陷；修复后新增 6 个回归全绿，包含选页、越界、原件硬/软链接及已有输出保护、并发发布；Rust 全量 115 项通过，真实本地 OCR 往返非跳过。
+- **非目标**：不改 OCR 派发逻辑、读者功能、方向检测及微倾斜等 plan-only 能力。

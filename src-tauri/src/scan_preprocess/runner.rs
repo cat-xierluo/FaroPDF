@@ -13,6 +13,7 @@
 //! - 微倾斜校正（`deskew`）：无栅格化能力，不修改任何内容。
 
 use std::{
+    collections::BTreeSet,
     path::{Path, PathBuf},
     sync::{Arc, Mutex},
     time::Instant,
@@ -70,6 +71,11 @@ pub fn run_scan_preprocess_job(
         Err(error) => return finalize_failure(&queue, &request.job_id, &error),
     };
     let total_pages = probe.total_pages;
+    let selected_pages = match resolve_selected_pages(request.page_range.as_deref(), total_pages) {
+        Ok(pages) => pages,
+        Err(error) => return finalize_failure(&queue, &request.job_id, &error),
+    };
+    let selected_count = selected_pages.len() as u32;
 
     update_progress(
         &queue,
@@ -77,13 +83,13 @@ pub fn run_scan_preprocess_job(
         ScanPreprocessStoredProgress {
             stage: "preprocessing".to_string(),
             completed_pages: 0,
-            total_pages,
-            message: Some(format!("共 {total_pages} 页，开始清洁处理。")),
+            total_pages: selected_count,
+            message: Some(format!("共 {total_pages} 页，本次处理 {selected_count} 页。")),
         },
         None,
     )?;
 
-    let outcome = match lopdf_apply(&input_path, &PathBuf::from(request.output_path.trim()), &probe, &request.options) {
+    let outcome = match lopdf_apply(&input_path, &PathBuf::from(request.output_path.trim()), &probe, &selected_pages, &request.options) {
         Ok(outcome) => outcome,
         Err(error) => return finalize_failure(&queue, &request.job_id, &error),
     };
@@ -93,8 +99,8 @@ pub fn run_scan_preprocess_job(
         &request.job_id,
         ScanPreprocessStoredProgress {
             stage: "writing-output".to_string(),
-            completed_pages: outcome.total_pages,
-            total_pages: outcome.total_pages,
+            completed_pages: outcome.processed_pages,
+            total_pages: outcome.processed_pages,
             message: Some("正在写入新 PDF…".to_string()),
         },
         None,
@@ -103,7 +109,7 @@ pub fn run_scan_preprocess_job(
     let elapsed_ms = started_at.elapsed().as_millis() as u64;
     let summary = ScanPreprocessStoredSummary {
         total_pages: outcome.total_pages,
-        processed_pages: outcome.total_pages,
+        processed_pages: outcome.processed_pages,
         rotated_pages: outcome.rotated_pages,
         deskewed_pages: outcome.deskewed_pages,
         split_pages: outcome.split_pages,
@@ -129,10 +135,36 @@ pub fn run_scan_preprocess_job(
     Ok(outcome)
 }
 
+/// 一页从 1 开始；重叠区间去重，任何越界或无效选择都在写入之前失败。
+fn resolve_selected_pages(raw: Option<&str>, total_pages: u32) -> Result<BTreeSet<u32>, String> {
+    let Some(raw) = raw else {
+        return Ok((1..=total_pages).collect());
+    };
+    let mut selected = BTreeSet::new();
+    let invalid = || "扫描预处理页码范围无效或超出文档页数。".to_string();
+    for part in raw.split(",").map(str::trim) {
+        let (start, end) = match part.split_once("-") {
+            Some((start, end)) => (start, end),
+            None => (part, part),
+        };
+        let start = start.parse::<u32>().map_err(|_| invalid())?;
+        let end = end.parse::<u32>().map_err(|_| invalid())?;
+        if start == 0 || end < start || end > total_pages {
+            return Err(invalid());
+        }
+        selected.extend(start..=end);
+    }
+    if selected.is_empty() {
+        return Err(invalid());
+    }
+    Ok(selected)
+}
+
 fn lopdf_apply(
     input_path: &Path,
     output_path: &Path,
     probe: &crate::scan_preprocess::pdf_probe::PdfProbe,
+    selected_pages: &BTreeSet<u32>,
     options: &ScanPreprocessStoredOptions,
 ) -> Result<PreprocessOutcome, String> {
     let mut doc = lopdf::Document::load(input_path)
@@ -150,13 +182,16 @@ fn lopdf_apply(
     };
     let _ = vote;
 
-    let mut rotated_pages: u32 = 0;
+    let rotated_pages: u32 = 0;
     let mut cropped_pages: u32 = 0;
     let mut blank_edges_cleared_pages: u32 = 0;
     let margin_px = options.blank_edge_margin_px;
     let trim_blank_edges = options.trim_blank_edges;
 
     for (page_index, page_id) in page_ids.iter().enumerate() {
+        if !selected_pages.contains(&(page_index as u32 + 1)) {
+            continue;
+        }
         if trim_blank_edges && margin_px > 0 {
             if apply_clean_edge(&mut doc, *page_id, margin_px)? {
                 blank_edges_cleared_pages += 1;
@@ -164,8 +199,6 @@ fn lopdf_apply(
             }
         }
         // 90 度方向检测在 plan-only 阶段不写 Rotate 字段；保留 vote 占位。
-        let _ = rotated_pages;
-        let _ = page_index;
     }
 
     let deskewed_pages: u32 = if options.deskew {
@@ -186,6 +219,7 @@ fn lopdf_apply(
 
     Ok(PreprocessOutcome {
         total_pages: probe.total_pages,
+        processed_pages: selected_pages.len() as u32,
         rotated_pages,
         deskewed_pages,
         split_pages,
@@ -382,6 +416,126 @@ mod tests {
         let _ = std::fs::remove_file(&input);
         let _ = std::fs::remove_file(&output);
         let _ = std::fs::remove_file(&queue_path);
+    }
+
+    fn scan_request(job_id: &str, input: &Path, output: &Path, page_range: Option<&str>) -> ScanPreprocessRunRequest {
+        let mut options = crate::scan_preprocess::queue::stored_options_default();
+        options.trim_blank_edges = true;
+        options.blank_edge_margin_px = 20;
+        ScanPreprocessRunRequest {
+            job_id: job_id.to_string(),
+            input_path: input.to_string_lossy().into_owned(),
+            output_path: output.to_string_lossy().into_owned(),
+            page_range: page_range.map(str::to_string),
+            options,
+        }
+    }
+
+    #[test]
+    fn audit_scan_page_range_only_crops_selected_page() {
+        let input = temp_pdf("audit-range");
+        let output = temp_output("audit-range");
+        let original = std::fs::read(&input).unwrap();
+        let (queue_path, queue) = queue_with_queued_job("audit-range", "scan-range", input.to_str().unwrap(), output.to_str().unwrap());
+        let outcome = run_scan_preprocess_job(queue.clone(), scan_request("scan-range", &input, &output, Some("2,2"))).unwrap();
+        let after = probe_pdf(&output).unwrap();
+        let unchanged = std::fs::read(&input).unwrap() == original;
+        let job = queue.lock().unwrap().get("scan-range").unwrap();
+        let summary = job.summary.unwrap();
+        let _ = std::fs::remove_file(&input);
+        let _ = std::fs::remove_file(&output);
+        let _ = std::fs::remove_file(&queue_path);
+
+        assert!(unchanged);
+        assert_eq!(outcome.total_pages, 2);
+        assert_eq!(outcome.cropped_pages, 1);
+        assert_eq!(after.pages[0].media_box, [0.0, 0.0, 612.0, 792.0]);
+        assert_eq!(after.pages[1].media_box, [15.0, 15.0, 597.0, 777.0]);
+        assert_eq!(summary.total_pages, 2);
+        assert_eq!(summary.processed_pages, 1);
+        assert_eq!(job.progress.completed_pages, 1);
+        assert_eq!(job.progress.total_pages, 1);
+    }
+
+    #[test]
+    fn audit_scan_out_of_bounds_range_does_not_publish() {
+        let input = temp_pdf("audit-bounds");
+        let output = temp_output("audit-bounds");
+        let original = std::fs::read(&input).unwrap();
+        let (queue_path, queue) = queue_with_queued_job("audit-bounds", "scan-bounds", input.to_str().unwrap(), output.to_str().unwrap());
+        let result = run_scan_preprocess_job(queue.clone(), scan_request("scan-bounds", &input, &output, Some("1-3")));
+        let had_output = output.exists();
+        let unchanged = std::fs::read(&input).unwrap() == original;
+        let job = queue.lock().unwrap().get("scan-bounds").unwrap();
+        let _ = std::fs::remove_file(&input);
+        let _ = std::fs::remove_file(&output);
+        let _ = std::fs::remove_file(&queue_path);
+
+        assert!(result.is_err());
+        assert!(!had_output);
+        assert!(unchanged);
+        assert_eq!(job.status, "failed");
+        assert!(job.summary.is_none());
+    }
+
+    #[test]
+    fn audit_scan_refuses_existing_output_and_source_alias() {
+        let input = temp_pdf("audit-existing");
+        let output = temp_output("audit-existing");
+        let original = std::fs::read(&input).unwrap();
+        std::fs::write(&output, b"existing output").unwrap();
+        let (queue_path, queue) = queue_with_queued_job("audit-existing", "scan-exists", input.to_str().unwrap(), output.to_str().unwrap());
+        let result = run_scan_preprocess_job(queue.clone(), scan_request("scan-exists", &input, &output, None));
+        let output_unchanged = std::fs::read(&output).unwrap() == b"existing output";
+        let job = queue.lock().unwrap().get("scan-exists").unwrap();
+        let _ = std::fs::remove_file(&output);
+        let _ = std::fs::remove_file(&queue_path);
+
+        std::fs::hard_link(&input, &output).unwrap();
+        let (queue_path, queue) = queue_with_queued_job("audit-alias", "scan-alias", input.to_str().unwrap(), output.to_str().unwrap());
+        let alias_result = run_scan_preprocess_job(queue.clone(), scan_request("scan-alias", &input, &output, None));
+        let source_unchanged = std::fs::read(&input).unwrap() == original;
+        let alias_job = queue.lock().unwrap().get("scan-alias").unwrap();
+        let _ = std::fs::remove_file(&output);
+        let _ = std::fs::remove_file(&queue_path);
+        let _ = std::fs::remove_file(&input);
+
+        assert!(result.is_err());
+        assert!(output_unchanged);
+        assert_eq!(job.status, "failed");
+        assert!(alias_result.is_err());
+        assert!(source_unchanged);
+        assert_eq!(alias_job.status, "failed");
+    }
+
+    #[test]
+    fn audit_scan_range_parser_deduplicates_and_rejects_malformed_parts() {
+        assert_eq!(resolve_selected_pages(None, 3).unwrap(), BTreeSet::from([1, 2, 3]));
+        assert_eq!(resolve_selected_pages(Some("1-2,2,3"), 3).unwrap(), BTreeSet::from([1, 2, 3]));
+        for invalid in ["", "0", "3-2", "1,,2", "1-", "4", "1-4294967295"] {
+            assert!(resolve_selected_pages(Some(invalid), 3).is_err(), "{invalid}");
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn audit_scan_refuses_source_symlink() {
+        let dir = tempfile::tempdir().unwrap();
+        let input = dir.path().join("source.pdf");
+        let output = dir.path().join("alias.pdf");
+        make_minimal_pdf().save(&input).unwrap();
+        let original = std::fs::read(&input).unwrap();
+        std::os::unix::fs::symlink(&input, &output).unwrap();
+        let (queue_path, queue) = queue_with_queued_job("audit-symlink", "scan-symlink", input.to_str().unwrap(), output.to_str().unwrap());
+        let result = run_scan_preprocess_job(queue.clone(), scan_request("scan-symlink", &input, &output, None));
+        let job = queue.lock().unwrap().get("scan-symlink").unwrap();
+        let _ = std::fs::remove_file(&queue_path);
+
+        assert!(result.is_err());
+        assert_eq!(std::fs::read(&input).unwrap(), original);
+        assert!(std::fs::symlink_metadata(&output).unwrap().file_type().is_symlink());
+        assert_eq!(job.status, "failed");
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 2);
     }
 
     #[test]

@@ -679,6 +679,8 @@ Foundation Gate 已落地以下边界，后续 worker 默认只修改自己任�
 - 水印、Bates 编号、页码和批注扁平化默认输出新 PDF。
 - 覆盖原文件必须由用户显式选择并二次确认。
 
+扫描预处理仅对请求选择的有效页码执行实际页面改写，保留全卷页数；报告分别记录总页数和处理页数。输出通过同目录临时 PDF 重开及页数校验后无覆盖发布（DEC-213）。
+
 ## OCR bridge
 
 OCR 不直接内置到前端。前端 `src/modules/ocr/service/bridge.ts` 通过 `createTauriOcrBridgeBackend()` 调 `invoke("start_ocr_job", { request })`；后端 `src-tauri/src/ocr_dispatch.rs` 真实 spawn `ocrmypdf` 子进程（`OcrDispatchBackend::LocalOcrMyPdf`）并按 provider 分发到 PaddleOCR / MinerU HTTPS endpoint（DEC-095 / 修订自 DEC-050 之前的 bridge/stub 描述）。已落地边界：

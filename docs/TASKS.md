@@ -298,6 +298,12 @@ FaroPDF 特定的额外约束（不在 skill 里、必须保留）：
 - 待排查：Toolbar mode 段 / ContextToolbar（annotate L4）/ AnnotationToolbar 渲染挂载点 + CSS 布局；可能浮动/错位。
 - 验收：批注工具在批注 mode 的 L4 工具条位置，不浮在左上角。
 
+#### ISS-AUD-SCAN-20261229　扫描预处理输出与页码安全 [P0][候选待 PR 审查]
+
+- 基线复现：既有输出或原件文件别名可被覆盖；指定页码仍裁剪全部页面；越界页码被当作成功。
+- 仅修改扫描预处理 runner 与 PDF 输出，严格限定并去重页码、拒绝越界，验证新 PDF 后无覆盖发布，真实报告已处理页数。见 DEC-213。
+- 新增 6 项 Rust 回归，基线 3 项失败、修复后全量 115 项通过；真实本地 OCR 往返非跳过。真机及 Windows 待验。
+
 #### ISS-QA-08　批注有二级菜单、编辑没有（不一致）　[P1][已排查 2026-08-14，非 bug]
 - 现象：批注按钮有二级菜单（形状 submenu 等），编辑按钮没有。
 - 待排查：Toolbar annotate/edit mode 按钮的二级菜单注册（commands.ts submenu）；edit mode 是否应有 L4（文本/图像/链接/隐藏）。
