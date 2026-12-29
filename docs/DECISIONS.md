@@ -2,7 +2,7 @@
 
 ## 主题索引
 
-> 本节是历史主题索引，正文当前已到 DEC-218。旧索引存在漏项/重复编号，完整唯一性由机械门禁核验（doc-curator `decisions-id-unique` / `decisions-dec-numbering-continuous` / `context_truth`，见 DEC-204）。2026-08-29 ISS-AUD-01 已补登 DEC-201、合并 DEC-196 两段同号、恢复 DEC-122/138、登记 DEC-060 撤销 tombstone；其余编号不得据此推断连续或完整。
+> 本节是历史主题索引，正文当前已到 DEC-219。旧索引存在漏项/重复编号，完整唯一性由机械门禁核验（doc-curator `decisions-id-unique` / `decisions-dec-numbering-continuous` / `context_truth`，见 DEC-204）。2026-08-29 ISS-AUD-01 已补登 DEC-201、合并 DEC-196 两段同号、恢复 DEC-122/138、登记 DEC-060 撤销 tombstone；其余编号不得据此推断连续或完整。
 
 ### 项目奠基与策略
 - DEC-001 项目命名为 FaroPDF
@@ -233,6 +233,7 @@
 - DEC-216 v0.3.1 更新阻断热修与旧批注兼容（2026-12-30）
 - DEC-217 文档工具侧栏、空白标签和内置版本简报（2026-12-30）
 - DEC-218 OCR 派发输出在验证后无覆盖发布（2026-12-29）
+- DEC-219 联网 OCR 传输范围必须明确（2026-12-29）
 
 ### DOC维护
 - DEC-058 官网 / 文档站入口迁出到 personal-site 仓（跨仓 cleanup）
@@ -8338,3 +8339,10 @@ v0.3.0 Apple 芯片托管 runner 三次调度失败。三平台打包改用 GitH
 - **决策**：本地、联网 OCR 共用同目录随机临时 PDF，拒绝既有输出及其文件别名，进程结束后用 lopdf 解析并检查非零页数，再以 tempfile 无覆盖发布；并发同名写入时失败，不覆盖。普通失败时清理临时产物。
 - **验证**：真实 curl + 仅本机 HTTP fixture 验证合法 PDF、无效 JSON、空响应和 HTTP 失败；原件、硬/软链接及既有输出保护。真实 ocrmypdf + pdftotext 合成扫描件往返通过。随 v0.4.0 候选合入后复跑全量 Rust 与前端门禁；未调用真实云 OCR 服务，Windows 与 Tauri GUI 未验证。
 - **边界**：仅处理 OCR 输出发布，不调整 provider 协议、扫描预处理、阅读界面、批注或队列取消合同。
+
+## DEC-219 联网 OCR 传输范围必须明确（2026-12-29）
+
+- **任务**：ISS-AUD-CLOUD-RANGE-20261229。当前云 provider 的传输合同仅支持整份输入 PDF；用户指定页码时，前端与 Rust IPC 均 fail-closed，禁止实际派发，隐私提示准确说明整份文件传输。
+- **行为**：需要指定页联网 OCR 时先导出所选页形成独立 PDF 再重新授权；本地 OCR 的页码参数仍有效，整份联网 OCR 既有 consent 检查不放宽。
+- **验证**：真实 Rust 验证函数及 mock 前端 bridge 先复现问题，再验证两种云 provider 拒绝、不会调用 backend、整份/本地行为不回归；Rust 110、前端 1506、E2E 8 项通过。本次不连接真实 provider。
+- **边界**：不修改 OCR 输出、安全依赖与 reader 实现；更完整的授权目的地绑定、时效和取消合同另行审计。
