@@ -22,3 +22,4 @@ url = "2"
 lopdf = { version = "0.41", default-features = false }
 tauri-plugin-updater = "2.10.1"
 keyring = "3"
+tempfile = "3.27"

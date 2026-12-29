@@ -1,6 +1,7 @@
 ## 未发版
 
 ### Fixed
+- **OCR 输出保护（ISS-AUD-OCR-20261229）**：本地与联网 OCR 均先写临时 PDF，验证后才发布为新文件；不覆盖现存文件，失败不留下伪 PDF，任务返回真实输出页数。
 - **真机文字选不中三层修复 +「真实拖选」门禁（ISS-QA-24，2026-08-15）**：文字层落地（ISS-QA-18）且产物层断言全过后，真机仍反馈「无法选中文字」——产物层诊断一切正常（38 span、user-select auto、程序化框选成功），矛盾根源是**程序化 Range 选区不经过 hit-testing**，证明不了用户鼠标真能选。三个确定性缺陷：① single/double 模式下整页 click 都当翻页（`handlePageClick`）——拖选文字松手必触发 click→翻页，页面切换立即销毁选区，且点文字本身也翻页；现双守卫：selection 非空不翻页 + 点击落在文字层上不翻页（点空白才翻）。② `usePdfTextSelection` 监听 selectionchange 每次都 setBounds → 整棵 AppShell 重渲染，拖动中每 mousemove 一次——真机 WKWebView 上拖选卡顿/「选不动」；现拖选进行中（mousedown→mouseup）抑制 setState + 值等价跳过，顺带修了点击空白后工具条残留（collapsed/0×0 选区现在正确收起）。③ `.pdf-text-layer` 及其 span 显式 `-webkit-user-select/user-select: text`（CSS 规范里 auto 在祖先为 none 时计算为 none，显式声明消除宿主全局样式/引擎继承差异）+ canvas/page-container 显式 `z-index:0` 防御 WKWebView 堆叠规则差异。门禁升级：`verify:prod-render` 新增**真实拖选断言**——chromium CDP `mouse.down→分步 move→up` 走原生选择路径（实跑从标题拖到正文选中 387 字符），从此「能不能选中」类验收不再依赖程序化 Range（它抓不到「覆盖层挡鼠标 / click 翻页销毁选区」类 bug）；ReaderCanvas 补翻页守卫单测 3 条。真机 WKWebView 待用户实测确认。
 
 ### Added
