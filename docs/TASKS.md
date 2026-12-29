@@ -220,6 +220,12 @@ FaroPDF 特定的额外约束（不在 skill 里、必须保留）：
 
 ---
 
+### ISS-AUD-RUST-CI-20261229　Rust 后端与本地 OCR CI [P1][候选待 PR 审查]
+
+- 现有 CI 仅运行前端测试，后端文件、IPC、队列与 OCR 的 Rust 回归无法在 PR 阶段阻断。
+- 新增独立 Rust workflow：锁文件构建、单线程测试、原生 Tauri 依赖与真实 OCR 工具安装、合成扫描件生成、禁止 OCR 集成静默跳过。保留现有前端 workflow。
+- 验收以本 PR 的 GitHub Actions Rust job 实际退出状态和非跳过的 OCR 往返为准；不要求真实第三方 OCR API。
+
 ### ISS-QA-06　设置页面入口不见了　[P0]
 
 - **状态**：[已修复 main 13974db 2026-08-04，工具栏常驻齿轮 + 原生菜单 settings-open；GUI 实机确认留用户]　**类型**：缺陷修复　**完成线**：behavior-complete
