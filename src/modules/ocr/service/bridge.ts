@@ -204,6 +204,11 @@ function createProviderAdapter(
         errors.push("OCR Provider 类型与 adapter 不匹配。");
       }
 
+      // 当前网络 adapter 上传的是整个输入文件，不支持按页传输。
+      if (transport === "cloud-api" && request.pageRange != null) {
+        errors.push("当前联网 OCR 不能保证仅上传指定页，请先导出所选页为新 PDF。");
+      }
+
       if (isNetworkOcrProvider(provider)) {
         if (request.networkConsentGranted !== true) {
           errors.push("联网 OCR 需要用户明确确认。");

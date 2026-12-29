@@ -304,6 +304,12 @@ FaroPDF 特定的额外约束（不在 skill 里、必须保留）：
 - 验收：批注/编辑入口的二级菜单行为一致（按 DESIGN，都有或都无）。
 - **排查结论（2026-08-14 PM）**：非 bug，是功能成熟度差异。`Toolbar.tsx:168-178` T 编辑按钮硬编码 `disabled` + `title="内容编辑引擎尚未接入"`（无 onClick，不切 mode），edit mode 5 命令（pdf-edit-content/add-text/add-image/add-link/redact）全 `availability:"planned"`（引擎未接入，依赖 ISS-015 PDF 直接编辑，暂缓）。批注有二级菜单/L4 因批注工具已实装（AnnotationToolbar highlight/underline/形状）；编辑无菜单因编辑引擎未实装——强行给 edit 加二级菜单会违反 fail-closed（给未实装功能伪造入口）。待 ISS-015 落地后 edit 自然获得菜单，一致性自动达成。当前 T 按钮 disabled+tooltip 已是正确 fail-closed，无需改代码。
 
+#### ISS-AUD-CLOUD-RANGE-20261229　联网 OCR 传输范围 [P0][候选待 PR 审查]
+
+- 当前联网 provider 传输整份 PDF，不具备按页上传能力；范围受限的请求不可进入真正的派发。
+- 前端与 Tauri 请求双层拒绝指定页的联网 OCR，隐私提示明确整份文件传输；提示先导出所选页。保留本地按页 OCR 和已获同意的整份云 OCR。见 DEC-214。
+- 基线 Rust 1 项、前端 2 项回归失败；修复后 Rust 110、前端 1506、E2E 8 项通过，不调用真实云 OCR 服务。
+
 #### ISS-QA-09　导出二级菜单很怪　[P1][已修复 55364a1 2026-08-05，随 QA-12 去重理顺]
 - 现象：导出二级菜单视觉/结构怪。
 - 待排查：导出 submenu 注册 + 渲染；对照 reader-reference 导出菜单。
