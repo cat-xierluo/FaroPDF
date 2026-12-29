@@ -4,6 +4,7 @@
 //! state machine can stay focused on persistence.
 
 use std::{
+    fs,
     path::{Path, PathBuf},
     process::{Child, Command, Stdio},
     sync::atomic::{AtomicU32, Ordering},
@@ -104,20 +105,64 @@ pub struct OcrDispatchResult {
 pub fn dispatch_ocr(
     request: &OcrDispatchRequest,
 ) -> Result<OcrDispatchResult, OcrDispatchError> {
+    let destination = Path::new(&request.output_path);
+    // 新输出策略：不能覆盖已存在的文件，包含指向原件的符号链接或硬链接。
+    // 预检先失败，发布阶段再次以 no-clobber 保护并发写入。
+    ensure_new_output(destination)?;
+    let parent = destination.parent()
+        .filter(|path| !path.as_os_str().is_empty())
+        .unwrap_or_else(|| Path::new("."));
+    // 与目标位于同一文件系统；TempPath drop 清理普通错误退出留下的临时产物。
+    // 关闭初始文件句柄，外部 OCR 工具可在 Windows 上正常写入。
+    let staged = tempfile::Builder::new()
+        .prefix(".faropdf-ocr-")
+        .suffix(".pdf")
+        .tempfile_in(parent)
+        .map_err(|_| output_failed("无法创建临时 OCR 输出。"))?
+        .into_temp_path();
+    let mut staged_request = request.clone();
+    staged_request.output_path = staged.to_string_lossy().into_owned();
     match request.backend {
         OcrDispatchBackend::LocalOcrMyPdf | OcrDispatchBackend::LegalSkills => {
-            dispatch_local(request)
+            dispatch_local(&staged_request)?;
         }
-        OcrDispatchBackend::PaddleOcr | OcrDispatchBackend::MinerU => dispatch_cloud(request),
+        OcrDispatchBackend::PaddleOcr | OcrDispatchBackend::MinerU => {
+            dispatch_cloud(&staged_request)?;
+        }
+    }
+
+    // HTTP 200/进程退出 0 并不等于生成有效 PDF；JSON 错误页、空文件或损坏的
+    // 文档不得公开为新 PDF，也不能让任务队列误报完成。
+    let document = lopdf::Document::load(&staged)
+        .map_err(|_| OcrDispatchError::ResponseDecodeFailed("OCR 未生成可解析的 PDF。".into()))?;
+    let total_pages = document.get_pages().len() as u32;
+    if total_pages == 0 {
+        return Err(OcrDispatchError::ResponseDecodeFailed("OCR 输出 PDF 无页面。".into()));
+    }
+    let output_size_bytes = fs::metadata(&staged)
+        .map_err(|_| output_failed("无法读取临时 OCR 输出。"))?.len();
+    staged.persist_noclobber(destination)
+        .map_err(|_| output_failed("无法保存新 OCR 文件；请确认输出路径未被占用。"))?;
+    Ok(OcrDispatchResult { total_pages, output_size_bytes })
+}
+
+fn output_failed(message: &str) -> OcrDispatchError {
+    OcrDispatchError::ResponseDecodeFailed(message.to_string())
+}
+
+fn ensure_new_output(destination: &Path) -> Result<(), OcrDispatchError> {
+    match fs::symlink_metadata(destination) {
+        Ok(_) => Err(output_failed("输出 PDF 已存在，请选择新的输出路径。")),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(_) => Err(output_failed("无法检查 OCR 输出路径。")),
     }
 }
 
-fn dispatch_local(request: &OcrDispatchRequest) -> Result<OcrDispatchResult, OcrDispatchError> {
+fn dispatch_local(request: &OcrDispatchRequest) -> Result<(), OcrDispatchError> {
     let language = ocr_language_argument(request.language.as_deref())
         .ok_or_else(|| OcrDispatchError::ProcessFailed { exit_code: None, message: "OCR 识别语言不受支持。".into() })?;
     let tool = "ocrmypdf";
-    let staged = StagedOutput::new(Path::new(&request.output_path))?;
-    let mut command = build_local_command(request, language, &staged.file);
+    let mut command = build_local_command(request, language, Path::new(&request.output_path));
 
     command
         .stdin(Stdio::null())
@@ -152,13 +197,7 @@ fn dispatch_local(request: &OcrDispatchRequest) -> Result<OcrDispatchResult, Ocr
         });
     }
 
-    staged.publish(Path::new(&request.output_path))?;
-    let output_path = Path::new(&request.output_path);
-    let output_size_bytes = std::fs::metadata(output_path).map(|meta| meta.len()).unwrap_or(0);
-    Ok(OcrDispatchResult {
-        total_pages: 0,
-        output_size_bytes,
-    })
+    Ok(())
 }
 
 fn build_local_command(request: &OcrDispatchRequest, language: &'static str, output: &Path) -> Command {
@@ -252,7 +291,7 @@ fn wait_for_local_child(
     Ok(combined)
 }
 
-fn dispatch_cloud(request: &OcrDispatchRequest) -> Result<OcrDispatchResult, OcrDispatchError> {
+fn dispatch_cloud(request: &OcrDispatchRequest) -> Result<(), OcrDispatchError> {
     let endpoint = request
         .endpoint
         .as_ref()
@@ -313,18 +352,7 @@ fn dispatch_cloud(request: &OcrDispatchRequest) -> Result<OcrDispatchResult, Ocr
         });
     }
 
-    let output_path = Path::new(&request.output_path);
-    if !output_path.exists() {
-        return Err(OcrDispatchError::ResponseDecodeFailed(
-            "云端响应未生成有效 PDF。".to_string(),
-        ));
-    }
-
-    let output_size_bytes = std::fs::metadata(output_path).map(|meta| meta.len()).unwrap_or(0);
-    Ok(OcrDispatchResult {
-        total_pages: 0,
-        output_size_bytes,
-    })
+    Ok(())
 }
 
 fn build_endpoint_url(endpoint: &str, backend: &str) -> Result<String, OcrDispatchError> {
@@ -406,6 +434,129 @@ mod tests {
         fs::remove_dir(dir).unwrap();
     }
     use super::*;
+
+    // 使用真实 curl 和本机 HTTP fixture；绝不调用真实 OCR provider 或上传用户文档。
+    fn cloud_fixture(status: &str, body: &[u8]) -> (String, std::thread::JoinHandle<()>) {
+        use std::io::{Read, Write};
+        use std::net::TcpListener;
+        use std::time::Duration;
+
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let endpoint = format!("http://{}", listener.local_addr().unwrap());
+        let body = body.to_vec();
+        let status = status.to_string();
+        let thread = std::thread::spawn(move || {
+            let deadline = std::time::Instant::now() + Duration::from_secs(10);
+            let (mut stream, _) = loop {
+                match listener.accept() {
+                    Ok(connection) => break connection,
+                    Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
+                        assert!(std::time::Instant::now() < deadline, "curl never reached test server");
+                        std::thread::sleep(Duration::from_millis(10));
+                    }
+                    Err(error) => panic!("test listener failed: {error}"),
+                }
+            };
+            stream.set_nonblocking(false).unwrap();
+            stream.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+            let mut request = Vec::new();
+            let mut chunk = [0; 4096];
+            let header_end = loop {
+                let count = stream.read(&mut chunk).unwrap();
+                assert!(count > 0, "incomplete HTTP request");
+                request.extend_from_slice(&chunk[..count]);
+                if let Some(index) = request.windows(4).position(|part| part == b"\r\n\r\n") {
+                    break index + 4;
+                }
+            };
+            let headers = String::from_utf8_lossy(&request[..header_end]).to_ascii_lowercase();
+            assert!(headers.starts_with("post /ocr/pdf "));
+            let content_length = headers.lines()
+                .find_map(|line| line.strip_prefix("content-length:"))
+                .unwrap().trim().parse::<usize>().unwrap();
+            if headers.contains("expect: 100-continue") {
+                stream.write_all(b"HTTP/1.1 100 Continue\r\n\r\n").unwrap();
+            }
+            while request.len() < header_end + content_length {
+                let count = stream.read(&mut chunk).unwrap();
+                assert!(count > 0, "incomplete HTTP request body");
+                request.extend_from_slice(&chunk[..count]);
+            }
+            write!(stream, "HTTP/1.1 {status}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",body.len()).unwrap();
+            stream.write_all(&body).unwrap();
+        });
+        (endpoint, thread)
+    }
+
+    fn cloud_request(input: &Path, output: &Path, endpoint: String) -> OcrDispatchRequest {
+        OcrDispatchRequest {
+            backend: OcrDispatchBackend::PaddleOcr,
+            input_path: input.to_string_lossy().to_string(),
+            output_path: output.to_string_lossy().to_string(),
+            page_range: None,
+            language: None,
+            endpoint: Some(endpoint),
+            api_key: Some("mock-value".into()),
+        }
+    }
+
+    const SAMPLE_PDF: &[u8] = include_bytes!("../../tests/fixtures/expert/reference.pdf");
+
+    #[test]
+    fn cloud_success_publishes_real_pdf_and_page_count() {
+        let dir = tempfile::tempdir().unwrap();
+        let input = dir.path().join("source.pdf");
+        let output = dir.path().join("result.pdf");
+        fs::write(&input, SAMPLE_PDF).unwrap();
+        let (endpoint, server) = cloud_fixture("200 OK", SAMPLE_PDF);
+        let result = dispatch_ocr(&cloud_request(&input, &output, endpoint)).unwrap();
+        server.join().unwrap();
+        assert_eq!(fs::read(output).unwrap(), SAMPLE_PDF);
+        assert_eq!(fs::read(input).unwrap(), SAMPLE_PDF);
+        assert_eq!(result.total_pages, 5);
+        assert_eq!(result.output_size_bytes, SAMPLE_PDF.len() as u64);
+        assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 2);
+    }
+
+    #[test]
+    fn cloud_error_or_invalid_response_never_leaves_output() {
+        let dir = tempfile::tempdir().unwrap();
+        let input = dir.path().join("source.pdf");
+        let output = dir.path().join("result.pdf");
+        fs::write(&input, SAMPLE_PDF).unwrap();
+        for (status, body) in [("200 OK", b"{\"error\":true}".as_slice()), ("500 Error", b"error".as_slice()), ("200 OK", b"".as_slice())] {
+            let (endpoint, server) = cloud_fixture(status, body);
+            let result = dispatch_ocr(&cloud_request(&input, &output, endpoint));
+            server.join().unwrap();
+            assert!(result.is_err());
+            assert!(!output.exists());
+            assert_eq!(fs::read(&input).unwrap(), SAMPLE_PDF);
+            assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 1);
+        }
+    }
+
+    #[test]
+    fn refuses_existing_output_and_aliases_without_dispatching() {
+        let dir = tempfile::tempdir().unwrap();
+        let input = dir.path().join("source.pdf");
+        let output = dir.path().join("result.pdf");
+        fs::write(&input, SAMPLE_PDF).unwrap();
+        fs::write(&output, b"existing").unwrap();
+        let endpoint = "http://127.0.0.1:1".to_string();
+        assert!(dispatch_ocr(&cloud_request(&input, &output, endpoint.clone())).is_err());
+        assert_eq!(fs::read(&output).unwrap(), b"existing");
+        let alias = dir.path().join("source-alias.pdf");
+        fs::hard_link(&input, &alias).unwrap();
+        assert!(dispatch_ocr(&cloud_request(&input, &alias, endpoint.clone())).is_err());
+        #[cfg(unix)]
+        {
+            let link = dir.path().join("source-link.pdf");
+            std::os::unix::fs::symlink(&input, &link).unwrap();
+            assert!(dispatch_ocr(&cloud_request(&input, &link, endpoint)).is_err());
+        }
+        assert_eq!(fs::read(&input).unwrap(), SAMPLE_PDF);
+    }
 
     #[test]
     fn parses_known_backend_strings() {
