@@ -389,8 +389,8 @@ impl StagedOutput {
 
 impl Drop for StagedOutput {
     fn drop(&mut self) {
-        let _ = std::fs::remove_file(&self.file);
-        let _ = std::fs::remove_dir(&self.dir);
+        // Private 0700 directory owned by this job; also removes bridge/report helpers.
+        let _ = std::fs::remove_dir_all(&self.dir);
     }
 }
 
