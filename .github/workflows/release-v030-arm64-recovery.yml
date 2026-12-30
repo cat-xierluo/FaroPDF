@@ -1,0 +1,128 @@
+name: FaroPDF v0.3.0 Apple silicon recovery
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-v0.3.0
+  cancel-in-progress: false
+
+jobs:
+  sign-verified-arm64:
+    if: github.ref == 'refs/heads/main' && github.repository == 'cat-xierluo/FaroPDF'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      actions: read
+    env:
+      RELEASE_TAG: v0.3.0
+      EXPECTED_COMMIT: 2df51e460ee078a81549a34c4ce638022705551b
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: v0.3.0
+          persist-credentials: false
+      - name: Verify fixed release and exact local fallback artifacts
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_COMMIT"
+          test "$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/52715050086" --jq '.status')" = "completed"
+          test "$(gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --json isDraft,tagName --jq '(.isDraft and .tagName == "v0.3.0")')" = "true"
+          mkdir -p recovery
+          gh release download "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --pattern "FaroPDF_aarch64.app.tar.gz" --pattern "FaroPDF_0.3.0_aarch64.dmg" --pattern "FaroPDF_x64.app.tar.gz*" --pattern "FaroPDF_0.3.0_x64-setup.exe*" --dir recovery
+          if gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name' | grep -Fxq 'FaroPDF_aarch64.app.tar.gz.sig'; then
+            gh release download "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --pattern 'FaroPDF_aarch64.app.tar.gz.sig' --dir recovery
+          fi
+          cd recovery
+          printf '%s\n' 'c398540ac7c46e4831f0012e96eea6e0d9b94557000e2554a44deb21f3d02574  FaroPDF_aarch64.app.tar.gz' '104bd89e10470c3228db1596f032137d7c22aba8815d8a9c7a86d025cfd88ddb  FaroPDF_0.3.0_aarch64.dmg' '1a364a2b724e35d9880cf28cf5272178f32a6a74f16bcc0ee97d60bf9e07bc1f  FaroPDF_x64.app.tar.gz' '2714607fbc55c7b1d7eb29709ec83a4163be0cfe9823cb7413d51e3d5ed1ede7  FaroPDF_x64.app.tar.gz.sig' 'ccf12fcd250041121c7e3228c00a260f2852bdc93c1ef2aa91e232e413165ace  FaroPDF_0.3.0_x64-setup.exe' '66dba425bca5ec84553d2022b563a53805334fa0c89c1503510885587dca47f7  FaroPDF_0.3.0_x64-setup.exe.sig' | sha256sum -c -
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Install locked dependencies
+        run: pnpm install --frozen-lockfile
+      - name: Sign only the verified Apple silicon updater archive
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          TAURI_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          printf '%s\n' 'c398540ac7c46e4831f0012e96eea6e0d9b94557000e2554a44deb21f3d02574  recovery/FaroPDF_aarch64.app.tar.gz' | sha256sum -c -
+          if [ ! -e recovery/FaroPDF_aarch64.app.tar.gz.sig ]; then
+            pnpm exec tauri signer sign recovery/FaroPDF_aarch64.app.tar.gz
+          fi
+          test -s recovery/FaroPDF_aarch64.app.tar.gz.sig
+      - name: Verify all three actual updater signatures
+        run: |
+          set -euo pipefail
+          if ! command -v minisign >/dev/null; then
+            timeout 120 sudo apt-get install -y minisign
+          fi
+          python3 - <<'PYVERIFY'
+          import base64, json, subprocess
+          from pathlib import Path
+          root=Path("recovery")
+          config=json.loads(Path("src-tauri/tauri.conf.json").read_text())
+          key=root/"updater.pub"
+          key.write_bytes(base64.b64decode(config["plugins"]["updater"]["pubkey"], validate=True))
+          for name in ("FaroPDF_aarch64.app.tar.gz", "FaroPDF_x64.app.tar.gz", "FaroPDF_0.3.0_x64-setup.exe"):
+              path=root/name
+              signature=root/(name+".minisig")
+              signature.write_bytes(base64.b64decode((root/(name+".sig")).read_text().strip(), validate=True))
+              subprocess.run(["minisign","-Vm",str(path),"-p",str(key),"-x",str(signature)],check=True)
+          PYVERIFY
+      - name: Generate complete updater manifest
+        env:
+          FAROPDF_SIGNATURE_DIR: recovery
+          FAROPDF_UPDATE_VERSION: 0.3.0
+          FAROPDF_UPDATE_TAG: v0.3.0
+          FAROPDF_UPDATE_NOTES: FaroPDF 0.3.0
+          FAROPDF_UPDATE_REPO: https://github.com/cat-xierluo/FaroPDF
+          FAROPDF_MANIFEST_OUTPUT: latest.json
+          FAROPDF_REQUIRE_PLATFORMS: darwin-aarch64,darwin-x86_64,windows-x86_64
+        run: |
+          set -euo pipefail
+          pnpm run updater:manifest
+          python3 - <<'PYMANIFEST'
+          import json
+          from pathlib import Path
+          root=Path("recovery")
+          manifest=json.loads(Path("latest.json").read_text())
+          assets={"darwin-aarch64":"FaroPDF_aarch64.app.tar.gz","darwin-x86_64":"FaroPDF_x64.app.tar.gz","windows-x86_64":"FaroPDF_0.3.0_x64-setup.exe"}
+          assert manifest["version"].lstrip("v")=="0.3.0" and set(manifest["platforms"])==set(assets)
+          for platform,name in assets.items():
+              entry=manifest["platforms"][platform]
+              assert entry["url"]==f"https://github.com/cat-xierluo/FaroPDF/releases/download/v0.3.0/{name}"
+              assert entry["signature"].strip()==(root/(name+".sig")).read_text().strip()
+          PYMANIFEST
+      - name: Upload only signature and manifest to verified draft
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_COMMIT"
+          test "$(git ls-remote --exit-code origin 'refs/tags/v0.3.0^{}' | cut -f1)" = "$EXPECTED_COMMIT"
+          test "$(gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --json isDraft,tagName --jq '(.isDraft and .tagName == "v0.3.0")')" = "true"
+          mkdir -p recheck
+          gh release download "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --pattern "FaroPDF_aarch64.app.tar.gz" --pattern "FaroPDF_0.3.0_aarch64.dmg" --dir recheck
+          (cd recheck && printf '%s\n' 'c398540ac7c46e4831f0012e96eea6e0d9b94557000e2554a44deb21f3d02574  FaroPDF_aarch64.app.tar.gz' '104bd89e10470c3228db1596f032137d7c22aba8815d8a9c7a86d025cfd88ddb  FaroPDF_0.3.0_aarch64.dmg' | sha256sum -c -)
+          test "$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/52715050086" --jq '.status')" = "completed"
+          if gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name' | grep -Fxq 'FaroPDF_aarch64.app.tar.gz.sig'; then
+            gh release download "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --pattern 'FaroPDF_aarch64.app.tar.gz.sig' --dir recheck
+            cmp recovery/FaroPDF_aarch64.app.tar.gz.sig recheck/FaroPDF_aarch64.app.tar.gz.sig
+          else
+            gh release upload "$RELEASE_TAG" recovery/FaroPDF_aarch64.app.tar.gz.sig --repo "$GITHUB_REPOSITORY"
+          fi
+          test "$(gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --json isDraft --jq .isDraft)" = "true"
+          gh release upload "$RELEASE_TAG" latest.json --repo "$GITHUB_REPOSITORY" --clobber
+          echo "Draft retained for standard signature and isolated upgrade verification."
