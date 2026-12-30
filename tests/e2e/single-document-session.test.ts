@@ -453,6 +453,8 @@ describe("ISS-DOC-02 多文档 DocumentSession 生命周期（production）", ()
       // 回 Welcome：dropzone 出现、文件身份复位、画布全部释放
       await waitForCount(page, "welcome-dropzone", 1);
       await waitForText(page, "status-bar-file", "未打开文档");
+      // Welcome 与 PDF.js 异步清理属不同阶段；最终必须释放所有画布。
+      await page.waitForFunction(() => document.querySelectorAll("canvas").length === 0, undefined, { timeout: 5000 });
       const footprint = await measureDomFootprint(page);
       expect(footprint.canvases).toBe(0);
       expect(footprint.pdfPages).toBe(0);

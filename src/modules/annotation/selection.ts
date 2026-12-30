@@ -71,12 +71,20 @@ export function selectedText(root: HTMLElement, views: PdfPageViewport[], rotati
       if (node === selected.endContainer) slice.setEnd(node, selected.endOffset);
       if (slice.collapsed) continue;
       const text = slice.toString();
-      const span = node.parentElement?.closest("span")?.getBoundingClientRect();
+      const element = node.parentElement?.closest("span");
+      const span = element?.getBoundingClientRect();
       const run = span && bounds(paperPoint(frame, paper, span.left, span.top), paperPoint(frame, paper, span.right, span.bottom));
+      const boxes = Array.from(slice.getClientRects());
+      // PDF.js 的单个 span 是完整文字 run。完整选中时，以 span 实测框为准，
+      // 避免不同平台 Range 字体度量产生的边缘偏差，旋转和缩放后仍能对齐。
+      const fullRun = element?.childNodes.length === 1 && element.firstChild === node &&
+        slice.startContainer === node && slice.endContainer === node &&
+        slice.startOffset === 0 && slice.endOffset === node.textContent?.length &&
+        boxes.length === 1 && run && run.width > 0 && run.height > 0;
       let first: PdfRect | undefined;
-      for (const box of slice.getClientRects()) {
+      for (const box of boxes) {
         if (!box.width || !box.height) continue;
-        const r = bounds(paperPoint(frame, paper, box.left, box.top), paperPoint(frame, paper, box.right, box.bottom));
+        const r = fullRun ? { ...run } : bounds(paperPoint(frame, paper, box.left, box.top), paperPoint(frame, paper, box.right, box.bottom));
         if (r.width < .05 || r.height < .05) continue;
         // 浏览器会把中文字体的上下留白算入 Range。在未旋转的 PDF 空间内按文字层行高收紧，
         // 保留局部选字宽度，避免高亮跨行、下划线落到下一行。

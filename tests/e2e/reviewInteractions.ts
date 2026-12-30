@@ -93,14 +93,32 @@ export async function exerciseReview(page: Page) {
   expect(await darkInk(page, box)).toBeGreaterThan(ink * .85);
   async function aligned() {
     await paint(page);
+    // 缩放时文字层异步重建，等待真实对齐（保留 2px 上限）。
+    await page.waitForFunction(() => {
+      const target = Array.from(document.querySelectorAll(".pdf-text-layer span"))
+        .find(el => el.textContent?.includes("全文检索目录"));
+      const mark = document.querySelector(".pdf-page .page-container [data-mark-type=highlight] rect");
+      if (!target || !mark) return false;
+      const a = target.getBoundingClientRect(), b = mark.getBoundingClientRect();
+      return (["x", "y", "width", "height"] as const).every(key => Math.abs(a[key] - b[key]) < 2);
+    }, undefined, { timeout: 5000 });
     const target = (await title.boundingBox())!, mark = (await rect.boundingBox())!;
     for (const key of ["x", "y", "width", "height"] as const) {
-      expect(Math.abs(target[key] - mark[key])).toBeLessThan(2);
+      expect(Math.abs(target[key] - mark[key]), `高亮 ${key} 对齐`).toBeLessThan(2);
     }
   }
   await aligned();
   await click(page, "顺时针旋转");
+  await paper.locator('.pdf-text-layer[data-main-rotation="90"] span').filter({ hasText: "全文检索目录" }).first().waitFor();
+  const rotatedWidth = (await paper.boundingBox())!.width;
+  const priorZoom = await page.locator(".zoom-control").innerText();
   await click(page, "放大");
+  await page.waitForFunction(({ width, zoom }) => {
+    const paper = document.querySelector(".pdf-page .page-container");
+    const level = document.querySelector(".zoom-control");
+    return !!paper?.querySelector('.pdf-text-layer[data-main-rotation="90"] span') &&
+      paper.getBoundingClientRect().width > width + 1 && level?.textContent?.trim() !== zoom.trim();
+  }, { width: rotatedWidth, zoom: priorZoom }, { timeout: 5000 });
   await aligned();
   await click(page, "逆时针旋转");
   await click(page, "批注");
