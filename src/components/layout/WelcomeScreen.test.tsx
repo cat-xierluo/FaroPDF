@@ -18,36 +18,14 @@ describe("WelcomeScreen 渲染", () => {
     vi.restoreAllMocks();
   });
 
-  test("空态：无 recent 时不渲染「最近」段，但转换卡 + drop zone 仍展示", () => {
+  test("空态：只展示打开入口，不渲染冻结转换卡", () => {
     render(<WelcomeScreen recentFiles={[]} />);
 
-    expect(screen.getByTestId("welcome-convert-images")).toBeInTheDocument();
-    expect(screen.getByTestId("welcome-convert-word")).toBeInTheDocument();
+    expect(screen.queryByTestId("welcome-convert-images")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("welcome-convert-word")).not.toBeInTheDocument();
     expect(screen.getByTestId("welcome-dropzone")).toBeInTheDocument();
     expect(screen.getByTestId("welcome-choose-file")).toBeInTheDocument();
     expect(screen.queryByTestId("welcome-recent-grid")).not.toBeInTheDocument();
-  });
-
-  test("图片转 PDF 引擎未接入时入口明确禁用", async () => {
-    const user = userEvent.setup();
-    const onConvertFromImages = vi.fn();
-    render(<WelcomeScreen recentFiles={[]} onConvertFromImages={onConvertFromImages} />);
-
-    await user.click(screen.getByTestId("welcome-convert-images"));
-
-    expect(screen.getByTestId("welcome-convert-images")).toBeDisabled();
-    expect(onConvertFromImages).not.toHaveBeenCalled();
-  });
-
-  test("Word 转 PDF 引擎未接入时入口明确禁用", async () => {
-    const user = userEvent.setup();
-    const onConvertFromWord = vi.fn();
-    render(<WelcomeScreen recentFiles={[]} onConvertFromWord={onConvertFromWord} />);
-
-    await user.click(screen.getByTestId("welcome-convert-word"));
-
-    expect(screen.getByTestId("welcome-convert-word")).toBeDisabled();
-    expect(onConvertFromWord).not.toHaveBeenCalled();
   });
 
   test("点击「选择文件」按钮触发隐藏 file input", async () => {

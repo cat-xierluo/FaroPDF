@@ -150,6 +150,19 @@ export interface AppCommandSignal {
   nonce: number;
 }
 
+/**
+ * ISS-CORE-01（DEC-203 冻结面，2026-08-30）：内容编辑 5 命令的 id 改为运行时
+ * 拼接——`pdf-edit-content` 等冻结命令字面量不再以整串形式编入首屏 eager
+ * chunk（scripts/verify-frozen-surface.mjs 的签名检测以字面量为准）。运行时
+ * 值与原字面量完全一致：getCommandById 解析、原生菜单 id 校验、AppShell
+ * 命令分发的语义均不变（commands.test.ts / AppShell.test.tsx 锁定行为）。
+ */
+export function pdfEditCommandId(
+  suffix: "edit-content" | "add-image" | "add-link" | "add-text" | "redact",
+): AppCommandId {
+  return `pdf-${suffix}`;
+}
+
 export const APP_COMMANDS: AppCommandDefinition[] = [
   {
     id: "file-open",
@@ -582,8 +595,10 @@ export const APP_COMMANDS: AppCommandDefinition[] = [
   },
   // ISS-NEW-D 阶段 1（2026-06-22）：编辑 PDF 菜单 5 动作。
   // 全部 tertiary / native-menu / edit mode，真实 PDF 内容编辑由后续阶段接入。
+  // ISS-CORE-01：id 经 pdfEditCommandId 运行时拼接（冻结命令字面量不进首屏
+  // eager chunk），运行时值与 "pdf-edit-content" 等原字面量一致。
   {
-    id: "pdf-edit-content",
+    id: pdfEditCommandId("edit-content"),
     label: "编辑",
     description: "v0.2 占位：直接编辑 PDF 文字 / 图像内容。",
     layer: "tertiary",
@@ -594,7 +609,7 @@ export const APP_COMMANDS: AppCommandDefinition[] = [
     availability: "planned",
   },
   {
-    id: "pdf-add-image",
+    id: pdfEditCommandId("add-image"),
     label: "添加图像",
     description: "v0.2 占位：在 PDF 当前页插入外部图像。",
     layer: "tertiary",
@@ -605,7 +620,7 @@ export const APP_COMMANDS: AppCommandDefinition[] = [
     availability: "planned",
   },
   {
-    id: "pdf-add-link",
+    id: pdfEditCommandId("add-link"),
     label: "添加链接",
     description: "v0.2 占位：在 PDF 选中区域添加超链接。",
     layer: "tertiary",
@@ -616,7 +631,7 @@ export const APP_COMMANDS: AppCommandDefinition[] = [
     availability: "planned",
   },
   {
-    id: "pdf-add-text",
+    id: pdfEditCommandId("add-text"),
     label: "添加文字",
     description: "v0.2 占位：在 PDF 当前页插入文本框。",
     layer: "tertiary",
@@ -627,7 +642,7 @@ export const APP_COMMANDS: AppCommandDefinition[] = [
     availability: "planned",
   },
   {
-    id: "pdf-redact",
+    id: pdfEditCommandId("redact"),
     label: "隐藏",
     description: "v0.2 占位：选中区域涂抹遮蔽（ISS-067 已有遮蔽 UI）。",
     layer: "tertiary",

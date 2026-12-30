@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactElement } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactElement } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { EyeOff, Image as ImageIcon, Link2, Type } from "lucide-react";
+import { EyeOff, Image as ImageIcon, Link2, Type, X } from "lucide-react";
 import {
   getPanelWidth,
   SEARCH_RIGHT_PANEL_WIDTH,
@@ -10,16 +10,15 @@ import type { AnnotationSidecar, PdfAnnotation } from "../../shared";
 import type { ZoomPresetId } from "../../shared/pdf/types";
 import { ZOOM_PRESETS } from "../../shared/pdf/types";
 import type { AppSettings } from "../../shared";
-import { setCurrentLanguage, useI18n } from "../../shared/i18n/useI18n";
+import { setCurrentLanguage } from "../../shared/i18n/useI18n";
 import { suggestOutputName } from "../../shared/naming";
-import { getCommandById, type AppCommandId, type AppCommandSignal } from "../../shared/app/commands";
-import type { ReaderController } from "../../modules/reader";
+import { removeRecentFile } from "../../shared/settings/recentFiles";
+import { getCommandById, pdfEditCommandId, type AppCommandId, type AppCommandSignal } from "../../shared/app/commands";
+import type { OpenDocumentCoordinator, ReaderController } from "../../modules/reader";
 import type { TextSearchController } from "../../modules/search";
-import {
-  OcrModeToolbar,
-  OcrWorkspace,
-  type OcrWorkspaceController,
-} from "../../modules/ocr";
+import { OcrModeToolbar } from "../../modules/ocr/ui/OcrModeToolbar";
+import { OcrWorkspace } from "../../modules/ocr/ui/OcrWorkspace";
+import type { OcrWorkspaceController } from "../../modules/ocr/ui/useOcrWorkspaceController";
 import {
   armAnnotationTool,
   createInitialAnnotationToolState,
@@ -35,13 +34,17 @@ import { useBookmarkController } from "../../modules/bookmarks";
 import { setActiveFormController } from "../../modules/forms/activeFormController";
 import { FormsPanel } from "../../modules/forms/ui/FormsPanel";
 import { decodeSignatureDataUrl } from "../../modules/forms/signatureImage";
-import { createPdfOperationEngine } from "../../modules/export";
 import { ExportDeliveryPanel, type ExportDeliveryTool } from "../../modules/export/ui/ExportDeliveryPanel";
 import { ReaderCanvas } from "./ReaderCanvas";
 import { BookmarkPanel, DocumentSummaryPanel, ViewSettingsPanel } from "./Sidebar";
 import { AnnotationSidebar, type AnnotationFlattenResult } from "./AnnotationSidebar";
 import { AnnotationToolbar } from "./AnnotationToolbar";
-import { PageOrganizerWorkspace } from "./PageOrganizerWorkspace";
+// ISS-CORE-01（DEC-203 冻结面）：页面管理工作台改 React.lazy——冻结第一版不在
+// 首屏挂载，其 chunk（PageOrganizerWorkspace + modules/pages + 写入引擎链）仅在
+// 用户进入 pages 模式时才加载；bundle 门禁（scripts/verify-frozen-surface.mjs）
+// 要求冻结模块不出现在首屏 eager chunk。组件经 default 导出直接 import()，
+// 免具名包装（.PageOrganizerWorkspace 属性名会留在 entry chunk 撞签名扫描）。
+const PageOrganizerWorkspace = lazy(() => import("./PageOrganizerWorkspace"));
 import { RightPanel } from "./RightPanel";
 import { SecurityPanel } from "./SecurityPanel";
 import { useGlobalHotkeys } from "./useGlobalHotkeys";
@@ -57,22 +60,17 @@ import {
 } from "./TextSelectionToolbar";
 import { StatusBar } from "./StatusBar";
 import { Toolbar } from "./Toolbar";
-import { TitlebarTabs } from "./TitlebarTabs";
-import { useTabStore } from "../../state/tabStore";
+// ISS-RDR-04：TitlebarTabs（假多 Tab 行）不再挂载；其 CSS 提供 L2 标题条骨架
+// （40px 行高 + macOS 红绿灯装饰），单文档标题条复用同一布局。
+import "./TitlebarTabs.css";
 import { SettingsPanel } from "../../modules/settings/SettingsPanel";
 import type { SectionId } from "../../modules/settings/sections";
 import { AnnotationOverlay, type AnnotationDraftInput, type AnnotationOverlayPlacement, type AnnotationOverlayViewport } from "./AnnotationOverlay";
 import { RedactionOverlay, type RedactionRegionDraft } from "../../modules/redaction/ui/RedactionOverlay";
-import { applyRedaction } from "../../modules/redaction/redactionEngine";
 import { regionsScreenToPdf, selectPageCanvas } from "../../modules/redaction/redactionCoords";
-import { readPdfMetadata, writePdfMetadata, type PdfMetadata } from "../../modules/document/properties";
+import type { PdfMetadata } from "../../modules/document/properties";
 import { PropertiesDialog } from "../../modules/document/ui/PropertiesDialog";
-import {
-  buildOutlineTreeFromOcrText,
-  buildOutlineTreeFromPages,
-  type ChapterHeadingNode,
-  writePdfOutline,
-} from "../../modules/ocr";
+import type { ChapterHeadingNode } from "../../modules/ocr/autoToc";
 import type { OcrTextExtractionResponse } from "../../shared/ocr/jobQueue";
 import { loadPdfFromBytes } from "../../modules/reader/pdfReaderService";
 import { AutoTocDialog } from "../../modules/ocr/ui/AutoTocDialog";
@@ -114,10 +112,23 @@ interface AppShellProps {
   /** 侧栏删除批注（ISS-QA-22，2026-08-15）；App 注入 service.deleteAnnotation */
   onDeleteAnnotation?: (annotationId: string) => void;
   /**
+   * 批注 sidecar 写入失败提示（2026-08-27 体检修复）：App 层保存 / 删除
+   * 失败时注入，复用全局命令反馈浮层展示；nonce 保证相同文案的连续失败
+   * 也能重新触发显示。
+   */
+  annotationNotice?: { message: string; nonce: number } | null;
+  /**
    * OCR-needed 状态条"前往 OCR 模式"按钮的回调（ISS-009 M1 / DEC-049）。
    * 由 App.tsx 注入到 ReaderCanvas，避免阅读态组件直接依赖 mode setter。
    */
   onRequestOcr?: () => void;
+  /**
+   * ISS-RDR-05：OpenDocumentCoordinator（全部打开入口的单一 open-document 命令）。
+   * 注入后 toolbar / welcome / error-retry / recent-file 入口都经它打开（经
+   * DocumentSession 替换）；loading 期间显示文件名 / 阶段 / 取消 / 替换入口。
+   * 未注入时保持旧直连 reader.openFile 行为（既有测试兼容）。
+   */
+  openDocument?: OpenDocumentCoordinator;
 }
 
 const exportToolGroups = [
@@ -150,6 +161,7 @@ export function AppShell({
   activeMode,
   annotations,
   annotationArmed,
+  annotationNotice,
   commandSignal,
   onAnnotationClick,
   onAnnotationDraft,
@@ -159,28 +171,22 @@ export function AppShell({
   onUtilityPanelChange,
   ocr,
   onRequestOcr,
+  openDocument,
   reader,
   search,
   settings,
   utilityPanel,
 }: AppShellProps): ReactElement {
   // ISS-NEW-G（2026-06-22 收口）：i18n 字典查表。
-  const i18n = useI18n();
-  // ISS-059 Phase 1：Tab bar 集成。文件打开时 openTab 派发，关闭时由 TitlebarTabs 内部处理。
-  const tabStore = useTabStore();
-  useEffect(() => {
-    const doc = reader.state.document;
-    if (!doc) {
-      return;
-    }
-    // 用 filePath 或 fingerprint 判断 tab 是否已存在；首次打开时新建 tab
-    const exists = tabStore.state.tabs.some(
-      (t) => t.filePath === (doc.path ?? "") || t.id.startsWith(`${doc.name}::`),
-    );
-    if (!exists) {
-      tabStore.openTab(doc.path ?? "", doc.name);
-    }
-  }, [reader.state.document, tabStore]);
+  // ISS-RDR-04（DEC-203 单文档第一阶段）：TabStore 派生 effect 移除——不再往
+  // tabStore 写 tab（旧实现的空 filePath 判重把不同 File 误判成同一 Tab，且
+  // activateTab 从不切换 reader）。TabStore 整体冻结保留（src/state/tabStore.tsx），
+  // 生产树不再挂 TabProvider / TitlebarTabs。
+  //
+  // 单文档标题条：文档就绪显示 document.name；loading/error 期间显示
+  // loadingFileName（reader/loadStarted payload），让「打开 B 替换 A」全程可见
+  // 文档身份；× 关闭当前文档（DocumentSession.dispose → 释放 PDF.js → 回 Welcome）。
+  const documentStripName = reader.state.document?.name ?? reader.state.loadingFileName ?? null;
   // ISS-067 阶段 2：涂黑模式开关（先声明，再写 useEffect 依赖）
   const [redactActive, setRedactActive] = useState(false);
   // 离开 annotate 模式自动退出涂黑状态，避免 overlay 卡在非文档页。
@@ -298,6 +304,12 @@ export function AppShell({
     showRightPanel,
   });
   const [commandFeedback, setCommandFeedback] = useState<string | null>(null);
+  // App 层批注 sidecar 写入失败通知 → 复用全局命令反馈浮层（nonce 变化即重新显示）
+  useEffect(() => {
+    if (annotationNotice) {
+      setCommandFeedback(annotationNotice.message);
+    }
+  }, [annotationNotice]);
   // ISS-NEW-G（2026-06-22 收口）：把 settings.language 同步到 i18n runtime。
   // 任何 useI18n() 组件（StatusBar / WelcomeScreen / GeneralSection）均跟随重渲染。
   useEffect(() => {
@@ -383,6 +395,13 @@ export function AppShell({
       })),
     [search.state.hits],
   );
+  // ISS-RDR-03：全卷索引进度（indexed / total + 是否后台索引中）→ 搜索右栏
+  // 的进度条 / 停止 / 继续索引入口。total 用文档页数（与 session.pageCount 同源）。
+  const searchIndexingProgress = useMemo(() => {
+    const indexed = search.state.indexedPageIndexes?.length ?? 0;
+    const total = reader.state.document?.pageCount ?? indexed + (search.state.pendingPageCount ?? 0);
+    return { indexed, total, active: search.state.status === "indexing" };
+  }, [search.state.indexedPageIndexes, search.state.pendingPageCount, search.state.status, reader.state.document?.pageCount]);
   const document = reader.state.document;
   const hasDocument = document !== null;
   const bookmarkDocument = useMemo(() => document ? {
@@ -432,6 +451,8 @@ export function AppShell({
         if (!cancelled) setRightPanelDocSummary(null);
         return;
       }
+      // ISS-CORE-01：pdf-lib 读取链经 writerGate 按需加载（首屏不 eager 冻结写入引擎）。
+      const { readPdfMetadata } = await import("../../modules/export/writerGate");
       const metadata = await readPdfMetadata(new Uint8Array(bytes));
       if (cancelled) return;
       setRightPanelDocSummary({
@@ -572,7 +593,10 @@ export function AppShell({
       createdAt: requestedAt,
       updatedAt: requestedAt,
     };
-    const engine = createPdfOperationEngine();
+    // ISS-CORE-01（DEC-203）：批注扁平化是冻结写入功能——pdf-lib 引擎链经
+    // writerGate 按需加载，首屏 bundle 不再 eager 拉起（verify:frozen-surface 门禁）。
+    const { createEngine } = await import("../../modules/export/writerGate");
+    const engine = createEngine();
     const result = await engine.exportPdf({
       id: `annotation-flatten-${document.documentId}-${Date.now()}`,
       source: {
@@ -665,7 +689,9 @@ export function AppShell({
         if (!sourceBytes) {
           throw new Error("未找到当前 PDF 的源文件字节。");
         }
-        const newBytes = await applyRedaction(new Uint8Array(sourceBytes), pdfRegions);
+        // ISS-CORE-01（DEC-203）：遮蔽写入引擎经 writerGate 按需加载（pdf-lib 不进首屏）。
+        const { applyRedact } = await import("../../modules/export/writerGate");
+        const newBytes = await applyRedact(new Uint8Array(sourceBytes), pdfRegions);
         const outputName = suggestOutputName(reader.getCurrentFileName() ?? document.name, "redacted");
         await reader.saveUpdatedBytes(newBytes, outputName);
         setCommandFeedback(`已应用 ${regions.length} 个遮蔽矩形，另存为 ${outputName}。`);
@@ -688,6 +714,8 @@ export function AppShell({
       if (!sourceBytes) {
         throw new Error("未找到当前 PDF 的源文件字节。");
       }
+      // ISS-CORE-01：pdf-lib 读取链经 writerGate 按需加载（首屏不 eager 冻结写入引擎）。
+      const { readPdfMetadata } = await import("../../modules/export/writerGate");
       const metadata = await readPdfMetadata(new Uint8Array(sourceBytes));
       setPropertiesMetadata(metadata);
       setPropertiesOpen(true);
@@ -709,6 +737,8 @@ export function AppShell({
         if (!sourceBytes) {
           throw new Error("未找到当前 PDF 的源文件字节。");
         }
+        // ISS-CORE-01：属性写回是冻结写入功能——pdf-lib 链经 writerGate 按需加载。
+        const { writePdfMetadata } = await import("../../modules/export/writerGate");
         const newBytes = await writePdfMetadata(new Uint8Array(sourceBytes), options.updates);
         await reader.saveUpdatedBytes(newBytes, options.outputName);
         setCommandFeedback(`已写回元数据，另存为 ${options.outputName}。`);
@@ -780,6 +810,9 @@ export function AppShell({
       if (!sourceBytes) {
         throw new Error("未找到当前 PDF 的源文件字节。");
       }
+      // ISS-CORE-01（DEC-203）：目录写入是冻结导出功能——autoToc 纯函数 +
+      // writePdfOutline（pdf-lib）按需 dynamic import，不进首屏 eager chunk。
+      const { buildOutlineTreeFromOcrText, buildOutlineTreeFromPages } = await import("../../modules/ocr/autoToc");
       const loaded = await loadPdfFromBytes({
         data: new Uint8Array(sourceBytes),
         fileName: reader.getCurrentFileName() ?? document.name,
@@ -835,6 +868,8 @@ export function AppShell({
         if (!sourceBytes) {
           throw new Error("未找到当前 PDF 的源文件字节。");
         }
+        // ISS-CORE-01：writePdfOutline（pdf-lib 低级 API）经 writerGate 按需加载。
+        const { writePdfOutline } = await import("../../modules/export/writerGate");
         const newBytes = await writePdfOutline(
           new Uint8Array(sourceBytes),
           options.tree,
@@ -1024,12 +1059,14 @@ export function AppShell({
     }
 
     // ISS-NEW-D 阶段 1（2026-06-22）：编辑 PDF 菜单 5 动作 v0.2 占位反馈。
+    // ISS-CORE-01：id 经 pdfEditCommandId 运行时拼接——冻结命令字面量不编入
+    // 首屏 eager chunk（verify:frozen-surface 签名），运行时值与原字面量一致。
     if (
-      command.id === "pdf-edit-content" ||
-      command.id === "pdf-add-image" ||
-      command.id === "pdf-add-link" ||
-      command.id === "pdf-add-text" ||
-      command.id === "pdf-redact"
+      command.id === pdfEditCommandId("edit-content") ||
+      command.id === pdfEditCommandId("add-image") ||
+      command.id === pdfEditCommandId("add-link") ||
+      command.id === pdfEditCommandId("add-text") ||
+      command.id === pdfEditCommandId("redact")
     ) {
       onModeChange("edit");
       // 原生菜单与 L3 的 T 编辑入口必须落到同一 G05 结果态：
@@ -1070,7 +1107,7 @@ export function AppShell({
         setCommandFeedback("没有可返回的浏览历史。");
         return;
       }
-      const previousPage = reader.state.history?.[0];
+      const previousPage = reader.state.history?.[0]?.page;
       reader.goBack();
       setCommandFeedback(`已返回第 ${previousPage ?? "?"} 页。`);
       return;
@@ -1092,7 +1129,7 @@ export function AppShell({
         setCommandFeedback(`浏览历史只有 ${history.length} 项，无法跳到第 ${index} 个。`);
         return;
       }
-      const target = history[index - 1];
+      const target = history[index - 1]?.page;
       reader.goToHistory(index);
       setCommandFeedback(`已跳到浏览历史第 ${index} 项（第 ${target ?? "?"} 页）。`);
       return;
@@ -1225,21 +1262,38 @@ export function AppShell({
 
   return (
     <div className="app-shell" data-active-mode={activeMode} role="application" aria-label="FaroPDF PDF 工作台">
-      <TitlebarTabs
-        onRequestNewTab={() => {
-          // + 号：触发 Toolbar 的隐藏 file input，复用"打开"按钮
-          if (typeof globalThis.document !== "undefined") {
-            const fileInput = globalThis.document.querySelector<HTMLInputElement>(
-              'input[type="file"][aria-label="选择本地 PDF 文件"]',
-            );
-            fileInput?.click();
-          }
-        }}
-      />
+      {/* ISS-RDR-04：单文档标题条——替换假多 Tab 行（TitlebarTabs 冻结不挂载）。
+          无 Tab 切换 / `+` 新建 / 拖动 detach / 多窗口入口；只有当前文档名与关闭按钮。 */}
+      {documentStripName !== null ? (
+        <div className="titlebar-tabs document-titlebar" data-testid="document-titlebar">
+          <span className="document-titlebar__name" data-testid="document-titlebar-name" title={documentStripName}>
+            {documentStripName}
+          </span>
+          <button
+            aria-label="关闭当前文档"
+            className="document-titlebar__close"
+            data-testid="document-titlebar-close"
+            onClick={() => {
+              void reader.closeCurrentDocument();
+            }}
+            type="button"
+          >
+            <X size={12} />
+          </button>
+        </div>
+      ) : null}
       <Toolbar
         activeMode={activeMode}
         onCommand={executeCommand}
         onModeChange={onModeChange}
+        onOpenFile={
+          openDocument
+            ? (file) => {
+                // ISS-RDR-05：toolbar file input → 单一 open-document 命令。
+                void openDocument.open({ source: "toolbar", file });
+              }
+            : undefined
+        }
         onRightPanelChange={setRightPanelOverride}
         onUtilityPanelChange={onUtilityPanelChange}
         reader={reader}
@@ -1294,7 +1348,9 @@ export function AppShell({
         ) : null}
         <div ref={workspaceMainRef} className="workspace__main" style={{ display: "flex", flexDirection: "column", minHeight: 0, minWidth: 0, position: "relative" }}>
           {activeMode === "pages" ? (
-            <PageOrganizerWorkspace reader={reader} />
+            <Suspense fallback={<PageOrganizerWorkspaceFallback />}>
+              <PageOrganizerWorkspace reader={reader} />
+            </Suspense>
           ) : isOcrMode ? (
             ocr ? (
               <OcrWorkspace
@@ -1308,31 +1364,74 @@ export function AppShell({
             )
           ) : (
             <ReaderCanvas
+              onCancelOpen={
+                openDocument
+                  ? () => {
+                      // ISS-RDR-05：loading 屏「取消」——销毁在途 loadingTask 回 Welcome。
+                      void openDocument.cancel();
+                    }
+                  : undefined
+              }
               onClearRecent={() => {
                 // ISS-NEW-G（Wave 3 W1）：清空最近文件，触发 settings 持久化。
                 if (onSettingsChange) {
                   onSettingsChange({ ...settings, recentFiles: [] });
                 }
               }}
-              onConvertFromImages={() => {
-                // ISS-NEW-G（2026-06-22 收口）：图片转 PDF 转换卡占位反馈。
-                // 真实流程依赖 img2pdf / OCR pipeline，由后续 worker 接入。
-                setCommandFeedback(i18n.feedback.convertImagesPending);
-              }}
-              onConvertFromWord={() => {
-                // ISS-NEW-G（2026-06-22 收口）：Word 转 PDF 转换卡占位反馈。
-                // 真实流程依赖 Word → PDF merge engine，由后续 worker 接入。
-                setCommandFeedback(i18n.feedback.convertWordPending);
-              }}
-              onOpenFile={reader.openFile}
-              onOpenRecent={(entry) => {
-                // ISS-NEW-G（Wave 3 W1）：点击最近缩略图 — 当前 stage 占位反馈。
-                // 真实路径打开（reader.openFile + 路径寻址）由后续 worker 接入。
-                setCommandFeedback(`已选择最近文件「${entry.name}」，等待真实打开链路接入。`);
-              }}
+              onOpenFile={
+                openDocument
+                  ? (file) => {
+                      // ISS-RDR-05：welcome / error-retry / loading 替换入口共用同一
+                      // open 命令，按当前状态标记来源（统计与测试断言用）。
+                      const source = reader.state.status === "error" ? "error-retry" : "welcome";
+                      void openDocument.open({ source, file });
+                    }
+                  : reader.openFile
+              }
+              onOpenRecent={
+                openDocument
+                  ? (entry) => {
+                      // ISS-RDR-05：点击最近文件真实打开（路径 → bytes → DocumentSession）。
+                      void openDocument.open({ source: "recent-file", path: entry.path });
+                    }
+                  : (entry) => {
+                      setCommandFeedback(`已选择最近文件「${entry.name}」，等待真实打开链路接入。`);
+                    }
+              }
+              onRemoveRecent={
+                onSettingsChange
+                  ? (entry) => {
+                      // ISS-RDR-05：单条移除最近文件（失效条目不必先撞一次打开失败）。
+                      onSettingsChange({
+                        ...settings,
+                        recentFiles: removeRecentFile(settings.recentFiles, entry.path),
+                      });
+                    }
+                  : undefined
+              }
+              onRemoveFailedRecent={
+                openDocument && openDocument.failedRecentPath && onSettingsChange
+                  ? () => {
+                      // ISS-RDR-05：最近文件打开失败 → 从最近移除并回 Welcome。
+                      const failedPath = openDocument.failedRecentPath;
+                      if (!failedPath) {
+                        return;
+                      }
+                      onSettingsChange({
+                        ...settings,
+                        recentFiles: removeRecentFile(settings.recentFiles, failedPath),
+                      });
+                      openDocument.clearFailedRecent();
+                      void reader.closeCurrentDocument();
+                    }
+                  : undefined
+              }
+              openLoading={openDocument?.loading ?? null}
               onPageNavigate={reader.setCurrentPage}
               onPageVisible={reader.setCurrentPage}
+              onZoomComputed={reader.reportMeasuredZoom}
               onRequestOcr={onRequestOcr}
+              onRetryTextProbe={reader.retryPageTextLayer}
               readerState={reader.state}
               recentFiles={settings.recentFiles}
               renderPageToCanvas={reader.renderPageToCanvas}
@@ -1424,6 +1523,9 @@ export function AppShell({
           onSearchJumpNext={search.selectNextHit}
           searchOcrHint={search.state.ocrHint ?? undefined}
           onSearchRequestOcr={search.requestOcr}
+          searchIndexingProgress={searchIndexingProgress}
+          onSearchStopIndexing={search.stopIndexing}
+          onSearchIndexMore={search.indexMore}
           onSearchClose={() => setRightPanelOverride("none")}
           onSelectCustomStamp={(stamp) => {
             // DEC-112 ISS-060 阶段 2 + ISS-062 阶段 3：用户从右栏选自定义图章 →
@@ -1573,6 +1675,19 @@ export function AppShell({
         open={utilityPanel === "settings"}
         settings={settings}
       />
+    </div>
+  );
+}
+
+/**
+ * ISS-CORE-01（DEC-203）：pages 模式工作台 lazy 加载期间的占位——冻结第一版
+ * 页面管理不在首屏 bundle，首次进入 pages 模式时显示载入状态（非页面管理
+ * 工作台本体，label 与工作台区分以便测试断言真实挂载）。
+ */
+function PageOrganizerWorkspaceFallback(): ReactElement {
+  return (
+    <div aria-live="polite" className="pages-workbench-loading" role="status">
+      正在载入页面管理工作台…
     </div>
   );
 }

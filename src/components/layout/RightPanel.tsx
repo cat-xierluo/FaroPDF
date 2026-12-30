@@ -76,6 +76,10 @@ export interface RightPanelProps {
   onSearchJumpNext?: () => void;
   searchOcrHint?: { visible: boolean; message: string; actionLabel: string };
   onSearchRequestOcr?: () => void;
+  /** ISS-RDR-03：全卷索引进度 + 停止/恢复入口（透传 SearchResultsPanel） */
+  searchIndexingProgress?: { indexed: number; total: number; active: boolean };
+  onSearchStopIndexing?: () => void;
+  onSearchIndexMore?: () => void;
   onSearchClose?: () => void;
 }
 
@@ -193,6 +197,9 @@ export function RightPanel({
   onSearchJumpNext,
   searchOcrHint,
   onSearchRequestOcr,
+  searchIndexingProgress,
+  onSearchStopIndexing,
+  onSearchIndexMore,
   onSearchClose,
 }: RightPanelProps) {
   const headingId = useId();
@@ -271,6 +278,9 @@ export function RightPanel({
             onJumpNext={onSearchJumpNext}
             ocrHint={searchOcrHint}
             onRequestOcr={onSearchRequestOcr}
+            indexingProgress={searchIndexingProgress}
+            onStopIndexing={onSearchStopIndexing}
+            onIndexMore={onSearchIndexMore}
             onClose={onSearchClose}
           />
         ) : rightPanel === "summary" ? (

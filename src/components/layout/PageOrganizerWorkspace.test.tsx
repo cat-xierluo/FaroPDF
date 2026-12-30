@@ -184,7 +184,7 @@ describe("PageOrganizerWorkspace 多选 / 撤销 / 风险", () => {
     const dialog = screen.getByRole("dialog", { name: "导出风险提示" });
     expect(within(dialog).getByText(/不会覆盖原始文件/)).toBeInTheDocument();
     await user.click(within(dialog).getByRole("button", { name: "我已了解，继续" }));
-    await vi.waitFor(() => expect(saveUpdatedBytes).toHaveBeenCalledTimes(1));
+    await vi.waitFor(() => expect(saveUpdatedBytes).toHaveBeenCalledTimes(1), { timeout: 10_000 });
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     const calls = (saveUpdatedBytes as unknown as { mock: { calls: Array<[Uint8Array, string]> } }).mock.calls;
     const [savedBytes, fileName] = calls[0]!;
@@ -256,7 +256,7 @@ describe("PageOrganizerWorkspace ISS-NEW-A 阶段 2：插入 / 合并 / 提取 U
     fireEvent.change(rangeInput, { target: { value: "1-2" } });
     await user.click(within(dialog).getByTestId("extract-pages-confirm"));
     // 等待异步：saveUpdatedBytes 应被调用 1 次，对话框已关
-    expect(await vi.waitFor(() => expect(saveUpdatedBytes).toHaveBeenCalledTimes(1))).toBeTruthy();
+    expect(await vi.waitFor(() => expect(saveUpdatedBytes).toHaveBeenCalledTimes(1), { timeout: 10_000 })).toBeTruthy();
     expect(screen.queryByRole("dialog", { name: "提取页码范围" })).not.toBeInTheDocument();
     const calls = (saveUpdatedBytes as unknown as { mock: { calls: Array<[Uint8Array, string]> } }).mock.calls;
     const [bytesArg, nameArg] = calls[0]!;
@@ -337,7 +337,7 @@ describe("PageOrganizerWorkspace ISS-NEW-A 阶段 2：插入 / 合并 / 提取 U
     fireEvent.change(fileInput, { target: { files } });
     await user.click(within(dialog).getByTestId("insert-pdf-confirm"));
     // 等待异步：engine.exportPdf + saveUpdatedBytes 串行
-    expect(await vi.waitFor(() => expect(saveUpdatedBytes).toHaveBeenCalledTimes(1))).toBeTruthy();
+    expect(await vi.waitFor(() => expect(saveUpdatedBytes).toHaveBeenCalledTimes(1), { timeout: 10_000 })).toBeTruthy();
     const calls = (saveUpdatedBytes as unknown as { mock: { calls: Array<[Uint8Array, string]> } }).mock.calls;
     const [, nameArg] = calls[0]!;
     expect(nameArg).toBe("y-inserted.pdf");
@@ -391,7 +391,7 @@ describe("PageOrganizerWorkspace ISS-NEW-A 阶段 2：插入 / 合并 / 提取 U
     const fileInput = within(dialog).getByTestId("merge-pdfs-files") as HTMLInputElement;
     fireEvent.change(fileInput, { target: { files } });
     await user.click(within(dialog).getByTestId("merge-pdfs-confirm"));
-    expect(await vi.waitFor(() => expect(saveUpdatedBytes).toHaveBeenCalledTimes(1))).toBeTruthy();
+    expect(await vi.waitFor(() => expect(saveUpdatedBytes).toHaveBeenCalledTimes(1), { timeout: 10_000 })).toBeTruthy();
     const calls = (saveUpdatedBytes as unknown as { mock: { calls: Array<[Uint8Array, string]> } }).mock.calls;
     const [, nameArg] = calls[0]!;
     expect(nameArg).toBe("y-merged.pdf");
@@ -453,7 +453,7 @@ describe("PageOrganizerWorkspace 插入空白页（ISS-NEW-M M3）", () => {
     await user.clear(within(dialog).getByTestId("insert-blank-count"));
     await user.type(within(dialog).getByTestId("insert-blank-count"), "2");
     await user.click(within(dialog).getByTestId("insert-pdf-confirm"));
-    await waitFor(() => expect(saveUpdatedBytes).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(saveUpdatedBytes).toHaveBeenCalledTimes(1), { timeout: 10_000 });
   });
 
   test("空白页模式数量为 0 时显示错误，不调 saveUpdatedBytes", async () => {

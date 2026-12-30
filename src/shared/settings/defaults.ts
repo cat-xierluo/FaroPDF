@@ -11,6 +11,13 @@ import type {
 } from "./types";
 
 const DEFAULT_RECENT_FILE_LIMIT = 20;
+export const MIN_DEFAULT_ZOOM = 0.25;
+export const MAX_DEFAULT_ZOOM = 4;
+
+export function isValidDefaultZoom(value: unknown): value is number {
+  return typeof value === "number" && Number.isFinite(value) && value >= MIN_DEFAULT_ZOOM && value <= MAX_DEFAULT_ZOOM;
+}
+
 const allowedViewModes = new Set<PdfViewMode>(["continuous", "single", "double", "fit-width"]);
 const allowedSavePolicies = new Set<DefaultSavePolicy>([
   "always-export-copy",
@@ -76,6 +83,7 @@ function createDefaultOcrProviders(): OcrProviderConfig[] {
 export function createDefaultAppSettings(): AppSettings {
   return {
     defaultZoom: 1,
+    fitPageOnOpen: true,
     defaultViewMode: "continuous",
     defaultSavePolicy: "always-export-copy",
     themePreference: "light",
@@ -137,6 +145,8 @@ export function sanitizeAppSettingsForStorage(settings: AppSettings): AppSetting
 
   return {
     ...normalized,
+    // 读回可修复旧数据。写入仍校验调用方的原值，不能用默认值掩盖非法提交。
+    defaultZoom: settings.defaultZoom,
     ocrProviders: normalized.ocrProviders.map((provider) => ({
       ...provider,
       apiKeyRef: sanitizeApiKeyRefForStorage(provider.apiKeyRef),
@@ -153,7 +163,9 @@ export function normalizeAppSettings(input: unknown): AppSettings {
   return {
     defaultSaveDirectory:
       typeof input.defaultSaveDirectory === "string" ? input.defaultSaveDirectory : defaults.defaultSaveDirectory,
-    defaultZoom: typeof input.defaultZoom === "number" ? input.defaultZoom : defaults.defaultZoom,
+    defaultZoom: isValidDefaultZoom(input.defaultZoom) ? input.defaultZoom : defaults.defaultZoom,
+    // 老配置的手动倍率（含明确设置的 100%）继续生效。
+    fitPageOnOpen: typeof input.fitPageOnOpen === "boolean" ? input.fitPageOnOpen : !isValidDefaultZoom(input.defaultZoom),
     defaultViewMode: isPdfViewMode(input.defaultViewMode) ? input.defaultViewMode : defaults.defaultViewMode,
     defaultSavePolicy: isDefaultSavePolicy(input.defaultSavePolicy)
       ? input.defaultSavePolicy
@@ -191,8 +203,8 @@ export function normalizeAppSettings(input: unknown): AppSettings {
 export function validateAppSettings(settings: AppSettings): SettingsValidationResult {
   const errors: string[] = [];
 
-  if (!Number.isFinite(settings.defaultZoom) || settings.defaultZoom < 0.25 || settings.defaultZoom > 4) {
-    errors.push("默认缩放必须在 0.25 到 4 之间。");
+  if (!isValidDefaultZoom(settings.defaultZoom)) {
+    errors.push(`默认缩放必须在 ${MIN_DEFAULT_ZOOM} 到 ${MAX_DEFAULT_ZOOM} 之间。`);
   }
 
   if (!allowedViewModes.has(settings.defaultViewMode)) {

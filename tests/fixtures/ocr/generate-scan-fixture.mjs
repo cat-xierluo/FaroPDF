@@ -26,7 +26,7 @@
 import { PDFDocument } from "pdf-lib";
 import { writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 /**
  * 400x150 白色 PNG，内含预渲染的英文 / 数字文字（"OCR E2E 2026" + 三行
@@ -44,12 +44,9 @@ const PAGE_HEIGHT = 842; // A4 height in points
 const IMAGE_TARGET_WIDTH = 400;
 const IMAGE_TARGET_HEIGHT = 150;
 
-async function main() {
-  const scriptDir = dirname(fileURLToPath(import.meta.url));
-  const outputPath = join(scriptDir, "scan-only-sample.pdf");
-
-  const pngBytes = Buffer.from(SAMPLE_PNG_BASE64, "base64");
-  if (pngBytes.length === 0) {
+// 独立跑界面测试时直接使用内存中的扫描页，无需 OCR 套件预先写文件。
+export async function createScanFixture() {
+  if (!SAMPLE_PNG_BASE64) {
     throw new Error("内嵌 PNG base64 解析后为空。");
   }
 
@@ -60,7 +57,8 @@ async function main() {
   pdfDoc.setCreationDate(new Date("2026-06-04T00:00:00Z"));
   pdfDoc.setModificationDate(new Date("2026-06-04T00:00:00Z"));
 
-  const png = await pdfDoc.embedPng(pngBytes);
+  // 由 pdf-lib 解码，避免 Node Buffer 与 jsdom 的 Uint8Array 属于不同运行环境。
+  const png = await pdfDoc.embedPng(SAMPLE_PNG_BASE64);
   if (png.width <= 0 || png.height <= 0) {
     throw new Error(`嵌入 PNG 尺寸异常：${png.width}x${png.height}`);
   }
@@ -76,15 +74,24 @@ async function main() {
   }
 
   const bytes = await pdfDoc.save({ useObjectStreams: false });
+  return { bytes, width: png.width, height: png.height };
+}
+
+async function main() {
+  const scriptDir = dirname(fileURLToPath(import.meta.url));
+  const outputPath = join(scriptDir, "scan-only-sample.pdf");
+  const { bytes, width, height } = await createScanFixture();
   await writeFile(outputPath, bytes);
 
   process.stdout.write(
-    `wrote ${outputPath} (${bytes.byteLength} bytes, ${PAGE_COUNT} pages, ${png.width}x${png.height} px source image)\n`,
+    `wrote ${outputPath} (${bytes.byteLength} bytes, ${PAGE_COUNT} pages, ${width}x${height} px source image)\n`,
   );
 }
 
-main().catch((error) => {
-  process.stderr.write(`generate-scan-fixture failed: ${error?.stack ?? error}\n`);
-  process.exit(1);
-});
+if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) {
+  main().catch((error) => {
+    process.stderr.write(`generate-scan-fixture failed: ${error?.stack ?? error}\n`);
+    process.exit(1);
+  });
+}
 

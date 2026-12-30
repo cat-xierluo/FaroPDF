@@ -9,6 +9,17 @@ import {
 } from "./defaults";
 
 describe("default app settings", () => {
+  test("新安装首屏适配，旧固定倍率和显式偏好可往返", () => {
+    expect(normalizeAppSettings(null).fitPageOnOpen).toBe(true);
+    expect(normalizeAppSettings({}).fitPageOnOpen).toBe(true);
+    for (const defaultZoom of [1, 1.25, 2]) {
+      const old = normalizeAppSettings({ defaultZoom });
+      expect(old).toMatchObject({ defaultZoom, fitPageOnOpen: false });
+      expect(normalizeAppSettings(sanitizeAppSettingsForStorage({ ...old, fitPageOnOpen: true })))
+        .toMatchObject({ defaultZoom, fitPageOnOpen: true });
+    }
+  });
+
   test("keeps OCR providers disabled unless the user configures them", () => {
     const settings = createDefaultAppSettings();
     const paddleocr = settings.ocrProviders.find((provider) => provider.id === "paddleocr");

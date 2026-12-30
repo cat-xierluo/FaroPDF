@@ -1,5 +1,6 @@
 import js from "@eslint/js";
 import tseslint from "typescript-eslint";
+import reactHooks from "eslint-plugin-react-hooks";
 import { fileURLToPath } from "node:url";
 import { dirname, resolve } from "node:path";
 
@@ -22,6 +23,7 @@ export default tseslint.config(
         tsconfigRootDir: projectRoot,
       },
     },
+    plugins: { "react-hooks": reactHooks },
     rules: {
       "@typescript-eslint/no-unused-vars": [
         "error",
@@ -31,6 +33,10 @@ export default tseslint.config(
           varsIgnorePattern: "^_",
         },
       ],
+      // 2026-08-27 体检：ThumbnailPanel 早退后调 useMemo 的 P0 违规漏网，暴露
+      // 此前未接 react-hooks 插件。rules-of-hooks 零误报直接开 error；
+      // exhaustive-deps 存量债大，开启前需先清债（docs/TASKS.md 体检批次）。
+      "react-hooks/rules-of-hooks": "error",
     },
   },
   {

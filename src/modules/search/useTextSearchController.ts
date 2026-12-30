@@ -4,7 +4,6 @@ import type { PdfPageText } from "../../shared/pdf/text";
 import {
   createIdleSearchState,
   createTextSearchSession,
-  normalizeSearchQuery,
   type TextSearchSession,
   type TextSearchState,
 } from "./textSearchService";
@@ -20,6 +19,8 @@ export interface TextSearchController {
   state: TextSearchState;
   setQuery: (query: string) => void;
   indexMore: () => void;
+  /** ISS-RDR-03：停止后台续索引（保留已索引结果；indexMore 可恢复）。 */
+  stopIndexing: () => void;
   selectHit: (hitId: string) => void;
   selectNextHit: () => void;
   selectPreviousHit: () => void;
@@ -54,68 +55,64 @@ export function useTextSearchController({
       return;
     }
 
-    const sessionDocumentId = documentId;
-    sessionRef.current = createTextSearchSession({
+    const session = createTextSearchSession({
       pageCount,
-      readPageText: async (pageIndex) => {
-        if (activeDocumentIdRef.current !== sessionDocumentId) {
-          throw new Error("文档已切换，搜索索引已重置。");
+      readPageText: (pageIndex) => {
+        if (activeDocumentIdRef.current !== documentId) {
+          return Promise.reject(new Error("文档已切换，搜索索引已重置。"));
         }
-
         return readPageText(pageIndex);
       },
     });
-    setState(createIdleSearchState(pageCount));
+    sessionRef.current = session;
+    setState(session.getState());
+    return () => {
+      requestIdRef.current += 1;
+      session.reset();
+      sessionRef.current = null;
+    };
   }, [documentId, pageCount, readPageText]);
+
+  // 只有 indexing 会自动续批。idle/已停止/读取失败都可能有未索引页。
+  const runSearch = useCallback(async (session: TextSearchSession, firstBatch: Promise<TextSearchState>) => {
+    const requestId = ++requestIdRef.current;
+    setState(session.getState());
+    await firstBatch;
+    while (requestIdRef.current === requestId) {
+      // 已索引的页可以同步产生命中。用户可能在 Promise 回执前就选择了某一项，
+      // 回到事件循环后只读会话当前值，避免旧批次快照撤销刚发生的导航。
+      const next = session.getState();
+      setState(next);
+      if (next.status !== "indexing") return;
+      await session.indexNextBatch({ batchSize: SEARCH_BATCH_SIZE });
+    }
+  }, []);
 
   const setQuery = useCallback(
     (query: string) => {
       const session = sessionRef.current;
-
-      if (!session) {
-        setState(createIdleSearchState(0));
-        return;
-      }
-
-      const requestId = requestIdRef.current + 1;
-      requestIdRef.current = requestId;
-      const normalizedQuery = normalizeSearchQuery(query);
-      setState((currentState) => ({
-        ...currentState,
-        query,
-        normalizedQuery,
-        status: normalizedQuery ? "indexing" : "idle",
+      if (!session) return;
+      void runSearch(session, session.search(query, {
+        batchSize: SEARCH_BATCH_SIZE,
+        startPageIndex: currentPageIndex,
       }));
-
-      void session
-        .search(query, {
-          batchSize: SEARCH_BATCH_SIZE,
-          startPageIndex: currentPageIndex,
-        })
-        .then((nextState) => {
-          if (requestIdRef.current === requestId) {
-            setState(nextState);
-          }
-        });
     },
-    [currentPageIndex],
+    [currentPageIndex, runSearch],
   );
 
   const indexMore = useCallback(() => {
     const session = sessionRef.current;
+    if (!session) return;
+    const current = session.getState();
+    if (!current.normalizedQuery || current.status === "indexing" || !current.pendingPageCount) return;
+    void runSearch(session, session.indexNextBatch({ batchSize: SEARCH_BATCH_SIZE }));
+  }, [runSearch]);
 
-    if (!session) {
-      return;
-    }
-
-    const requestId = requestIdRef.current + 1;
-    requestIdRef.current = requestId;
-
-    void session.indexNextBatch({ batchSize: SEARCH_BATCH_SIZE }).then((nextState) => {
-      if (requestIdRef.current === requestId) {
-        setState(nextState);
-      }
-    });
+  const stopIndexing = useCallback(() => {
+    const session = sessionRef.current;
+    if (!session) return;
+    requestIdRef.current += 1;
+    setState(session.stopIndexing());
   }, []);
 
   const activateState = useCallback(
@@ -131,30 +128,30 @@ export function useTextSearchController({
 
   const selectHit = useCallback(
     (hitId: string) => {
-      const nextState = sessionRef.current?.selectHit(hitId);
+      const nextState = sessionRef.current?.selectHit(hitId, document?.currentPage);
 
       if (nextState) {
         activateState(nextState);
       }
     },
-    [activateState],
+    [activateState, document?.currentPage],
   );
 
   const selectNextHit = useCallback(() => {
-    const nextState = sessionRef.current?.selectNextHit();
+    const nextState = sessionRef.current?.selectNextHit(document?.currentPage);
 
     if (nextState) {
       activateState(nextState);
     }
-  }, [activateState]);
+  }, [activateState, document?.currentPage]);
 
   const selectPreviousHit = useCallback(() => {
-    const nextState = sessionRef.current?.selectPreviousHit();
+    const nextState = sessionRef.current?.selectPreviousHit(document?.currentPage);
 
     if (nextState) {
       activateState(nextState);
     }
-  }, [activateState]);
+  }, [activateState, document?.currentPage]);
 
   const reset = useCallback(() => {
     requestIdRef.current += 1;
@@ -166,6 +163,7 @@ export function useTextSearchController({
     state,
     setQuery,
     indexMore,
+    stopIndexing,
     selectHit,
     selectNextHit,
     selectPreviousHit,

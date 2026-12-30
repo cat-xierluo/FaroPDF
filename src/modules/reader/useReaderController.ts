@@ -1,11 +1,23 @@
-import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
+import { sourceKey, type AcquireDocumentKey } from "./tabIdentity";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from "react";
 import type { AppSettings } from "../../shared/settings/types";
 import type { OutlineNode } from "../../shared/pdf/reader";
 import type { PdfPageText } from "../../shared/pdf/text";
-import type { PageRotation, PdfViewMode, ReaderSession, ZoomPresetId } from "../../shared/pdf/types";
-import { loadPdfFromBytes, loadPdfFromFile, type LoadedPdfDocument } from "./pdfReaderService";
+import type { PageRotation, PdfViewMode, ZoomPresetId } from "../../shared/pdf/types";
+import { loadPdfFromBytes, loadPdfFromFile, type LoadedPdfDocument, type RenderViewportOptions } from "./pdfReaderService";
 import { normalizeError } from "../../shared/error";
 import { friendlyMessageForCode } from "../../shared/errorMessages";
+import {
+  createDefaultReaderSessionStorage,
+  type ReaderSessionStorage,
+} from "./readerSessionStorage";
+import { createReadingPositions } from "./readingPositions";
+import { createInitialReaderState, readerReducer } from "./readerState";
+import {
+  resolveDocumentSourceIdentity,
+  type DocumentSession,
+} from "./documentSession";
+import { applyZoomPresetId } from "./viewMode";
 
 /**
  * ISS-NEW-M M5：识别 PDF.js 密码异常。
@@ -19,16 +31,20 @@ function readPasswordReason(error: unknown): number | null {
   }
   return null;
 }
-import {
-  createDefaultReaderSessionStorage,
-  type ReaderSessionStorage,
-} from "./readerSessionStorage";
-import { createInitialReaderState, readerReducer } from "./readerState";
-import { applyZoomPresetId, clampZoom } from "./viewMode";
+
+async function destroyDocument(document: LoadedPdfDocument): Promise<void> {
+  try {
+    await document.destroy();
+  } catch {
+    // 旧文档已脱离界面，销毁失败不能覆盖当前请求，也不能泄露文件路径。
+    console.warn("[FaroPDF] 旧文档释放失败。");
+  }
+}
 
 interface CachedFile {
   name: string;
-  bytesPromise: Promise<Uint8Array>;
+  path?: string;
+  bytes: Uint8Array;
 }
 
 interface NativeReaderFile {
@@ -38,193 +54,200 @@ interface NativeReaderFile {
 }
 
 export interface UseReaderControllerOptions {
+  tabId?: number;
+  acquireKey?: AcquireDocumentKey;
   /** 注入 session 存储；测试时可传内存版 */
   sessionStorage?: ReaderSessionStorage;
 }
+
+/**
+ * ISS-RDR-05：单次打开动作的结果（openFile / openNativeFile / submitPassword 返回）。
+ * OpenDocumentCoordinator 据此上抛统一 outcome；「cancelled」= 被新请求抢占 /
+ * 用户取消（load generation 失配的 stale 回调），不是错误。
+ */
+export type ReaderOpenOutcome =
+  | { status: "loaded" }
+  | { status: "password-challenge" }
+  | { status: "error"; errorMessage: string }
+  | { status: "cancelled" };
 
 export function useReaderController(settings: AppSettings, options: UseReaderControllerOptions = {}) {
   const loadedDocumentRef = useRef<LoadedPdfDocument | null>(null);
   const cachedFileRef = useRef<CachedFile | null>(null);
   const loadRequestIdRef = useRef(0);
-  const sessionStorageRef = useRef<ReaderSessionStorage>(options.sessionStorage ?? createDefaultReaderSessionStorage());
-  const sessionRestoredRef = useRef<string | null>(null);
+  // ISS-RDR-05：当前在途加载的取消通道——abort 即销毁在途 loadingTask
+  // （pdfReaderService 把 signal 接到 loadingTask.destroy），新 open 前与
+  // cancelOpen 都会触发。
+  const openAbortRef = useRef<AbortController | null>(null);
+  const { acquireKey, tabId } = options;
+  const scope = useRef<ReturnType<AcquireDocumentKey> | null>(null);
+  const [storage] = useState(() => options.sessionStorage ?? createDefaultReaderSessionStorage());
+  const [positions] = useState(() => createReadingPositions(storage));
+  const resumeOnOpen = useRef(settings.resumeLastPage);
+  resumeOnOpen.current = settings.resumeLastPage;
   const initialState = useMemo(
     () =>
       createInitialReaderState({
         defaultZoom: settings.defaultZoom,
+        fitPageOnOpen: settings.fitPageOnOpen,
         defaultViewMode: settings.defaultViewMode,
       }),
-    [settings.defaultViewMode, settings.defaultZoom],
+    [settings.defaultViewMode, settings.defaultZoom, settings.fitPageOnOpen],
   );
   const [state, dispatch] = useReducer(readerReducer, initialState);
   // ISS-NEW-M M4：PDF outline（书签 destination）随文档加载异步读取并暂存。
   const [outline, setOutline] = useState<OutlineNode[]>([]);
 
-  const openFile = useCallback(async (file: File) => {
-    const loadRequestId = loadRequestIdRef.current + 1;
-    loadRequestIdRef.current = loadRequestId;
-    sessionRestoredRef.current = null;
-    dispatch({ type: "reader/loadStarted", payload: { fileName: file.name } });
+  // 先取走旧文档，连续替换/取消只销毁一次。共享 worker 须等销毁完成再加载。
+  const destroyingRef = useRef<Promise<void> | null>(null);
+  const releaseDocument = useCallback(() => {
+    scope.current?.release();
+    scope.current = null;
+    const previous = loadedDocumentRef.current;
+    loadedDocumentRef.current = null;
+    if (previous) {
+      destroyingRef.current = destroyDocument(previous).finally(() => { destroyingRef.current = null; });
+    }
+    return destroyingRef.current;
+  }, []);
 
-    // 在发起 PDF.js 加载之前缓存 file bytes 引用，便于 forms 模式工具等场景复用同一份源 bytes。
-    const bytesPromise = file.arrayBuffer().then((buffer) => new Uint8Array(buffer));
-    cachedFileRef.current = { name: file.name, bytesPromise };
+  const loadSource = useCallback(async (source: File | CachedFile, password?: string): Promise<ReaderOpenOutcome> => {
+    const loadRequestId = ++loadRequestIdRef.current;
+    const isCurrent = () => loadRequestIdRef.current === loadRequestId;
+    positions.finish();
+    openAbortRef.current?.abort();
+    const abortController = new AbortController();
+    const { signal } = abortController;
+    openAbortRef.current = abortController;
+    const fromFile = "arrayBuffer" in source;
+    cachedFileRef.current = fromFile ? null : source;
+    dispatch({
+      type: "reader/loadStarted",
+      payload: { fileName: source.name, loadGeneration: loadRequestId, stage: fromFile ? "reading" : "parsing" },
+    });
 
+    let identity: Promise<string | null> | undefined;
+    const identify = (file: CachedFile) => {
+      if (acquireKey) identity = sourceKey(file.bytes, file.path ?? file.name).catch(() => null);
+    };
     try {
-      await loadedDocumentRef.current?.destroy();
-      const loadedDocument = await loadPdfFromFile(file);
-      if (loadRequestIdRef.current !== loadRequestId) {
-        await loadedDocument.destroy();
-        return;
+      await releaseDocument();
+      if (!fromFile) identify(source);
+      if (!isCurrent()) return { status: "cancelled" };
+      const loadedDocument = fromFile
+        ? await loadPdfFromFile(source, undefined, {
+            signal,
+            onSourceRead: (bytes) => {
+              if (!isCurrent()) return;
+              cachedFileRef.current = { name: source.name, bytes };
+              identify(cachedFileRef.current);
+              dispatch({ type: "reader/setLoadingStage", payload: { stage: "parsing" } });
+            },
+          })
+        : await loadPdfFromBytes(
+            { data: source.bytes.slice(), fileName: source.name, filePath: source.path },
+            undefined,
+            { password, signal },
+          );
+      const key = await identity;
+      if (!isCurrent()) {
+        await destroyDocument(loadedDocument);
+        return { status: "cancelled" };
       }
-
+      if (key && acquireKey) scope.current = acquireKey(key);
       loadedDocumentRef.current = loadedDocument;
       dispatch({
         type: "reader/loadSucceeded",
-        payload: { documentId: `document-${loadRequestId}`, metadata: loadedDocument.metadata },
+        payload: { documentId: tabId ? `tab-${tabId}-${loadRequestId}` : `document-${loadRequestId}`, metadata: loadedDocument.metadata },
       });
+      // 加载和恢复在同一次渲染提交，防止首页覆盖旧会话或先闪到首页。
+      const fingerprint = loadedDocument.metadata.fingerprint;
+      const positionKey = scope.current?.key ?? fingerprint;
+      if (positionKey && resumeOnOpen.current) {
+        const previous = storage.load(positionKey) ??
+          (fingerprint && fingerprint !== positionKey ? storage.load(fingerprint) : null);
+        if (previous && (previous.fingerprint === positionKey || previous.fingerprint === fingerprint)) {
+          dispatch({ type: "reader/applySession", payload: {
+            session: { ...previous, fingerprint: fingerprint ?? positionKey },
+          } });
+        }
+      }
+      return { status: "loaded" };
     } catch (error) {
-      if (loadRequestIdRef.current !== loadRequestId) {
-        return;
+      if (!isCurrent()) return { status: "cancelled" };
+      const reason = readPasswordReason(error);
+      if (reason !== null) {
+        dispatch({ type: "reader/passwordPrompt", payload: { reason } });
+        return { status: "password-challenge" };
       }
-
-      // ISS-NEW-M M5：加密 PDF 进入密码提示态（保留 cachedFileRef 供重试），其余失败归一化为中文错误。
-      const passwordReason = readPasswordReason(error);
-      if (passwordReason !== null) {
-        dispatch({ type: "reader/passwordPrompt", payload: { reason: passwordReason } });
-        return;
-      }
-
       cachedFileRef.current = null;
-      dispatch({
-        type: "reader/loadFailed",
-        payload: { errorMessage: friendlyMessageForCode(normalizeError(error)) },
-      });
+      const errorMessage = friendlyMessageForCode(normalizeError(error));
+      dispatch({ type: "reader/loadFailed", payload: { errorMessage } });
+      return { status: "error", errorMessage };
     }
-  }, []);
+  }, [positions, releaseDocument, storage, acquireKey, tabId]);
 
-  const openNativeFile = useCallback(async (file: NativeReaderFile) => {
-    const loadRequestId = loadRequestIdRef.current + 1;
-    loadRequestIdRef.current = loadRequestId;
-    sessionRestoredRef.current = null;
-    dispatch({ type: "reader/loadStarted", payload: { fileName: file.name } });
+  const openFile = useCallback((file: File) => loadSource(file), [loadSource]);
+  const openNativeFile = useCallback((file: NativeReaderFile) =>
+    loadSource({ name: file.name, path: file.path, bytes: new Uint8Array(file.bytes) }), [loadSource]);
 
-    const sourceBytes = new Uint8Array(file.bytes);
-    const bytesPromise = Promise.resolve(sourceBytes);
-    cachedFileRef.current = { name: file.name, bytesPromise };
-
-    try {
-      await loadedDocumentRef.current?.destroy();
-      const loadedDocument = await loadPdfFromBytes({
-        data: new Uint8Array(sourceBytes),
-        fileName: file.name,
-        filePath: file.path,
-      });
-      if (loadRequestIdRef.current !== loadRequestId) {
-        await loadedDocument.destroy();
-        return;
-      }
-
-      loadedDocumentRef.current = loadedDocument;
-      dispatch({
-        type: "reader/loadSucceeded",
-        payload: { documentId: `document-${loadRequestId}`, metadata: loadedDocument.metadata },
-      });
-    } catch (error) {
-      if (loadRequestIdRef.current !== loadRequestId) {
-        return;
-      }
-
-      // ISS-NEW-M M5：加密 PDF 进入密码提示态（保留 cachedFileRef 供重试），其余失败归一化为中文错误。
-      const passwordReason = readPasswordReason(error);
-      if (passwordReason !== null) {
-        dispatch({ type: "reader/passwordPrompt", payload: { reason: passwordReason } });
-        return;
-      }
-
-      cachedFileRef.current = null;
-      dispatch({
-        type: "reader/loadFailed",
-        payload: { errorMessage: friendlyMessageForCode(normalizeError(error)) },
-      });
-    }
-  }, []);
-
-  // ISS-NEW-M M5：用户提交密码后，复用 cachedFileRef 缓存的源 bytes 带密码重试加载。
-  // 成功 → loadSucceeded；密码错（code=2）→ 再次 passwordPrompt（循环重试）；
-  // 其他失败 → loadFailed。未处于 passwordChallenge 态或无缓存时 no-op。
-  const submitPassword = useCallback(async (password: string) => {
+  const submitPassword = useCallback(async (password: string): Promise<ReaderOpenOutcome> => {
     const cached = cachedFileRef.current;
-    if (!cached) {
-      return;
-    }
-    const loadRequestId = loadRequestIdRef.current + 1;
-    loadRequestIdRef.current = loadRequestId;
-    dispatch({ type: "reader/loadStarted", payload: { fileName: cached.name } });
-
-    try {
-      await loadedDocumentRef.current?.destroy();
-      const bytes = await cached.bytesPromise;
-      const loadedDocument = await loadPdfFromBytes(
-        { data: new Uint8Array(bytes), fileName: cached.name },
-        undefined,
-        { password },
-      );
-      if (loadRequestIdRef.current !== loadRequestId) {
-        await loadedDocument.destroy();
-        return;
-      }
-
-      loadedDocumentRef.current = loadedDocument;
-      dispatch({
-        type: "reader/loadSucceeded",
-        payload: { documentId: `document-${loadRequestId}`, metadata: loadedDocument.metadata },
-      });
-    } catch (error) {
-      if (loadRequestIdRef.current !== loadRequestId) {
-        return;
-      }
-      const passwordReason = readPasswordReason(error);
-      if (passwordReason !== null) {
-        // 密码错误：再次提示，保留 cachedFileRef 继续重试。
-        dispatch({ type: "reader/passwordPrompt", payload: { reason: passwordReason } });
-        return;
-      }
-      cachedFileRef.current = null;
-      dispatch({
-        type: "reader/loadFailed",
-        payload: { errorMessage: friendlyMessageForCode(normalizeError(error)) },
-      });
-    }
-  }, []);
+    if (!cached) return { status: "error", errorMessage: "当前没有等待密码的文档。" };
+    return loadSource(cached, password);
+  }, [loadSource]);
 
   const cancelPassword = useCallback(() => {
     cachedFileRef.current = null;
     dispatch({ type: "reader/passwordCancel" });
   }, []);
 
-  // ISS-NEW-M M5：外部（如 App.tsx 的 Tauri 文件读取 catch）在读取阶段就失败时，
-  // 把归一化后的中文错误文案推到 reader 错误态，复用 DEC-192 的 ReaderErrorScreen 展示。
-  const reportOpenError = useCallback((errorMessage: string) => {
+  const invalidateOpen = useCallback(() => {
+    loadRequestIdRef.current += 1;
+    openAbortRef.current?.abort();
+    openAbortRef.current = null;
     cachedFileRef.current = null;
-    dispatch({ type: "reader/loadFailed", payload: { errorMessage } });
-  }, []);
+    positions.finish();
+    return releaseDocument();
+  }, [positions, releaseDocument]);
 
-  // 文档加载成功后恢复上次的阅读会话
+  // 路径读取失败也使前一次解析失效，否则迟到的旧文档会覆盖错误界面。
+  const reportOpenError = useCallback((errorMessage: string) => {
+    void invalidateOpen();
+    setOutline([]);
+    dispatch({ type: "reader/loadFailed", payload: { errorMessage } });
+  }, [invalidateOpen]);
+
+  const closeCurrentDocument = useCallback(async () => {
+    const released = invalidateOpen();
+    setOutline([]);
+    // 在等待销毁之前完成状态切换，避免异步收尾清掉随后打开的文档。
+    dispatch({ type: "reader/sessionClosed" });
+    await released;
+  }, [invalidateOpen]);
+  const cancelOpen = closeCurrentDocument;
+
+  useEffect(() => () => {
+    void invalidateOpen();
+  }, [invalidateOpen]);
+
+  // ISS-RDR-04：单文档 DocumentSession contract 视图在 return 前构建（见下方
+  // session = useMemo(...)，需引用此处之后定义的 getFileBytes / closeCurrentDocument）。
+
+  // ISS-RDR-05：设置 hydrate / 面板改动后的默认 zoom / viewMode 同步进 reader
+  // state.defaults（useReducer 初值只在 mount 生效，异步 hydrate 需要显式补写；
+  // 只影响后续打开的文档，不改动当前文档的 zoom / viewMode）。
   useEffect(() => {
-    const document = state.document;
-    if (!document || !document.fingerprint) {
-      return;
-    }
-    if (sessionRestoredRef.current === document.fingerprint) {
-      return;
-    }
-    const session = sessionStorageRef.current.load(document.fingerprint);
-    if (session) {
-      dispatch({ type: "reader/applySession", payload: { session } });
-    }
-    sessionRestoredRef.current = document.fingerprint;
-  }, [state.document?.fingerprint, state.document?.documentId]);
+    dispatch({
+      type: "reader/setDefaults",
+      payload: { zoom: settings.defaultZoom, viewMode: settings.defaultViewMode, fitPageOnOpen: settings.fitPageOnOpen },
+    });
+  }, [settings.defaultZoom, settings.defaultViewMode, settings.fitPageOnOpen]);
+
+  useEffect(() => {
+    window.addEventListener("pagehide", positions.flush);
+    return () => window.removeEventListener("pagehide", positions.flush);
+  }, [positions]);
 
   // ISS-NEW-M M4：文档加载成功后异步读取 PDF outline（书签 destination），失败时静默置空。
   useEffect(() => {
@@ -248,26 +271,110 @@ export function useReaderController(settings: AppSettings, options: UseReaderCon
     };
   }, [state.document?.documentId]);
 
-  // 阅读状态变化后持久化（currentPage/zoom/viewMode/rotation 任意变化触发）
+  // 尺寸读取失败时保留阅读兜底。整理、插页和按页写入必须等真实尺寸，可在原会话重试。
+  const [viewportFailure, setViewportFailure] = useState<string | null>(null);
+  const [viewportAttempt, retryViewports] = useReducer((n: number) => n + 1, 0);
+  useEffect(() => {
+    const doc = state.document;
+    if (!doc) return;
+    let cancelled = false;
+    setViewportFailure(null);
+    loadedDocumentRef.current?.getAllPageViewports().then((viewports) => {
+      if (cancelled) return;
+      if (viewports.length !== doc.pageCount) setViewportFailure(doc.documentId);
+      else dispatch({ type: "reader/setPageViewports", payload: { viewports } });
+    }).catch(() => {
+      if (!cancelled) setViewportFailure(doc.documentId);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [state.document?.documentId, viewportAttempt]);
+
+  // ISS-RDR-03：当前活跃 documentId 的 ref 镜像——异步探测回写前核对，
+  // 丢弃跨文档的过期结果（文档切换后旧 getPageText 才 resolve 的场景）。
+  const activeDocumentIdRef = useRef<string | null>(null);
+  activeDocumentIdRef.current = state.document?.documentId ?? null;
+
+  /** 探测单页文字层并回写（失败也回写 unknown+errorMessage，供重试）。 */
+  const probePageTextLayer = useCallback(async (pageIndex: number, expectedDocumentId?: string) => {
+    const loadedDocument = loadedDocumentRef.current;
+    if (!loadedDocument) {
+      return;
+    }
+    const isStale = () => (expectedDocumentId ? expectedDocumentId !== activeDocumentIdRef.current : false);
+    try {
+      const pageText = await loadedDocument.getPageText(pageIndex);
+      if (isStale()) {
+        return;
+      }
+      dispatch({
+        type: "reader/setPageTextLayer",
+        payload: {
+          pageIndex,
+          status: pageText?.status ?? "unknown",
+          charCount: pageText?.charCount ?? 0,
+          ...(pageText?.errorMessage ? { errorMessage: pageText.errorMessage } : {}),
+        },
+      });
+    } catch (error) {
+      if (isStale()) {
+        return;
+      }
+      dispatch({
+        type: "reader/setPageTextLayer",
+        payload: {
+          pageIndex,
+          status: "unknown",
+          errorMessage: error instanceof Error ? error.message : "本页文字层读取失败",
+        },
+      });
+    }
+  }, []);
+
+  // ISS-RDR-03：文档加载成功后逐页探测文字层状态（readPageText 按页产出
+  // available/missing/unknown），经 reader/setPageTextLayer 回写页级数组并
+  // 聚合文档级状态——不再用第一页代表全卷。串行逐页（打开时先探页 1 附近
+  // 的可视范围），单页失败只落该页（unknown + errorMessage，UI 可重试），
+  // 不阻断后续页，也不把整卷标成 unknown。
   useEffect(() => {
     const document = state.document;
-    if (!document || !document.fingerprint) {
+    if (!document) {
       return;
     }
-    // 仅在 restore 完成后再保存，避免初次加载时把默认值写回
-    if (sessionRestoredRef.current !== document.fingerprint) {
-      return;
-    }
-    const session: ReaderSession = {
-      fingerprint: document.fingerprint,
-      currentPage: document.currentPage,
-      zoom: document.zoom,
-      viewMode: document.viewMode,
-      rotation: document.rotation,
-      savedAt: new Date().toISOString(),
+    let cancelled = false;
+    const probeDocumentId = document.documentId;
+    void (async () => {
+      const loadedDocument = loadedDocumentRef.current;
+      if (!loadedDocument) {
+        return;
+      }
+      for (let pageIndex = 0; pageIndex < document.pageCount; pageIndex += 1) {
+        if (cancelled) {
+          return;
+        }
+        await probePageTextLayer(pageIndex, probeDocumentId);
+      }
+    })();
+    return () => {
+      cancelled = true;
     };
-    sessionStorageRef.current.save(session);
+  }, [state.document?.documentId, probePageTextLayer]);
+
+  /** ISS-RDR-03：用户重试单页文字层探测（页级 badge 的「重试」入口）。 */
+  const retryPageTextLayer = useCallback((pageIndex: number) => {
+    void probePageTextLayer(pageIndex);
+  }, [probePageTextLayer]);
+
+  // 文档离散状态即时落盘，滚动位置由同一会话合并写入。
+  useLayoutEffect(() => {
+    const document = state.document;
+    const fingerprint = scope.current?.key ?? document?.fingerprint;
+    if (!document || !fingerprint) return;
+    const { currentPage, zoom, viewMode, rotation } = document;
+    positions.update({ fingerprint, currentPage, zoom, viewMode, rotation });
   }, [
+    positions,
     state.document?.fingerprint,
     state.document?.currentPage,
     state.document?.zoom,
@@ -275,15 +382,24 @@ export function useReaderController(settings: AppSettings, options: UseReaderCon
     state.document?.rotation,
   ]);
 
-  const setCurrentPage = useCallback((currentPage: number) => {
-    dispatch({ type: "reader/setCurrentPage", payload: { currentPage } });
-  }, []);
+  const setCurrentPage = useCallback((currentPage: number, withinPage = false, point?: { x: number; y: number }) => {
+    dispatch({ type: "reader/setCurrentPage", payload: { currentPage, from: positions.capture(), withinPage,
+      ...(point && { target: { page: currentPage, point } }) } });
+  }, [positions]);
 
   // ISS-NEW-D 前往浏览历史栈（DEC-171）步 2：
   // 弹 history[0] 作为新 currentPage；不再 push（避免循环）。
   // 无历史时 no-op。
   const goBack = useCallback(() => {
-    dispatch({ type: "reader/goBack" });
+    dispatch({ type: "reader/goBack", from: positions.capture() });
+  }, [positions]);
+
+  const goForward = useCallback(() => {
+    dispatch({ type: "reader/goForward", from: positions.capture() });
+  }, [positions]);
+
+  const reportVisiblePage = useCallback((currentPage: number) => {
+    dispatch({ type: "reader/setCurrentPage", payload: { currentPage, skipHistoryPush: true } });
   }, []);
 
   // 直接跳到 history[N-1]（1-indexed），不改变 history 栈（避免循环）。
@@ -303,23 +419,27 @@ export function useReaderController(settings: AppSettings, options: UseReaderCon
       }
       dispatch({
         type: "reader/setCurrentPage",
-        payload: { currentPage: target, skipHistoryPush: true },
+        payload: { currentPage: target.page, skipHistoryPush: true, target: { ...target } },
       });
     },
     [state.document, state.history],
   );
 
   const setZoom = useCallback((zoom: number) => {
-    dispatch({ type: "reader/setZoom", payload: { zoom: clampZoom(zoom) } });
+    dispatch({ type: "reader/setZoom", payload: { zoom } });
   }, []);
 
   const zoomIn = useCallback(() => {
-    dispatch({ type: "reader/setZoom", payload: { zoom: clampZoom((state.document?.zoom ?? 1) + 0.1) } });
-  }, [state.document?.zoom]);
+    dispatch({ type: "reader/setZoom", payload: { delta: 0.1 } });
+  }, []);
 
   const zoomOut = useCallback(() => {
-    dispatch({ type: "reader/setZoom", payload: { zoom: clampZoom((state.document?.zoom ?? 1) - 0.1) } });
-  }, [state.document?.zoom]);
+    dispatch({ type: "reader/setZoom", payload: { delta: -0.1 } });
+  }, []);
+
+  const reportMeasuredZoom = useCallback((kind: "fit-width" | "fit-page", zoom: number) => {
+    dispatch({ type: "reader/zoomMeasured", payload: { kind, zoom, generation: state.loadGeneration } });
+  }, [state.loadGeneration]);
 
   const setViewMode = useCallback((viewMode: PdfViewMode) => {
     dispatch({ type: "reader/setViewMode", payload: { viewMode } });
@@ -342,8 +462,8 @@ export function useReaderController(settings: AppSettings, options: UseReaderCon
     (presetId: ZoomPresetId) => {
       const document = state.document;
       const result = applyZoomPresetId(presetId, document?.viewMode ?? "continuous", document?.zoom ?? 1);
-      if (result.viewMode !== document?.viewMode) {
-        dispatch({ type: "reader/setViewMode", payload: { viewMode: result.viewMode } });
+      if (result.viewMode !== document?.viewMode || presetId === "fit-page") {
+        dispatch({ type: "reader/setViewMode", payload: { viewMode: result.viewMode, fitPage: presetId === "fit-page" } });
       }
       if (!result.needsRecompute) {
         dispatch({ type: "reader/setZoom", payload: { zoom: result.zoom } });
@@ -357,28 +477,28 @@ export function useReaderController(settings: AppSettings, options: UseReaderCon
     if (!document) {
       return;
     }
-    dispatch({ type: "reader/setCurrentPage", payload: { currentPage: document.currentPage + 1 } });
-  }, [state.document]);
+    setCurrentPage(document.currentPage + 1);
+  }, [state.document, setCurrentPage]);
 
   const goToPreviousPage = useCallback(() => {
     const document = state.document;
     if (!document) {
       return;
     }
-    dispatch({ type: "reader/setCurrentPage", payload: { currentPage: document.currentPage - 1 } });
-  }, [state.document]);
+    setCurrentPage(document.currentPage - 1);
+  }, [state.document, setCurrentPage]);
 
   const goToFirstPage = useCallback(() => {
-    dispatch({ type: "reader/setCurrentPage", payload: { currentPage: 1 } });
-  }, []);
+    setCurrentPage(1);
+  }, [setCurrentPage]);
 
   const goToLastPage = useCallback(() => {
     const document = state.document;
     if (!document) {
       return;
     }
-    dispatch({ type: "reader/setCurrentPage", payload: { currentPage: document.pageCount } });
-  }, [state.document]);
+    setCurrentPage(document.pageCount);
+  }, [state.document, setCurrentPage]);
 
   const getPageText = useCallback(async (pageIndex: number): Promise<PdfPageText> => {
     const loadedDocument = loadedDocumentRef.current;
@@ -390,12 +510,12 @@ export function useReaderController(settings: AppSettings, options: UseReaderCon
     return loadedDocument.getPageText(pageIndex);
   }, []);
 
-  /** 将 PDF 页面渲染到 canvas 元素 */
+  /** 将 PDF 页面渲染到 canvas 元素（ISS-RDR-02：options.rotation 为用户阅读旋转） */
   const renderPageToCanvas = useCallback(async (
     pageIndex: number,
     canvas: HTMLCanvasElement,
     zoom: number,
-    options?: { signal?: AbortSignal },
+    options?: RenderViewportOptions,
   ) => {
     const loadedDocument = loadedDocumentRef.current;
 
@@ -429,6 +549,12 @@ export function useReaderController(settings: AppSettings, options: UseReaderCon
   }, []);
 
   /** 真实搜索高亮矩形（pt 域）。文档未打开时返回空数组。 */
+  const getPageLinks = useCallback(async (pageIndex: number, signal?: AbortSignal) => {
+    const pdf = loadedDocumentRef.current;
+    const links = await pdf?.getPageLinks?.(pageIndex, signal);
+    return pdf === loadedDocumentRef.current && !signal?.aborted ? links ?? [] : [];
+  }, []);
+
   const findTextRects = useCallback(async (pageIndex: number, query: string) => {
     const loadedDocument = loadedDocumentRef.current;
 
@@ -439,12 +565,13 @@ export function useReaderController(settings: AppSettings, options: UseReaderCon
     return loadedDocument.findTextRects(pageIndex, query);
   }, []);
 
-  /** ISS-QA-18：渲染 pdfjs TextLayer（可选中文字 span 层）到容器。文档未打开时 no-op。 */
+  /** ISS-QA-18：渲染 pdfjs TextLayer（可选中文字 span 层）到容器。文档未打开时 no-op。
+   *  ISS-RDR-02：options.rotation 为用户阅读旋转，span 与 canvas 共用同一 rotated viewport。 */
   const renderTextLayer = useCallback(async (
     pageIndex: number,
     container: HTMLDivElement,
     zoom: number,
-    options?: { signal?: AbortSignal },
+    options?: RenderViewportOptions,
   ) => {
     const loadedDocument = loadedDocumentRef.current;
 
@@ -456,21 +583,30 @@ export function useReaderController(settings: AppSettings, options: UseReaderCon
   }, []);
 
   /**
-   * 返回当前打开的 PDF 源字节副本。无文档时返回 null；底层使用 openFile 时缓存的 arrayBuffer，
-   * 避免再次读取 file。同一文件被多次调用时共用同一 bytesPromise 但消费方各自 copy 出独立 Uint8Array。
+   * 每次返回独立副本，调用方修改或转移字节都不会影响密码重试和后续读取。
    */
   const getFileBytes = useCallback(async (): Promise<Uint8Array | null> => {
     const cached = cachedFileRef.current;
     if (!cached) {
       return null;
     }
-    return cached.bytesPromise;
+    return cached.bytes.slice();
   }, []);
 
   /** 返回当前打开的源文件名（仅用于导出时的默认命名），无文档时返回 null。 */
   const getCurrentFileName = useCallback((): string | null => {
     return cachedFileRef.current?.name ?? null;
   }, []);
+
+  // PDF 的 trailer ID 可由多个修订版共用。可编辑批注只跟完整字节相同的文档关联。
+  const getReviewIdentity = useCallback(async () => {
+    if (acquireKey) return scope.current?.key ?? null;
+    const file = cachedFileRef.current;
+    if (!file || !globalThis.crypto?.subtle) return null;
+    const hash = await crypto.subtle.digest("SHA-256", file.bytes as Uint8Array<ArrayBuffer>);
+    if (file !== cachedFileRef.current) return null;
+    return Array.from(new Uint8Array(hash), (v) => v.toString(16).padStart(2, "0")).join("");
+  }, [acquireKey]);
 
   /**
    * 把处理后的 PDF 字节保存为新文件。默认走浏览器 `<a download>`，不依赖 Tauri；
@@ -496,20 +632,57 @@ export function useReaderController(settings: AppSettings, options: UseReaderCon
     }
   }, []);
 
+  // ISS-RDR-04：单文档 DocumentSession contract 视图（state 派生 + 稳定访问器）。
+  // App / Toolbar / Recent / Search 需要文档信息时读这里，不自存另一份「当前文档」。
+  // getFileBytes / closeCurrentDocument 均为 useCallback([]) 稳定引用；此处必须
+  // 放在它们声明之后（useMemo 回包在 render 期立即执行，避免 TDZ）。
+  const session = useMemo<DocumentSession>(() => {
+    const document = state.document;
+    const source = document
+      ? resolveDocumentSourceIdentity({
+          filePath: document.path,
+          fingerprint: document.fingerprint,
+          fileName: document.name,
+          fallbackTempId: `gen-${state.loadGeneration}`,
+        })
+      : null;
+    return {
+      sessionId: document?.documentId ?? null,
+      loadGeneration: state.loadGeneration ?? 0,
+      status: state.status,
+      source,
+      document,
+      isOpen: document !== null,
+      getPdfDocument: () => loadedDocumentRef.current,
+      getBytes: getFileBytes,
+      getFileName: () => cachedFileRef.current?.name ?? null,
+      dispose: closeCurrentDocument,
+    };
+  }, [state.document, state.loadGeneration, state.status, closeCurrentDocument, getFileBytes]);
+
   return {
     state,
+    viewportFailed: viewportFailure !== null && viewportFailure === state.document?.documentId,
+    retryViewports,
     outline,
+    session,
+    positions,
+    closeCurrentDocument,
     openFile,
     openNativeFile,
     submitPassword,
     cancelPassword,
+    cancelOpen,
     reportOpenError,
     setCurrentPage,
+    reportVisiblePage,
     goBack,
+    goForward,
     goToHistory,
     setZoom,
     zoomIn,
     zoomOut,
+    reportMeasuredZoom,
     setViewMode,
     setRotation,
     rotateClockwise,
@@ -520,13 +693,16 @@ export function useReaderController(settings: AppSettings, options: UseReaderCon
     goToFirstPage,
     goToLastPage,
     getPageText,
+    retryPageTextLayer,
     renderPageToCanvas,
     renderThumbnail,
     renderTextLayer,
     getPageViewport,
     findTextRects,
+    getPageLinks,
     getFileBytes,
     getCurrentFileName,
+    getReviewIdentity,
     saveUpdatedBytes,
   };
 }

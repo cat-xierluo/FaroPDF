@@ -1,0 +1,52 @@
+%PDF-1.7
+1 0 obj
+<< /Type /Catalog /Pages 2 0 R /OpenAction 6 0 R /Names << /JavaScript 5 0 R >> >>
+endobj
+2 0 obj
+<< /Type /Pages /Kids [3 0 R] /Count 1 >>
+endobj
+3 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 10 0 R >> >> /Contents 4 0 R /AA << /O 7 0 R >> /Annots [8 0 R] >>
+endobj
+4 0 obj
+<< /Length 87 >>
+stream
+BT /F1 12 Tf 72 720 Td (FAROPDF SEC benign searchable text for the search path.) Tj ET
+endstream
+endobj
+5 0 obj
+<< /Names [ (FaropdfSecPayload) (app.alert\({cMsg:"FAROPDF-SEC-PAYLOAD"}\);try{globalThis.__faropdfPwned__=true;this.__faropdfHostPwned__=true;}catch\(e\){}) ] >>
+endobj
+6 0 obj
+<< /S /JavaScript /JS (app.alert\({cMsg:"FAROPDF-SEC-PAYLOAD"}\);try{globalThis.__faropdfPwned__=true;this.__faropdfHostPwned__=true;}catch\(e\){}) >>
+endobj
+7 0 obj
+<< /S /JavaScript /JS (app.alert\({cMsg:"FAROPDF-SEC-PAYLOAD"}\);try{globalThis.__faropdfPwned__=true;this.__faropdfHostPwned__=true;}catch\(e\){}) >>
+endobj
+8 0 obj
+<< /Type /Annot /Subtype /Link /Rect [72 690 340 712] /Border [0 0 0] /A 9 0 R >>
+endobj
+9 0 obj
+<< /S /JavaScript /JS (app.alert\({cMsg:"FAROPDF-SEC-PAYLOAD"}\);try{globalThis.__faropdfPwned__=true;this.__faropdfHostPwned__=true;}catch\(e\){}) >>
+endobj
+10 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>
+endobj
+xref
+0 11
+0000000000 65535 f 
+0000000009 00000 n 
+0000000107 00000 n 
+0000000164 00000 n 
+0000000326 00000 n 
+0000000462 00000 n 
+0000000640 00000 n 
+0000000806 00000 n 
+0000000972 00000 n 
+0000001069 00000 n 
+0000001235 00000 n 
+trailer
+<< /Size 11 /Root 1 0 R >>
+startxref
+1306
+%%EOF

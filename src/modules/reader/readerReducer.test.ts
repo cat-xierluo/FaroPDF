@@ -56,6 +56,110 @@ describe("readerReducer", () => {
     expect(state.renderRange.pageNumbers).toEqual([1, 2, 3, 4]);
   });
 
+  test("ISS-RDR-02：setPageViewports 以完整逐页 registry 替换首页 bootstrap", () => {
+    const loaded = readerReducer(createInitialReaderState(), {
+      type: "reader/loadSucceeded",
+      payload: { documentId: "document-1", metadata: loadedMetadata },
+    });
+
+    const registry = [
+      { pageIndex: 0, width: 595.28, height: 841.89, rotation: 0 as const, scale: 1 },
+      { pageIndex: 1, width: 841.89, height: 595.28, rotation: 0 as const, scale: 1 },
+    ];
+    const afterComplete = readerReducer(loaded, {
+      type: "reader/setPageViewports",
+      payload: { viewports: [...registry, ...Array.from({ length: 10 }, (_, pageIndex) => ({ pageIndex: pageIndex + 2, width: 612, height: 792, rotation: 0 as const, scale: 1 }))] },
+    });
+    expect(afterComplete.pageViewports).toHaveLength(12);
+    expect(afterComplete.pageViewports[1]).toEqual(registry[1]);
+
+    // 页数不匹配（陈旧 / 部分 dispatch）→ 忽略，不污染当前文档
+    const afterPartial = readerReducer(afterComplete, {
+      type: "reader/setPageViewports",
+      payload: { viewports: registry },
+    });
+    expect(afterPartial.pageViewports).toHaveLength(12);
+  });
+
+  test("ISS-RDR-03：loadSucceeded 初始化页级数组（页 0 = 首页探针，其余未探测）", () => {
+    const loaded = readerReducer(createInitialReaderState(), {
+      type: "reader/loadSucceeded",
+      payload: { documentId: "document-1", metadata: loadedMetadata },
+    });
+    expect(loaded.pageTextLayers).toHaveLength(12);
+    expect(loaded.pageTextLayers?.[0]).toEqual({ status: "available" });
+    expect(loaded.pageTextLayers?.[11]).toEqual({ status: "unknown" });
+    // 重置路径清空页级数组
+    const restarted = readerReducer(loaded, { type: "reader/loadStarted", payload: { fileName: "x.pdf" } });
+    expect(restarted.pageTextLayers).toEqual([]);
+  });
+
+  test("ISS-RDR-03：setPageTextLayer 逐页回写并聚合文档级——fixture A（扫描→文字）partial", () => {
+    const metadataB: ReaderLoadedMetadata = { ...loadedMetadata, pageCount: 2, textLayerStatus: "missing" };
+    const loaded = readerReducer(createInitialReaderState(), {
+      type: "reader/loadSucceeded",
+      payload: { documentId: "document-1", metadata: metadataB },
+    });
+    // 首页探针 missing → ocrStatus needed（旧行为保留）
+    expect(loaded.document?.ocrStatus).toBe("needed");
+
+    const afterPage2 = readerReducer(loaded, {
+      type: "reader/setPageTextLayer",
+      payload: { pageIndex: 1, status: "available", charCount: 420 },
+    });
+    // 逐页探测完成后：文档聚合 partial（不再用首页代表全卷）
+    expect(afterPage2.pageTextLayers?.[1]).toEqual({ status: "available", charCount: 420 });
+    expect(afterPage2.document?.textLayerStatus).toBe("partial");
+  });
+
+  test("ISS-RDR-03：fixture B（文字→扫描）同样 partial；纯文字全卷 available", () => {
+    const loaded = readerReducer(createInitialReaderState(), {
+      type: "reader/loadSucceeded",
+      payload: { documentId: "document-1", metadata: { ...loadedMetadata, pageCount: 2 } },
+    });
+    const afterPage2 = readerReducer(loaded, {
+      type: "reader/setPageTextLayer",
+      payload: { pageIndex: 1, status: "missing" },
+    });
+    expect(afterPage2.document?.textLayerStatus).toBe("partial");
+
+    const allText = readerReducer(loaded, {
+      type: "reader/setPageTextLayer",
+      payload: { pageIndex: 1, status: "available", charCount: 300 },
+    });
+    expect(allText.document?.textLayerStatus).toBe("available");
+  });
+
+  test("ISS-RDR-03：单页探测失败（unknown+errorMessage）落页不落卷——available+失败 → partial 而非 unknown", () => {
+    const loaded = readerReducer(createInitialReaderState(), {
+      type: "reader/loadSucceeded",
+      payload: { documentId: "document-1", metadata: { ...loadedMetadata, pageCount: 3 } },
+    });
+    const afterFailure = readerReducer(loaded, {
+      type: "reader/setPageTextLayer",
+      payload: { pageIndex: 1, status: "unknown", errorMessage: "textContent exploded" },
+    });
+    const afterPage3 = readerReducer(afterFailure, {
+      type: "reader/setPageTextLayer",
+      payload: { pageIndex: 2, status: "available", charCount: 88 },
+    });
+    expect(afterFailure.pageTextLayers?.[1]).toEqual({ status: "unknown", errorMessage: "textContent exploded" });
+    expect(afterFailure.document?.textLayerStatus).not.toBe("unknown");
+    expect(afterPage3.document?.textLayerStatus).toBe("partial");
+  });
+
+  test("ISS-RDR-03：越界 pageIndex 的陈旧 dispatch 被忽略（跨文档防串台）", () => {
+    const loaded = readerReducer(createInitialReaderState(), {
+      type: "reader/loadSucceeded",
+      payload: { documentId: "document-1", metadata: { ...loadedMetadata, pageCount: 2 } },
+    });
+    const afterStale = readerReducer(loaded, {
+      type: "reader/setPageTextLayer",
+      payload: { pageIndex: 9, status: "available", charCount: 1 },
+    });
+    expect(afterStale).toBe(loaded); // 引用不变 = 无状态污染
+  });
+
   test("clamps page navigation to the loaded document", () => {
     const loaded = readerReducer(createInitialReaderState(), {
       type: "reader/loadSucceeded",
@@ -214,20 +318,39 @@ describe("readerReducer", () => {
       // 初始 page=1 → setCurrentPage(5) push 1 → history=[1]
       // setCurrentPage(7) push 5 → history=[5, 1]
       expect(state.document?.currentPage).toBe(7);
-      expect(state.history).toEqual([5, 1]);
+      expect(state.history).toEqual([{ page: 5 }, { page: 1 }]);
     });
 
     test("setCurrentPage 同页不重复 push", () => {
       const state = loadAndNavigate([5, 5]);
       expect(state.document?.currentPage).toBe(5);
-      expect(state.history).toEqual([1]); // 第二次 5 是 no-op，不 push
+      expect(state.history).toEqual([{ page: 1 }]); // 第二次 5 是 no-op，不 push
+    });
+
+    test("同一页的不同访问各自保留坐标，返回和前进分别取出对应落点", () => {
+      let state = loadAndNavigate([]);
+      const first = { x: 0.2, y: 0.3 };
+      const next = { x: 0.6, y: 0.4 };
+      const second = { x: 0.3, y: 0.8 };
+      for (const [currentPage, from] of [[2, first], [1, next], [3, second]] as const) {
+        state = readerReducer(state, { type: "reader/setCurrentPage", payload: { currentPage, from } });
+      }
+      for (const [page, point] of [[1, second], [2, next], [1, first]] as const) {
+        state = readerReducer(state, { type: "reader/goBack", from: state.positionRequest?.point });
+        expect(state.positionRequest).toEqual({ page, point });
+        expect(state.document?.currentPage).toBe(page);
+      }
+      state = readerReducer(state, { type: "reader/goForward", from: first });
+      expect(state.positionRequest).toEqual({ page: 2, point: next });
+      state = readerReducer(state, { type: "reader/setCurrentPage", payload: { currentPage: 5, skipHistoryPush: true } });
+      expect(state.positionRequest).toBeUndefined();
     });
 
     test("goBack 弹 history[0] 作为新 currentPage，不重复 push", () => {
       const state = loadAndNavigate([5, 7]);
       const afterBack = readerReducer(state, { type: "reader/goBack" });
       expect(afterBack.document?.currentPage).toBe(5);
-      expect(afterBack.history).toEqual([1]);
+      expect(afterBack.history).toEqual([{ page: 1 }]);
     });
 
     test("goBack 历史空 → no-op（保留当前页）", () => {
@@ -250,7 +373,7 @@ describe("readerReducer", () => {
 
     test("loadSucceeded 清空 history（跨文档不串台）", () => {
       const state = loadAndNavigate([5, 7, 10]);
-      expect(state.history).toEqual([7, 5, 1]);
+      expect(state.history).toEqual([{ page: 7 }, { page: 5 }, { page: 1 }]);
 
       const reloaded = readerReducer(state, {
         type: "reader/loadSucceeded",
@@ -282,15 +405,15 @@ describe("readerReducer", () => {
           payload: { currentPage: i },
         });
       }
-      // ReaderState.history 在类型上是 number[] | undefined（允许测试 fixture
+      // ReaderState.history 在类型上是 ReaderVisit[] | undefined（允许测试 fixture
       // 省略默认视为 []），但本测试从 createInitialReaderState() 出发一路 reducer
       // 下来 history 实际一定是数组；用 ?? [] 让 TS narrowing 通过，语义不丢。
       const history = state.history ?? [];
       expect(history).toHaveLength(50);
       // 最新 push 100 在头部
-      expect(history[0]).toBe(100);
+      expect(history[0].page).toBe(100);
       // 最旧被丢（应该是 51，前 50 项 [100..51] 保留）
-      expect(history[49]).toBe(51);
+      expect(history[49].page).toBe(51);
     });
   });
 });

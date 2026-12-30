@@ -1,6 +1,6 @@
 # FaroPDF 路线图
 
-> Last updated: 2026-07-30（功能框架优先，像素视觉降为可选 DEC-187）
+> 更新于 2026-12-30。按用户指令推进同窗多标签、批注和整理。ISS-CORE-01 仍以真实材料持续试读为最终关闭条件。
 
 ## 项目愿景
 
@@ -11,26 +11,31 @@ FaroPDF 是一个清亮、快速、法律材料友好的 PDF 阅读器。它要�
 | 阶段 | 目标摘要 | 状态 |
 | --- | --- | --- |
 | v0.0 上下文初始化 | 固定项目名、定位、技术选型、文档体系 | 已完成 |
-| v0.1 完整基础版 | 快读、检索、批注、OCR/扫描、页面整理、常用导出、表单签署、设置 | 进行中（alpha.0 ~ 0.1.0-alpha.18 已封箱；详细子项审计留 follow-up，下一版起逐节刷新） |
-| v0.2 法律增强与界面恢复 | reader-reference 功能框架对应、批注摘要、证据目录、材料拆合并、Bates 编号深化 | 进行中：入口/模块/产物真实性为 P0；页面管理、shape-style、页面书签、AcroForm、中文水印和本地 OCR pipeline 已验证；像素视觉与 accepted-golden 为可选优化 |
-| v0.3 性能与发布 | 大卷宗性能、自动更新、跨平台打包、官网与文档站（迁出 personal-site） | 待开始 |
+| 历史 v0.1/v0.2 原型 | 阅读、批注、OCR、页面整理、导出、表单、Tab 等大范围能力 | **保留代码、撤回整体完成声明**：功能面过宽，基础阅读与组合链路未达到可日用标准 |
+| 第一阶段：单文档可用版 | 安全打开一份 PDF、连续阅读、缩放旋转、导航、选择复制、搜索、最近文件、阅读恢复和错误处理 | **机器侧 DELIVERED**：自动化与打包 WKWebView 代表性交互通过；待用户实际材料持续试用后关闭 ISS-CORE-01 |
+| 第二阶段：真实使用反馈 | 用户以单文档版本处理实际材料，记录阻断、性能和工作流需求 | 可开始试用；反馈进入 TASKS 后重新排序，不用历史功能数量决定优先级 |
+| 第三阶段：逐项恢复 | 在同一窗口对照多份 PDF，分别批注、汇总、整理和另存 | ISS-CORE-20 与 ISS-DOC-02 分别核对 PDF 往返、标签切换与阅读状态隔离。OCR、表单、多窗口仍冻结 |
 
-## 当前 P0：reader-reference 功能框架与真实模块对应
+## 当前 P0：单文档阅读内核与可用版本
 
-路线图只保留里程碑；可领取任务、状态和 allowed files 以 `docs/TASKS.md` 的“当前唯一推进序列”、ISS-NEW-M 与 ISS-NEW-N 为准。
+2026-12-29 的通用阅读候选以打开、翻阅、查找、定位、回到原段和重开为一组验收场景。操作流程对照 reader-reference，视觉使用蓝色点阵。现有阅读版在本机验证，继续以真实材料试读和高频阻断反馈作为恢复专项工作流的依据。源码候选、项目许可决定和正式对外分发分别验收。
 
-1. M0：纠正截图分类、冲突文档和完成状态。
-2. M1：按固定 fixture、主题和窗口重采、裁剪并量测参考状态；2026-07-30 起为可选视觉优化，不阻塞功能。
-3. M2：建立会以非零退出码失败的 measured 几何/语义验证器；M2.2 已覆盖 L3 横向层级、页面 bbox/单页计数和真实页卡 canvas，accepted-golden 图像 diff 待 M1。
-4. M3：页面管理真实缩略图、选择/多选、拖拽重排、旋转、删除、撤销、导出和重开解析已闭环；页面剪贴板和真实尺寸标签继续补齐。
-5. M4：按 surface 逐项接真实 state/controller；shape-style 已完成 UI→sidecar→overlay→PDF 往返，页面书签已完成添加 / 删除 / 跳页 / 刷新恢复 / 文档隔离；继续补其余左栏和右栏 surface，未实现入口必须显式禁用。
-6. M5：AcroForm 填写、签名、扁平化已完成真实 fixture 的 UI 下载与重开闭环；继续补 export 逐工具和错误状态，视觉不再是功能完成门禁。
+路线图只保留里程碑；可领取任务、状态、依赖和 allowed files 只以 `docs/TASKS.md` 的「活跃区」（2026-08-29 单文档可用版重组）为准。历史 ISS-NEW-M/N、ISS-T01～T12 与“完整基础版”checklist 只作代码资产来源，不可绕过新顺序直接领取。
 
-并发旁支（ISS-NEW-N，2026-07-23 启动）：历史批次曾按 6 张 raw-Aminus 安排 SignaturePanel / SetPasswordDialog / OcrPanelView / StampPanel / AnnotationToolbar 与旧 `EditModeGridView` 修正，并安排窗口 crop / 缩略图 / selection 浮条 / shape 6 段合同补采；旧状态机决策已撤销 `EditModeGridView` 路线，现行 DEC-186 又取代旧几何基线，页面管理实现统一使用 `PageOrganizerWorkspace`。当前可领取状态与文件边界只以 `docs/TASKS.md` 为准；未有 accepted-golden 的 surface 禁止宣称 `visually-verified`。
+1. 上下文恢复：修 doc-curator v2 配置、TASKS 合同、DEC 唯一性与跨文档真值（ISS-AUD-01）。
+2. PDF 执行安全：升级受影响的 `pdfjs-dist 6.0.227`，显式禁用文档脚本并建立 Tauri 最小 CSP（ISS-SEC-01）。
+3. 阅读主链：连续滚动、当前页判定、滚动锚点和缩放跳页（ISS-RDR-01）。
+4. 页面几何：逐页尺寸、混合横竖页、0/90/180/270 旋转与四层对齐（ISS-RDR-02）。
+5. 文字与搜索：逐页文字层、混合扫描件、字符级搜索矩形和稳定跳转（ISS-RDR-03）。
+6. 单文档生命周期：DocumentSession、替换/关闭、统一打开入口、最近文件、loading/cancel 与阅读设置持久化；隐藏 Tab/多窗口和高级 surface（ISS-RDR-04/05）。
+7. 纵向交付：把前述能力组合为可安装、可连续使用、经 WKWebView dogfood 的单文档版本（ISS-CORE-01）。
+8. 用户明确优先恢复高亮、批注、汇总和页面整理（ISS-CORE-20）。以原稿重开、筛选回跳、新文件跨阅读器回读、页序与批注对应、源文件不变为验收条件。其余扩展仍根据实际材料反馈重新排序。
 
-当前 accepted-golden 为 0；`verify:ui-layout` 曾只证明结构与几何、不表示视觉完成，且已于 2026-07-31 随 reader-reference 素材下架移除（`02b07aa`）——现行结构/DOM 断言走 `npm run test:e2e` + 组件测试，reader 链路走 `npm run verify:reader-e2e`（DEC-198）。历史进度日志保留为事实记录，但不覆盖 DEC-173 / DEC-177 / ISS-NEW-M / ISS-NEW-N。
+**历史并发旁支（ISS-NEW-N，不可领取）**：2026-07-23 批次曾按 6 张 raw-Aminus 安排 SignaturePanel / SetPasswordDialog / OcrPanelView / StampPanel / AnnotationToolbar 与旧 `EditModeGridView` 修正，并安排窗口 crop / 缩略图 / selection 浮条 / shape 6 段合同补采；旧状态机决策已撤销 `EditModeGridView` 路线，现行 DEC-186 又取代旧几何基线。该批次不进入当前单文档序列，未有 accepted-golden 的 surface 也不得宣称 `visually-verified`。
 
-## v0.1 完整基础版
+当前 accepted-golden 为 0；这不阻塞单文档功能，也意味着不能宣称视觉像素级复刻。2026-09-04 的 production 门禁已覆盖连续读到末页、逐页几何、旋转、文字层、搜索与布局挤压，并完成打包 WKWebView 代表性交互；但用户实际材料的持续使用仍是 ISS-CORE-01 最终关闭线。下方历史 checklist 只表示“曾实现过代码路径”，**不代表第一版可见 surface 或当前行为完成**；高级能力默认冻结，必须在用户反馈选中后重新走 production e2e + Tauri 真机才能恢复。
+
+## 历史 v0.1“完整基础版”checklist（非当前完成线）
 
 ### 0. Foundation Gate
 
@@ -55,7 +60,7 @@ FaroPDF 是一个清亮、快速、法律材料友好的 PDF 阅读器。它要�
 - [x] 支持连续滚动、单页、双页和适合宽度阅读（`defaultViewMode: "continuous"` + `"single" | "double" | "fit-width"`）。
 - [x] 支持缩放、旋转视图、页码跳转和键盘翻页（`reader/setRotation` action + `useReaderKeyboard` PageUp/PageDown/Arrow）。
 - [x] 支持左侧缩略图和文档目录（`Sidebar.thumbnail-list` + `thumbnail-item--current` 标记）。
-- [x] 支持恢复上次阅读页码和缩放（`PdfRecentFile.lastPage` + `AppSettings` 持久化）。
+- [ ] 支持恢复上次阅读页码和缩放（`PdfRecentFile.lastPage` + `AppSettings` 的模型与存储层已有；生产 App 初始化未接 `SettingsService`、recentFiles 无生产写入，真实重启恢复待 ISS-RDR-05，见 ARCHITECTURE「Settings」节）。
 
 ### 3. 检索与文字层
 
@@ -77,7 +82,7 @@ FaroPDF 是一个清亮、快速、法律材料友好的 PDF 阅读器。它要�
 
 ### 5. 页面整理
 
-- [x] 支持页面旋转、删除、重排和撤销。（M3 DEC-097/098/195 已完整闭环：真实缩略图、选择/多选、拖拽重排、删除/旋转、撤销栈、复制/粘贴剪贴板、`*-organized.pdf` 真实改写 + 导出重开验证 + Playwright 实机）
+- [x] 支持页面旋转、删除、重排和撤销。（M3 DEC-097/098/195 已完整闭环：真实缩略图、选择/多选、拖拽重排、删除/旋转、撤销栈、复制/粘贴剪贴板、`*-organized.pdf` 真实改写 + 导出重开验证 + Playwright/Chromium 门禁；Tauri 打包端原生另存链路未验证，见冻结卡 ISS-OUT-01）
 - [x] 支持插入 PDF、提取页码范围（ISS-NEW-A 引擎 + UI 端到端完成：insert-pages / extract-pages 走 pdf-lib `copyPages` + `insertPage` / `addPage` 真实改写，互斥一次只允许 1 个；引擎单测断言真实输出页数 + UI 确认调 `saveUpdatedBytes` 下载）。**插入空白页**尚无独立入口（当前只支持插入已有 PDF），留后续。
 - [x] 支持多个 PDF 合并（ISS-NEW-A `merge-pdfs` 通过 `additionalSources` 多文件拾取 + 顺序追加 pdf-lib `addPage` 真实改写，UI 多选 + 确认下载，引擎单测断言合并后页数）。
 - [ ] 支持裁剪、拆分双页扫描（ISS-066 部分完成：splitPagesByGrid / trimPageMargins 算法已 ship + SplitPagesDialog UI；缩略图拖断点 UI 留 v0.3）。
@@ -86,6 +91,8 @@ FaroPDF 是一个清亮、快速、法律材料友好的 PDF 阅读器。它要�
 - [x] 所有页面整理默认另存为新 PDF，不覆盖原始文件。（M3/M5 全程遵守：旋转/删除/重排/剪贴板/异常态均输出 `*-organized.pdf` / 新副本，DEC-097~195 一致执行）
 
 ### 5.1 常用导出工具
+
+> **口径说明（DEC-204）**：本节与 §5 的导出/另存在浏览器侧经 Blob `<a download>` 交付，验证口径为 Chromium preview / Playwright（单测 + 引擎测试 + Playwright 实开重开）；**Tauri 打包端 WKWebView 的原生另存与 round-trip 未验证**，由冻结卡 ISS-OUT-01 收口，解冻前不宣称打包端可用。
 
 - [x] 支持文字水印和图片水印。（ISS-040：导出二级工具条切换右侧交付设置面板，支持文字水印参数和 PNG/JPG 图片水印，默认输出新副本）
 - [x] 支持页眉页脚固定说明。（ISS-042：三级 `工具` 入口进入导出模式右侧页眉页脚设置，默认输出 `*-header-footer.pdf` 新副本）

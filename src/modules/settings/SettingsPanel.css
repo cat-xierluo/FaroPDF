@@ -56,6 +56,17 @@
   font-weight: 600;
 }
 
+.settings-overlay__title::before {
+  content: "";
+  display: inline-block;
+  width: 12px;
+  height: 16px;
+  margin-right: 9px;
+  vertical-align: -2px;
+  background: var(--matrix-grip);
+  color: var(--accent);
+}
+
 .settings-overlay__close {
   width: 28px;
   height: 28px;
@@ -88,7 +99,7 @@
   flex-direction: column;
   padding: 12px 8px;
   gap: 4px;
-  background: var(--surface);
+  background: var(--surface-soft);
   border-right: 1px solid var(--border);
   overflow-y: auto;
 }
@@ -97,6 +108,17 @@
    观感像玻璃色块/带光泽）。改为「左侧 accent 竖条 + accent@10% 极淡 tint」，
    选中语言由形态承担，不靠灌色；hover 用中性极淡灰 wash。color-mix 已见于
    app.css L1670，Tauri WebView 支持，且自动适配 dark 主题 accent。 */
+.settings-overlay__nav-item .matrix-icon,
+.settings-overlay__topnav-item .matrix-icon {
+  color: var(--muted);
+  margin-inline-end: 9px;
+  vertical-align: -3px;
+}
+
+.settings-overlay [aria-selected="true"] .matrix-icon {
+  color: var(--accent);
+}
+
 .settings-overlay__nav-item {
   appearance: none;
   border: 0;
@@ -251,6 +273,22 @@
   outline: none;
 }
 
+.settings-field:has(input[type="checkbox"]) {
+  grid-template-columns: 1fr auto;
+  align-items: center;
+  min-height: 28px;
+  color: var(--fg);
+  font-size: 13px;
+}
+
+.settings-field input[type="checkbox"] {
+  width: 16px;
+  height: 16px;
+  padding: 0;
+  margin: 0;
+  accent-color: var(--accent);
+}
+
 .settings-field input:focus-visible,
 .settings-field select:focus-visible {
   border-color: var(--accent);
@@ -306,6 +344,60 @@
   margin: 0;
   font-size: 13px;
   font-weight: 600;
+}
+
+.settings-recent__heading,
+.settings-recent__row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.settings-recent__heading h3 {
+  color: var(--fg);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.settings-recent__clear,
+.settings-recent__open,
+.settings-recent__remove {
+  border: 0;
+  background: transparent;
+  border-radius: 6px;
+  cursor: pointer;
+  color: var(--muted);
+  padding: 7px;
+  font-size: 12px;
+}
+
+.settings-recent__open {
+  flex: 1;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  min-width: 0;
+  text-align: start;
+  align-items: center;
+  gap: 8px;
+}
+
+.settings-recent__open .settings-recent__name {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.settings-recent__remove {
+  display: grid;
+  place-items: center;
+}
+
+.settings-recent__clear:hover,
+.settings-recent__open:hover,
+.settings-recent__remove:hover {
+  background: var(--accent-soft);
+  color: var(--accent);
 }
 
 .settings-recent__list {
