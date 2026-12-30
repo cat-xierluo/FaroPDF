@@ -12,7 +12,7 @@ export interface TextPick {
 export function textEndpoint(e: PointerEvent) {
   if (e.pointerType !== "mouse" || !e.isPrimary || e.button !== 0 || !(e.target instanceof Element)) return;
   const span = e.target.closest(".pdf-text-layer span");
-  if (!span) return;
+  if (!span || span.closest('.pdf-text-layer[data-layout-pending="true"]')) return;
   const caret = document.caretPositionFromPoint?.(e.clientX, e.clientY);
   const range = !caret ? document.caretRangeFromPoint?.(e.clientX, e.clientY) : null;
   const node = caret?.offsetNode ?? range?.startContainer;
@@ -54,6 +54,7 @@ export function selectedText(root: HTMLElement, views: PdfPageViewport[], rotati
   const area = root.getBoundingClientRect();
   for (const layer of root.querySelectorAll<HTMLElement>(".pdf-page .pdf-text-layer")) {
     if (!selected.intersectsNode(layer)) continue;
+    if (layer.dataset.layoutPending === "true") return null;
     const page = layer.closest<HTMLElement>(".pdf-page")!;
     const pageIndex = Number(page.dataset.pageNumber) - 1;
     const view = views[pageIndex];

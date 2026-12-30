@@ -1065,17 +1065,19 @@ function PdfPage({
   //（混合文档里文字页可选、扫描页无假文字层）；渲染失败页内可见并可重试
   //（nonce 重触发），不再静默 console.warn 了事。
   // ISS-RDR-02：rotation 进 renderTextLayer——span 与 canvas 共用同一 rotated viewport。
-  useEffect(() => {
+  useLayoutEffect(() => {
     const container = textLayerRef.current;
     if (!container || !renderTextLayer || textLayerStatus !== "available" || renderFailed) {
       return;
     }
     const pageIndex = pageNumber - 1;
     const abortController = new AbortController();
+    container.dataset.layoutPending = "true";
     container.replaceChildren();
     renderTextLayer(pageIndex, container, zoom, { signal: abortController.signal, rotation }).then(
       () => {
         if (!abortController.signal.aborted) {
+          delete container.dataset.layoutPending;
           setTextLayerRenderFailed(false);
         }
       },
@@ -1085,6 +1087,7 @@ function PdfPage({
         }
         console.warn(`[FaroPDF] 第 ${pageNumber} 页文字层渲染跳过：`, error);
         container.replaceChildren();
+        delete container.dataset.layoutPending;
         setTextLayerRenderFailed(true);
       },
     );

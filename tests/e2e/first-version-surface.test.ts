@@ -313,6 +313,56 @@ describe.skipIf(!RUN_SURFACE_GATE)("点阵批注和整理 · 构建产物", () =
     }
   }, 90_000);
 
+  test("文字层校正前禁止选取，完成后可建立真实批注", async () => {
+    const page = await browser!.newPage({ viewport: { width: 1280, height: 840 } });
+    try {
+      await page.addInitScript(() => {
+        const fonts = document.fonts;
+        const ready = fonts.ready;
+        let release!: () => void;
+        const barrier = new Promise<void>(resolve => { release = resolve; });
+        Reflect.set(window, "__releaseFaroTextLayout", release);
+        Object.defineProperty(fonts, "ready", {
+          configurable: true,
+          get: () => document.querySelector('.pdf-text-layer[data-layout-pending="true"] span')
+            ? ready.then(() => barrier).then(() => fonts) : ready,
+        });
+      });
+      await page.goto(previewUrl);
+      await page.getByTestId("welcome-file-input").setInputFiles({
+        name: "校正测试.pdf", buffer: await createMixedChineseSample(), mimeType: "application/pdf",
+      });
+      const pending = page.locator('.pdf-text-layer[data-layout-pending="true"] span').filter({ hasText: "全文检索目录" }).first();
+      await pending.waitFor({ state: "attached" });
+      const box = await pending.evaluate(el => {
+        const style = getComputedStyle(el);
+        const rect = el.getBoundingClientRect();
+        return { x: rect.x, y: rect.y, width: rect.width, height: rect.height,
+          visibility: style.visibility, select: style.userSelect, pointer: style.pointerEvents };
+      });
+      expect(box.visibility).toBe("hidden");
+      expect(box.select).toBe("none");
+      expect(box.pointer).toBe("none");
+      await page.mouse.move(box.x + 1, box.y + box.height / 2);
+      await page.mouse.down();
+      await page.mouse.move(box.x + box.width - 1, box.y + box.height / 2, { steps: 10 });
+      await page.mouse.up();
+      expect(await page.locator(".review-pop").count()).toBe(0);
+      await page.evaluate(() => Reflect.get(window, "__releaseFaroTextLayout")());
+      const title = page.locator('.pdf-text-layer:not([data-layout-pending]) span').filter({ hasText: "全文检索目录" }).first();
+      await title.waitFor();
+      const done = (await title.boundingBox())!;
+      await page.mouse.move(done.x + 1, done.y + done.height / 2);
+      await page.mouse.down();
+      await page.mouse.move(done.x + done.width - 1, done.y + done.height / 2, { steps: 10 });
+      await page.mouse.up();
+      await page.getByRole("button", { name: "加批注", exact: true }).click();
+      await page.getByLabel("批注内容").fill("校正后批注");
+      await page.getByRole("button", { name: "保存批注", exact: true }).click();
+      await page.locator('[data-mark-type="highlight"] rect').first().waitFor();
+    } finally { await page.close(); }
+  }, 90_000);
+
   test("拖选中文、改色、旋转、检索、筛选导出及换稿重读", async () => {
     const page = await browser!.newPage({ viewport: { width: 1280, height: 840 }, deviceScaleFactor: 2 });
     try {

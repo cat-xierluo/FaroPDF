@@ -150,6 +150,10 @@ export async function exerciseReview(page: Page) {
       paper.getBoundingClientRect().width > width + 1 && level?.textContent?.trim() !== zoom.trim();
   }, { width: rotatedWidth, zoom: priorZoom }, { timeout: 5000 });
   await aligned();
+  const rotatedPaper = (await paper.boundingBox())!;
+  const rotatedTitle = (await title.boundingBox())!;
+  expect(Math.abs(rotatedTitle.height - rotatedPaper.height * 144 / 400),
+    "旋转后文字层 advance 仍应对应 PDF 原始宽度").toBeLessThan(2);
   await click(page, "逆时针旋转");
   await click(page, "批注");
   await click(page, "批注汇总");
