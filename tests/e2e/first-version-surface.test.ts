@@ -27,7 +27,7 @@
  */
 import { execFile } from "node:child_process";
 import { access, constants, readFile } from "node:fs/promises";
-import { PDFDict, PDFDocument, PDFName } from "pdf-lib";
+import { degrees, PDFDict, PDFDocument, PDFName } from "pdf-lib";
 import { createServer } from "node:net";
 import { spawn, type ChildProcess } from "node:child_process";
 import { resolve } from "node:path";
@@ -495,6 +495,63 @@ describe.skipIf(!RUN_SURFACE_GATE)("单文档阅读路径 · 构建产物", () =
       await page.getByRole("complementary",{name:"扫描与 OCR"}).getByRole("button",{name:"OCR 服务设置"}).click();
       await page.getByRole("tabpanel",{name:"OCR 服务"}).waitFor();
       await page.getByLabel("PaddleOCR API Key 引用").waitFor();
+    } finally { await page.close(); }
+  }, 90_000);
+
+  test("旋转页面上放置的文字按显示坐标写入 PDF，重开后位置一致", async () => {
+    const page = await browser!.newPage({ viewport: { width: 1280, height: 820 } });
+    try {
+      const pdf = await PDFDocument.create();
+      pdf.addPage([595, 842]).drawText("PAGE ONE", { x: 50, y: 750 });
+      const rotated = pdf.addPage([595, 842]);
+      rotated.setRotation(degrees(90));
+      rotated.drawText("PAGE TWO", { x: 50, y: 750 });
+      pdf.getForm().createTextField("fixture_name").addToPage(rotated, { x: 300, y: 600, width: 150, height: 22 });
+      const input = Buffer.from(await pdf.save());
+      await page.goto(previewUrl);
+      await page.getByTestId("welcome-file-input").setInputFiles({ name: "rotated-form.pdf", mimeType: "application/pdf", buffer: input });
+      await page.locator('.pdf-page[data-page-number="2"] canvas').first().waitFor({ timeout: 20000 });
+      await page.getByRole("button", { name: "更多文档工具", exact: true }).click();
+      await page.getByRole("button", { name: /填写与签名/ }).click();
+      const form = page.getByRole("complementary", { name: "填写和签名" });
+      await form.getByLabel(/fixture_name/).waitFor();
+      await form.getByLabel("页面", { exact: true }).fill("2");
+      await form.getByLabel("放置内容").selectOption("text");
+      await form.getByLabel("文字", { exact: true }).fill("SIGNED");
+      const canvas = form.getByLabel("点击页面放置");
+      await canvas.waitFor();
+      await expect.poll(() => canvas.evaluate((node: HTMLCanvasElement) => node.width), { timeout: 20000 }).toBeGreaterThan(0);
+      const box = (await canvas.boundingBox())!;
+      await page.mouse.click(box.x + box.width * 0.3, box.y + box.height * 0.6);
+      await form.getByText("已放置 1 项").waitFor();
+      const downloaded = page.waitForEvent("download");
+      await form.getByRole("button", { name: "另存新 PDF" }).click();
+      const path = (await (await downloaded).path())!;
+      const output = await PDFDocument.load(new Uint8Array(await readFile(path)));
+      expect(output.getPage(1).getRotation().angle).toBe(90);
+      const imageResources = output.getPage(1).node.Resources()?.lookup(PDFName.of("XObject"), PDFDict);
+      expect(imageResources?.keys().length).toBeGreaterThan(0);
+
+      // Browser downloads cannot confirm persistence, so the draft stays protected until it is discarded.
+      await form.getByRole("button", { name: "关闭", exact: true }).click();
+      await form.getByRole("button", { name: "放弃修改并关闭" }).click();
+      await form.waitFor({ state: "detached" });
+      await page.getByRole("button", { name: "新建标签页", exact: true }).click();
+      await page.getByTestId("welcome-file-input").setInputFiles(path);
+      await page.locator('.pdf-page[data-page-number="2"] canvas').first().waitFor({ timeout: 20000 });
+      const ink = await page.locator('.pdf-page[data-page-number="2"] canvas').first().evaluate((node: HTMLCanvasElement) => {
+        const rect = node.getBoundingClientRect();
+        const scale = node.width / rect.width;
+        const count = (fx: number, fy: number, fw: number, fh: number) => {
+          const data = node.getContext("2d")!.getImageData(Math.round(fx * node.width), Math.round(fy * node.height), Math.round(fw * node.width), Math.round(fh * node.height)).data;
+          let dark = 0;
+          for (let index = 0; index < data.length; index += 4) if (data[index] < 100 && data[index + 1] < 100 && data[index + 2] < 100) dark += 1;
+          return dark;
+        };
+        return { scale, placed: count(0.31, 0.61, 0.12, 0.06), control: count(0.08, 0.88, 0.12, 0.06) };
+      });
+      expect(ink.placed).toBeGreaterThan(ink.scale * 20);
+      expect(ink.control).toBeLessThan(ink.scale * 5);
     } finally { await page.close(); }
   }, 90_000);
 
