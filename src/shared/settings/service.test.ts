@@ -70,7 +70,7 @@ describe("settings service", () => {
 
     expect(settings.defaultSavePolicy).toBe("always-export-copy");
     expect(settings.themePreference).toBe("light");
-    expect(settings.defaultOcrProviderId).toBe("local-ocrmypdf");
+    expect(settings.defaultOcrProviderId).toBe("legal-skills");
     expect(settings.requireNetworkOcrConfirmation).toBe(true);
     expect(settings.autoUpdateCheck).toBe(true);
   });

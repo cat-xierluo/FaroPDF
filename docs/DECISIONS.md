@@ -2,7 +2,7 @@
 
 ## 主题索引
 
-> 本节是历史主题索引，正文当前已到 DEC-220。旧索引存在漏项/重复编号，完整唯一性由机械门禁核验（doc-curator `decisions-id-unique` / `decisions-dec-numbering-continuous` / `context_truth`，见 DEC-204）。2026-08-29 ISS-AUD-01 已补登 DEC-201、合并 DEC-196 两段同号、恢复 DEC-122/138、登记 DEC-060 撤销 tombstone；其余编号不得据此推断连续或完整。
+> 本节是历史主题索引，正文当前已到 DEC-221。旧索引存在漏项/重复编号，完整唯一性由机械门禁核验（doc-curator `decisions-id-unique` / `decisions-dec-numbering-continuous` / `context_truth`，见 DEC-204）。2026-08-29 ISS-AUD-01 已补登 DEC-201、合并 DEC-196 两段同号、恢复 DEC-122/138、登记 DEC-060 撤销 tombstone；其余编号不得据此推断连续或完整。
 
 ### 项目奠基与策略
 - DEC-001 项目命名为 FaroPDF
@@ -235,6 +235,7 @@
 - DEC-218 OCR 派发输出在验证后无覆盖发布（2026-12-29）
 - DEC-219 联网 OCR 传输范围必须明确（2026-12-29）
 - DEC-220 OCR 取消与产物发布使用同一终态边界（2026-12-29）
+- DEC-221 本机 OCR 复用 PDF Processor/RapidOCR，多窗口按窗口路由事件（2026-12-30）
 
 ### DOC维护
 - DEC-058 官网 / 文档站入口迁出到 personal-site 仓（跨仓 cleanup）
@@ -8354,3 +8355,12 @@ v0.3.0 Apple 芯片托管 runner 三次调度失败。三平台打包改用 GitH
 - **决策**：OCR 子进程独立运行并定期检查任务状态；取消时结束本地进程（Unix 为独立进程组，Windows 尝试任务树终止），等待和错误流读取不互锁。经过验证的临时产物仅在队列仍为 running 且持锁时发布；取消先胜则清理临时结果并保留取消状态，发布先胜则完成。
 - **隐私**：取消本地 curl 不代表撤回已经上传的数据，也不证明远端停止处理；用户界面明确提示这一边界。
 - **验证**：基线在本机延迟响应 HTTP mock 中复现取消未及时终止；修复后实际阻断等待，且无输出、原件保持，另验证 Unix 子进程组与启动前取消，Rust 116 项及生产 cargo check 通过。真实本地 OCR 往返非跳过；Windows 真机和真实云服务不在验证范围。
+
+## DEC-221 本机 OCR 复用 PDF Processor/RapidOCR，多窗口按窗口路由事件
+
+- 日期 2026-12-30
+- 关联 ISS-UX-03、ISS-UX-06、ISS-UX-08、DEC-218 至 DEC-220
+
+用户要求本机默认 OCR 使用 RapidOCR，并复用其 PDF Processor 技能已验证的方向校正、倾斜校正与双层文字层实现，PaddleOCR/MinerU 作为可选接口。云端 Dot 的三个草稿 PR 先按原提交合入，补齐安全发布、整份上传 fail-closed 与真实取消。本机引擎不再自行实现识别：Rust 内嵌桥接脚本，按设置或默认路径定位 pdf-processor 的 `scripts` 目录与可导入依赖的 Python，复用其模块只处理所选页并输出报告；RapidOCR 不可用时沿用技能 `auto` 策略回退 ocrmypdf。联网服务改用技能的 API 客户端，凭证只经子进程环境传递，前端逐次确认整份上传。重新评估条件：pdf-processor 独立发布或 RapidOCR 依赖变更时，重新核对桥接脚本的模块接口。
+
+独立窗口按「事件归属窗口、设置归属本机」实现：菜单与拖入事件只送达聚焦或接收窗口，前端监听器绑定自身标签；设置写入后通知其他窗口重读，各窗口保留自己的标签与草稿。第二个可见窗口的真实操作留待实机复验，不以自动化路由测试替代。

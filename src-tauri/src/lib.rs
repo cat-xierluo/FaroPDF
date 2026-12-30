@@ -25,7 +25,7 @@ mod util;
 mod error;
 
 use ocr_credentials::{read_keychain_secret, resolve_credential_reference, CredentialResolution};
-use ocr_dispatch::{dispatch_ocr_staged, ocr_language_argument, OcrDispatchBackend, OcrDispatchError, OcrDispatchRequest};
+use ocr_dispatch::{dispatch_ocr_staged, ocr_language_argument, OcrDispatchBackend, OcrDispatchError, OcrDispatchRequest, PdfProcessorPaths};
 #[cfg(test)]
 use ocr_dispatch::dispatch_ocr;
 use ocr_queue::{
@@ -161,7 +161,7 @@ fn read_pdf_file_from_path(path: String) -> Result<NativePdfFileResponse, AppErr
 }
 
 #[tauri::command]
-fn write_app_settings(app_handle: AppHandle, settings: Value) -> Result<Value, String> {
+fn write_app_settings(app_handle: AppHandle, webview: WebviewWindow, settings: Value) -> Result<Value, String> {
     let sanitized_settings = sanitize_settings_value(settings);
     let settings_path = settings_file_path(&app_handle)?;
     let settings_dir = settings_path
@@ -400,6 +400,7 @@ fn default_command_summary() -> ScanPreprocessCommandSummary {
 
 #[tauri::command]
 fn start_ocr_job(
+    app_handle: AppHandle,
     request: OcrCommandRequest,
     state: State<'_, OcrJobQueueState>,
 ) -> Result<OcrCommandJob, String> {
@@ -509,6 +510,7 @@ fn start_ocr_job(
         language: request.language.clone(),
         endpoint: request.provider.endpoint.clone(),
         api_key,
+        pdf_processor: resolve_pdf_processor(&app_handle),
     };
 
     let queue = queue_state;
@@ -1378,10 +1380,57 @@ fn request_target_redaction() -> String {
 fn backend_label(backend: OcrDispatchBackend) -> &'static str {
     match backend {
         OcrDispatchBackend::LocalOcrMyPdf => "本地 ocrmypdf",
-        OcrDispatchBackend::LegalSkills => "Legal Skills",
+        OcrDispatchBackend::LegalSkills => "PDF Processor · RapidOCR",
         OcrDispatchBackend::PaddleOcr => "PaddleOCR API",
         OcrDispatchBackend::MinerU => "MinerU API",
     }
+}
+
+/// Locate the pdf-processor skill and an interpreter that can import it.
+/// Settings may pin `pdfProcessorDir` / `ocrPythonPath`; otherwise well-known
+/// Homebrew/local paths are probed before the system interpreter.
+fn resolve_pdf_processor(app_handle: &AppHandle) -> Option<PdfProcessorPaths> {
+    let settings = read_app_settings(app_handle.clone()).ok().flatten()?;
+    let configured_dir = settings.get("pdfProcessorDir").and_then(Value::as_str).map(str::trim).filter(|value| !value.is_empty());
+    let scripts_dir = configured_dir
+        .map(PathBuf::from)
+        .or_else(|| std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".codex/skills/pdf-processor/scripts")))?;
+    if !scripts_dir.join("pdf_ocr_rapid_local.py").is_file() || !scripts_dir.join("pdf-ocr.py").is_file() {
+        return None;
+    }
+    let configured_python = settings.get("ocrPythonPath").and_then(Value::as_str).map(str::trim).filter(|value| !value.is_empty()).map(PathBuf::from);
+    let mut candidates: Vec<PathBuf> = configured_python.into_iter().collect();
+    candidates.extend([PathBuf::from("/opt/homebrew/bin/python3"), PathBuf::from("/usr/local/bin/python3")]);
+    if let Some(path_python) = find_python_on_path() {
+        candidates.push(path_python);
+    }
+    candidates.push(PathBuf::from("/usr/bin/python3"));
+    let mut api_capable: Option<PathBuf> = None;
+    for python in candidates.into_iter().filter(|python| python.is_file() || python.components().count() > 1) {
+        if python_imports(&python, "import fitz, numpy, rapidocr") {
+            return Some(PdfProcessorPaths { python, scripts_dir, rapid_ocr: true });
+        }
+        if api_capable.is_none() && python_imports(&python, "import fitz") {
+            api_capable = Some(python);
+        }
+    }
+    api_capable.map(|python| PdfProcessorPaths { python, scripts_dir, rapid_ocr: false })
+}
+
+fn find_python_on_path() -> Option<PathBuf> {
+    let path = std::env::var_os("PATH")?;
+    std::env::split_paths(&path).map(|directory| directory.join("python3")).find(|candidate| candidate.is_file())
+}
+
+fn python_imports(python: &Path, code: &str) -> bool {
+    std::process::Command::new(python)
+        .args(["-c", code])
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .status()
+        .map(|status| status.success())
+        .unwrap_or(false)
 }
 
 fn resolve_api_key_for_dispatch(api_key_ref: Option<&str>) -> Result<Option<String>, String> {
@@ -2767,6 +2816,7 @@ mod ocr_e2e_tests {
             language: None,
             endpoint: Some(endpoint),
             api_key: Some("mock-value".into()),
+            pdf_processor: None,
         };
         let running_queue = queue.clone();
         let running_id = job_id.clone();
@@ -2821,6 +2871,7 @@ mod ocr_e2e_tests {
             language: Some("eng".to_string()),
             endpoint: None,
             api_key: None,
+            pdf_processor: None,
         };
         let result = dispatch_ocr(&dispatch_request).expect("dispatch_ocr should succeed");
         assert!(output.exists(), "ocrmypdf output should exist");

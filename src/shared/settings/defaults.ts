@@ -55,7 +55,7 @@ function createDefaultOcrProviders(): OcrProviderConfig[] {
     {
       id: "legal-skills",
       type: "legal-skills",
-      displayName: "本地 Legal Skills",
+      displayName: "PDF Processor · RapidOCR（本机）",
       enabled: true,
       requiresNetworkConsent: false,
     },
@@ -88,7 +88,7 @@ export function createDefaultAppSettings(): AppSettings {
     defaultSavePolicy: "always-export-copy",
     themePreference: "light",
     recentFiles: [],
-    defaultOcrProviderId: "local-ocrmypdf",
+    defaultOcrProviderId: "legal-skills",
     requireNetworkOcrConfirmation: true,
     ocrProviders: createDefaultOcrProviders(),
     autoUpdateCheck: true,
@@ -177,6 +177,8 @@ export function normalizeAppSettings(input: unknown): AppSettings {
     recentFiles: normalizeRecentFiles(input.recentFiles),
     defaultOcrProviderId:
       typeof input.defaultOcrProviderId === "string" ? input.defaultOcrProviderId : defaults.defaultOcrProviderId,
+    pdfProcessorDir: typeof input.pdfProcessorDir === "string" && input.pdfProcessorDir.trim() ? input.pdfProcessorDir : undefined,
+    ocrPythonPath: typeof input.ocrPythonPath === "string" && input.ocrPythonPath.trim() ? input.ocrPythonPath : undefined,
     ocrProviders: normalizeOcrProviders(input.ocrProviders),
     requireNetworkOcrConfirmation:
       typeof input.requireNetworkOcrConfirmation === "boolean"
