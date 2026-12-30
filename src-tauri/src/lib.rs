@@ -8,8 +8,8 @@ use std::{
     sync::Mutex,
     time::{SystemTime, UNIX_EPOCH},
 };
-use tauri::menu::{MenuBuilder, SubmenuBuilder};
-use tauri::{AppHandle, Emitter, Manager, State, WebviewUrl, WebviewWindowBuilder};
+use tauri::menu::{MenuBuilder, MenuItem, SubmenuBuilder};
+use tauri::{AppHandle, Emitter, Manager, State, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
 use url::Url;
 use lopdf::Document;
 
@@ -63,24 +63,38 @@ struct NativePdfFileResponse {
     path: String,
 }
 
-/// ISS-NEW-F 第 2 步（2026-06-22）：tab drag detach 创建新窗口入口（IPC 公开）。
-/// 文档句柄表（多窗口共享同一文档状态）留 v0.2 占位：当前仅开空新窗口。
-/// 【FROZEN · ISS-RDR-04】菜单项「新建窗口」已不再注册、前端不再 invoke；command
-/// 保留冻结供 ISS-DOC-02 重新评估（DEC-203 单文档第一阶段隐藏多窗口入口）。
-#[tauri::command]
+/// Create an independent FaroPDF window with its own tabs and reading state.
+/// Shared preferences are re-read live; the main window's appearance is reused.
 fn create_faropdf_window(app_handle: AppHandle) -> tauri::Result<String> {
-    let suffix = SystemTime::now()
+    static NEXT_WINDOW: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+    let millis = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map(|duration| duration.as_millis())
         .unwrap_or(0);
+    let sequence = NEXT_WINDOW.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let label = format!("faropdf-window-{millis}-{sequence}");
 
-    let label = format!("faropdf-window-{suffix}");
-    WebviewWindowBuilder::new(&app_handle, &label, WebviewUrl::default())
+    let builder = WebviewWindowBuilder::new(&app_handle, &label, WebviewUrl::default())
         .title("FaroPDF")
         .inner_size(1280.0, 820.0)
-        .min_inner_size(960.0, 640.0)
-        .build()?;
+        .min_inner_size(960.0, 640.0);
+    #[cfg(target_os = "macos")]
+    let builder = builder
+        .title_bar_style(tauri::TitleBarStyle::Overlay)
+        .hidden_title(true)
+        .traffic_light_position(tauri::LogicalPosition::new(14.0, 18.0));
+    builder.build()?;
     Ok(label)
+}
+
+/// Menu commands belong to the window in front; fall back to main for global shortcuts.
+fn focused_window(app_handle: &AppHandle) -> Option<WebviewWindow> {
+    app_handle
+        .webview_windows()
+        .into_values()
+        .find(|window| window.is_focused().unwrap_or(false))
+        .or_else(|| app_handle.get_webview_window("main"))
+        .or_else(|| app_handle.webview_windows().into_values().next())
 }
 
 #[tauri::command]
@@ -158,6 +172,13 @@ fn write_app_settings(app_handle: AppHandle, settings: Value) -> Result<Value, S
     let contents = serde_json::to_string_pretty(&sanitized_settings)
         .map_err(|_| "无法序列化应用设置。".to_string())?;
     fs::write(&settings_path, contents).map_err(|_| "无法写入应用设置文件。".to_string())?;
+
+    // Other windows keep their own tabs and drafts but share preferences and recent files.
+    let writer = webview.label().to_string();
+    let _ = app_handle.emit_filter("faropdf://settings-changed", (), |target| match target {
+        tauri::EventTarget::WebviewWindow { label } | tauri::EventTarget::Window { label } => label != &writer,
+        _ => false,
+    });
 
     Ok(sanitized_settings)
 }
@@ -911,8 +932,10 @@ pub fn run() {
             // （ISS-OUT-01 冻结导出链）。仅隐藏入口：前端 command model、后端 command 定义与能力全部
             // 保留；ISS-DOC-02 / OUT-01 恢复时按 git 历史（本注释所在 commit 的父提交）把对应
             // SubmenuBuilder 块与 event handler arm 原样加回即可。
+            let new_window = MenuItem::with_id(app, "file-new-window", "新建窗口", true, Some("CmdOrCtrl+N"))?;
             let menu = MenuBuilder::new(app)
                 .item(&SubmenuBuilder::new(app, "文件")
+                    .item(&new_window)
                     .text("file-new-workspace", "新建空白工作区")
                     .text("file-open", "打开…")
                     .separator()
@@ -983,13 +1006,18 @@ pub fn run() {
             app.on_menu_event(|app_handle, event| {
                 let command_id = event.id().0.as_str();
                 match command_id {
+                    "file-new-window" => {
+                        if let Err(error) = create_faropdf_window(app_handle.clone()) {
+                            eprintln!("无法创建新窗口：{error}");
+                        }
+                    }
                     "close-window" => {
-                        if let Some(window) = app_handle.get_webview_window("main") {
+                        if let Some(window) = focused_window(app_handle) {
                             let _ = window.close();
                         }
                     }
                     "view-fullscreen" => {
-                        if let Some(window) = app_handle.get_webview_window("main") {
+                        if let Some(window) = focused_window(app_handle) {
                             if let Ok(is_fullscreen) = window.is_fullscreen() {
                                 let _ = window.set_fullscreen(!is_fullscreen);
                             }
@@ -1019,9 +1047,11 @@ pub fn run() {
                     | "go-back"
                     // CORE-01 冻结边界：原 export-* / annotations-flatten / forms-flatten arm 在此隐藏。
                     | "help-about" => {
-                        let _ = app_handle.emit("faropdf://command", NativeMenuCommandPayload {
-                            id: command_id,
-                        });
+                        if let Some(window) = focused_window(app_handle) {
+                            let _ = window.emit_to(window.label(), "faropdf://command", NativeMenuCommandPayload {
+                                id: command_id,
+                            });
+                        }
                     }
                     _ => {}
                 }
@@ -1063,7 +1093,6 @@ pub fn run() {
             write_app_settings,
             read_pdf_file_from_path,
             review_copy::save_review_copy,
-            create_faropdf_window,
             start_scan_preprocess_job,
             list_scan_preprocess_jobs,
             poll_scan_preprocess_job,

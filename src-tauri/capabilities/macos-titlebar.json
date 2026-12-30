@@ -1,8 +1,8 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "macos-titlebar",
-  "description": "仅允许 Mac 主窗口的本地文档栏拖动窗口。",
+  "description": "允许 Mac 应用自有窗口（主窗口与新建窗口）通过本地文档栏留白拖动自身窗口。",
   "platforms": ["macOS"],
-  "windows": ["main"],
+  "windows": ["main", "faropdf-window-*"],
   "permissions": ["core:window:allow-start-dragging"]
 }

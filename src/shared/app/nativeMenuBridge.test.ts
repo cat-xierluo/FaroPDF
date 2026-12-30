@@ -42,7 +42,7 @@ describe("native menu bridge", () => {
     const cleanup = await subscribeNativeMenuCommands((commandId) => seen.push(commandId));
     cleanup();
 
-    expect(mocks.listen).toHaveBeenCalledWith(NATIVE_MENU_COMMAND_EVENT, expect.any(Function));
+    expect(mocks.listen).toHaveBeenCalledWith(NATIVE_MENU_COMMAND_EVENT, expect.any(Function), undefined);
     expect(seen).toEqual(["export-bates"]);
     expect(unlisten).toHaveBeenCalledTimes(1);
   });

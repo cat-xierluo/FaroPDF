@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "updater-main",
-  "description": "仅主窗口设置页可检查并下载安装已签名的应用更新。",
-  "windows": ["main"],
+  "description": "允许 FaroPDF 自有窗口的设置页检查并下载安装已签名的应用更新。",
+  "windows": ["main", "faropdf-window-*"],
   "permissions": ["updater:allow-check", "updater:allow-download-and-install"]
 }
