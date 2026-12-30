@@ -1,5 +1,6 @@
 import { listen } from "@tauri-apps/api/event";
 import { getCommandById, type AppCommandId } from "./commands";
+import { listenOptions } from "./windowTarget";
 
 export const NATIVE_MENU_COMMAND_EVENT = "faropdf://command";
 
@@ -19,7 +20,7 @@ export async function subscribeNativeMenuCommands(handler: NativeMenuCommandHand
     if (commandId) {
       handler(commandId);
     }
-  });
+  }, listenOptions());
 }
 
 function parseNativeMenuCommand(payload: NativeMenuCommandPayload): AppCommandId | null {

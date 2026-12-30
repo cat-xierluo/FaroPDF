@@ -8,6 +8,7 @@ import { readPdfFileFromPath } from "./modules/reader/tauriPdfFileService";
 import { useTextSearchController } from "./modules/search";
 import type { AppCommandSignal } from "./shared/app/commands";
 import { subscribeNativeMenuCommands } from "./shared/app/nativeMenuBridge";
+import { listenOptions } from "./shared/app/windowTarget";
 import { normalizeError } from "./shared/error";
 import { friendlyMessageForCode } from "./shared/errorMessages";
 import type { RecentPdfFile } from "./shared/settings/types";
@@ -201,6 +202,24 @@ function App() {
       disposed = true;
     };
   }, [settingsService]);
+  // Another window saved shared preferences or recent files: adopt them without
+  // touching this window's tabs, drafts or pending writes.
+  useEffect(() => {
+    let disposed = false;
+    let unlisten: (() => void) | undefined;
+    void listen("faropdf://settings-changed", () => {
+      if (disposed) return;
+      void settingsService.readSettings().then((next) => {
+        if (disposed) return;
+        settingsRef.current = next;
+        setSettings(next);
+      }).catch(() => undefined);
+    }, listenOptions()).then((nextUnlisten) => {
+      if (disposed) nextUnlisten();
+      else unlisten = nextUnlisten;
+    }).catch(() => undefined);
+    return () => { disposed = true; unlisten?.(); };
+  }, [settingsService]);
   const [acquireKey] = useState(createDocumentKeys);
   const [deck, dispatch] = useReducer(tabReducer, initialDeck);
   const handles = useRef(new Map<number, TabHandle>());
@@ -302,7 +321,7 @@ function App() {
       if (disposed) return;
       const paths = event.payload?.paths ?? (event.payload?.path ? [event.payload.path] : []);
       open(paths.filter(Boolean).map(path => ({ source: "tauri-file-drop", path })));
-    }).then((nextUnlisten) => {
+    }, listenOptions()).then((nextUnlisten) => {
       if (disposed) {
         nextUnlisten();
       } else {
