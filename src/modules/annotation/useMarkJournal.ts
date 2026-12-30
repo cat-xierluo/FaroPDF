@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from "react";
 import type { ReaderController } from "../reader";
-import { buildAnnotationSidecar, parseAnnotationSidecar } from "./sidecar";
+import { buildAnnotationSidecar } from "./sidecar";
+import { readReviewDraft } from "./reviewDraftStorage";
 import { embeddedMarks, fillQuotes } from "./embeddedMarks";
 import { isMarkup, sortMarks, type Mark } from "./reviewModel";
 
@@ -11,10 +12,12 @@ interface Journal {
   ready: boolean;
   changed: boolean;
 }
-type Edit = { type: "load" | "put"; items: Mark[] } | { type: "remove"; id: string } | { type: "undo" | "redo" };
+type Edit = { type: "load" | "put" | "restore"; items: Mark[] } | { type: "remove"; id: string } | { type: "undo" | "redo" | "pending" };
 
 function reducer(s: Journal, edit: Edit): Journal {
-  if (edit.type === "load") return { ...s, ready: true, local: edit.items };
+  if (edit.type === "pending") return empty;
+  if (edit.type === "load") return { ...empty, ready: true, local: edit.items };
+  if (edit.type === "restore") return { ...empty, ready: true, changed: true, local: edit.items, before: [[]] };
   if (!s.ready) return s;
   const { before, local, after } = s;
   if (edit.type === "undo") return before.length ? { ...s, changed: true,
@@ -37,29 +40,31 @@ const empty: Journal = { local: [], before: [], after: [], ready: false, changed
 export function useMarkJournal(reader: ReaderController, scanAll: boolean) {
   const [s, dispatch] = useReducer(reducer, empty);
   const [error, setError] = useState("");
+  const [pendingLegacy, setPendingLegacy] = useState<Mark[]>([]);
   const saved = useRef<{ key: string; identity: string; raw: string | null } | null>(null);
-  const pageCount = reader.state.document?.pageCount ?? 0;
+  const document = reader.state.document;
+  const pageCount = document?.pageCount ?? 0;
+  const path = document?.path ?? "";
+  const name = document?.name ?? "";
+  const fingerprint = document?.fingerprint;
   const getIdentity = reader.getReviewIdentity;
   useEffect(() => {
     if (!pageCount) return;
     let active = true;
+    saved.current = null;
+    setPendingLegacy([]);
+    setError("");
+    dispatch({ type: "pending" });
     async function load() {
       try {
         const identity = await getIdentity();
         if (!active) return;
         if (!identity) throw new Error();
-        const key = "faropdf.review.v1." + identity;
-        const raw = localStorage.getItem(key);
-        // 上一版用纯内容摘要。旧记录只作为初始值，后续写入独立键，保留旧记录。
-        const legacy = identity.split(".")[0];
-        const initial = raw ?? (legacy !== identity ? localStorage.getItem("faropdf.review.v1." + legacy) : null);
-        const data = initial ? parseAnnotationSidecar(initial) : null;
-        if (data && (data.document.fingerprint !== (raw === null ? legacy : identity) || data.document.pageCount !== pageCount ||
-          data.annotations.some(m => !m.rects.length || !Number.isInteger(m.pageIndex) || m.pageIndex < 0 ||
-            m.pageIndex >= pageCount || !/^#[0-9a-f]{6}$/i.test(m.color) ||
-            (m.style?.fillColor && !/^#[0-9a-f]{6}$/i.test(m.style.fillColor))))) throw new Error();
+        const { key, raw, data, legacyCandidate } = await readReviewDraft(localStorage, identity, { path, name, fingerprint, pageCount });
+        if (!active) return;
         saved.current = { key, raw, identity };
-        dispatch({ type: "load", items: data?.annotations ?? [] });
+        if (legacyCandidate.length) setPendingLegacy(legacyCandidate);
+        else dispatch({ type: "load", items: data?.annotations ?? [] });
       } catch {
         if (!active) return;
         setError("本机批注存储不可用或已有草稿损坏。新标记只在本次阅读中保留，请另存副本。");
@@ -68,7 +73,13 @@ export function useMarkJournal(reader: ReaderController, scanAll: boolean) {
     }
     void load();
     return () => { active = false; };
-  }, [getIdentity, pageCount]);
+  }, [getIdentity, pageCount, path, name, fingerprint]);
+
+  function decideLegacy(restore: boolean) {
+    if (!pendingLegacy.length || !saved.current) return;
+    dispatch({ type: restore ? "restore" : "load", items: restore ? pendingLegacy : [] });
+    setPendingLegacy([]);
+  }
 
   useLayoutEffect(() => {
     const entry = saved.current;
@@ -134,5 +145,6 @@ export function useMarkJournal(reader: ReaderController, scanAll: boolean) {
     return entries;
   }, [all]);
   return { local: s.local, ready: s.ready, undo: s.before.length > 0, redo: s.after.length > 0,
-    dispatch, error, unsaved: s.changed && !!error, all, byPage, indexPage, scanned, failed };
+    dispatch, error, unsaved: s.changed && !!error, pendingLegacyCount: pendingLegacy.length, decideLegacy,
+    all, byPage, indexPage, scanned, failed };
 }

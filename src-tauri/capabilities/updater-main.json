@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "updater-main",
+  "description": "仅主窗口设置页可检查并下载安装已签名的应用更新。",
+  "windows": ["main"],
+  "permissions": ["updater:allow-check", "updater:allow-download-and-install"]
+}

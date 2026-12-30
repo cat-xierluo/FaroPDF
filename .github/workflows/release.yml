@@ -40,11 +40,15 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - platform: macos-latest
+          # 使用标准 Intel macOS runner 分别构建两个目标，避免仅依赖 arm64 runner 容量。
+          - platform: macos-15-intel
+            rustTarget: aarch64-apple-darwin
             args: --target aarch64-apple-darwin
-          - platform: macos-latest
+          - platform: macos-26-intel
+            rustTarget: x86_64-apple-darwin
             args: --target x86_64-apple-darwin
           - platform: windows-latest
+            rustTarget: ""
             args: ""
 
     runs-on: ${{ matrix.platform }}
@@ -58,7 +62,7 @@ jobs:
 
       - uses: dtolnay/rust-toolchain@stable
         with:
-          targets: ${{ matrix.platform == 'macos-latest' && 'aarch64-apple-darwin,x86_64-apple-darwin' || '' }}
+          targets: ${{ matrix.rustTarget }}
 
       - uses: Swatinem/rust-cache@v2
         with:

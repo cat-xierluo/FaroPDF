@@ -43,6 +43,15 @@ describe("ISS-SEC-01 Tauri 安全基线", () => {
     expect(csp?.["object-src"]).toBe("'none'");
   });
 
+  test("应用内更新权限只允许主窗口检查与下载安装", async () => {
+    const updater = JSON.parse(await readFile(resolve(process.cwd(), "src-tauri/capabilities/updater-main.json"), "utf8")) as {
+      identifier: string; windows: string[]; permissions: string[];
+    };
+    expect(updater.identifier).toBe("updater-main");
+    expect(updater.windows).toEqual(["main"]);
+    expect(new Set(updater.permissions)).toEqual(new Set(["updater:allow-check", "updater:allow-download-and-install"]));
+  });
+
   test("capability 权限保持最小：无通配符、无本卡之外的扩权", async () => {
     for (const capabilityPath of capabilityPaths) {
       const capability = JSON.parse(await readFile(capabilityPath, "utf8")) as {
