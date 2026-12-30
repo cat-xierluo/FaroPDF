@@ -80,9 +80,11 @@ export function selectedText(root: HTMLElement, views: PdfPageViewport[], rotati
       const fullRun = element?.childNodes.length === 1 && element.firstChild === node &&
         slice.startContainer === node && slice.endContainer === node &&
         slice.startOffset === 0 && slice.endOffset === node.textContent?.length &&
-        boxes.length === 1 && run && run.width > 0 && run.height > 0;
+        boxes.length > 0 && run && run.width > 0 && run.height > 0;
       let first: PdfRect | undefined;
-      for (const box of boxes) {
+      // 同一完整文字 run 在混合字体回退时可能返回多个 Range 矩形。
+      // 已有精确的行框，完整选区只输出一次该矩形。
+      for (const box of fullRun ? [span!] : boxes) {
         if (!box.width || !box.height) continue;
         const r = fullRun ? { ...run } : bounds(paperPoint(frame, paper, box.left, box.top), paperPoint(frame, paper, box.right, box.bottom));
         if (r.width < .05 || r.height < .05) continue;

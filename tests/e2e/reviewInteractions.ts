@@ -81,6 +81,17 @@ export async function exerciseReview(page: Page) {
   await page.mouse.down();
   await page.mouse.move(box.x + box.width - 1, box.y + box.height * .48, { steps: 10 });
   await page.mouse.up();
+  const originalSelection = await page.evaluate(() => {
+    const selection = window.getSelection();
+    if (!selection?.rangeCount) return null;
+    const range = selection.getRangeAt(0);
+    return {
+      start: range.startOffset, end: range.endOffset,
+      text: range.toString(), startLength: range.startContainer.textContent?.length,
+      endLength: range.endContainer.textContent?.length,
+      rangeRects: Array.from(range.getClientRects(), r => r.toJSON()),
+    };
+  });
   const pop = page.locator(".review-pop");
   await click(pop, "加批注");
   await page.getByLabel("批注内容").fill("回查原件");
@@ -94,14 +105,33 @@ export async function exerciseReview(page: Page) {
   async function aligned() {
     await paint(page);
     // 缩放时文字层异步重建，等待真实对齐（保留 2px 上限）。
-    await page.waitForFunction(() => {
-      const target = Array.from(document.querySelectorAll(".pdf-text-layer span"))
-        .find(el => el.textContent?.includes("全文检索目录"));
-      const mark = document.querySelector(".pdf-page .page-container [data-mark-type=highlight] rect");
-      if (!target || !mark) return false;
-      const a = target.getBoundingClientRect(), b = mark.getBoundingClientRect();
-      return (["x", "y", "width", "height"] as const).every(key => Math.abs(a[key] - b[key]) < 2);
-    }, undefined, { timeout: 5000 });
+    try {
+      await page.waitForFunction(() => {
+        const target = Array.from(document.querySelectorAll(".pdf-text-layer span"))
+          .find(el => el.textContent?.includes("全文检索目录"));
+        const mark = document.querySelector(".pdf-page .page-container [data-mark-type=highlight] rect");
+        if (!target || !mark) return false;
+        const a = target.getBoundingClientRect(), b = mark.getBoundingClientRect();
+        return (["x", "y", "width", "height"] as const).every(key => Math.abs(a[key] - b[key]) < 2);
+      }, undefined, { timeout: 5000 });
+    } catch (error) {
+      const detail = await page.evaluate(() => {
+        const target = Array.from(document.querySelectorAll(".pdf-text-layer span"))
+          .find(el => el.textContent?.includes("全文检索目录"));
+        const mark = document.querySelector(".pdf-page .page-container [data-mark-type=highlight] rect");
+        const paper = document.querySelector(".pdf-page .page-container");
+        const style = target ? getComputedStyle(target) : null;
+        return {
+          target: target?.getBoundingClientRect().toJSON(),
+          mark: mark?.getBoundingClientRect().toJSON(),
+          paper: paper?.getBoundingClientRect().toJSON(),
+          rotation: target?.closest(".pdf-text-layer")?.getAttribute("data-main-rotation"),
+          markGeometry: mark ? ["x", "y", "width", "height"].map(k => mark.getAttribute(k)) : null,
+          font: style ? { size: style.fontSize, lineHeight: style.lineHeight, transform: style.transform } : null,
+        };
+      });
+      throw new Error(`高亮几何超出2px：${JSON.stringify({ originalSelection, detail })}`, { cause: error });
+    }
     const target = (await title.boundingBox())!, mark = (await rect.boundingBox())!;
     for (const key of ["x", "y", "width", "height"] as const) {
       expect(Math.abs(target[key] - mark[key]), `高亮 ${key} 对齐`).toBeLessThan(2);
