@@ -365,6 +365,10 @@ async function renderThumbnail(
  *   viewport.rawDims 计算 transform；无文字页（纯扫描）产出零 span，不抛错。
  * - 页对象不支持 streamTextContent（单测 mock）时抛错，调用方 fail-closed 跳过。
  */
+// PDF.js 的文字测量 canvas 是共享缓存。销毁遇到待取消的 TextLayer 时
+// cleanup 会提前返回；由最后一个被销毁文档的渲染任务补做清理。
+const releasedTextDocuments = new WeakSet<PdfJsDocumentLike>();
+
 async function renderTextLayer(
   document: PdfJsDocumentLike,
   pageIndex: number,
@@ -405,6 +409,7 @@ async function renderTextLayer(
     await textLayer.render();
   } finally {
     signal?.removeEventListener("abort", handleAbort);
+    if (releasedTextDocuments.has(document)) TextLayer.cleanup();
   }
 }
 
@@ -718,7 +723,10 @@ async function prepareDocument(
       return page.getAnnotations?.({ intent: "display" }) ?? [];
     },
     getOutline: () => readOutlineTree(document),
-    destroy: () => loadingTask.destroy?.() ?? Promise.resolve(),
+    destroy: () => {
+      releasedTextDocuments.add(document);
+      return loadingTask.destroy?.() ?? Promise.resolve();
+    },
   };
 }
 
