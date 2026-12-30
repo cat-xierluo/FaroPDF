@@ -294,6 +294,13 @@ function ReadingSession({
         utilityPanel={utilityPanel}
       />
       {document && <ReviewBar/>}
+      {document && review.journal.pendingLegacyCount > 0 && (
+        <div className="reading-notice" role="status">
+          <span>发现 {review.journal.pendingLegacyCount} 条可能对应的旧版批注。请确认这是原 PDF，再恢复到本文件。</span>
+          <button type="button" onClick={() => review.journal.decideLegacy(true)}>恢复旧版批注</button>
+          <button type="button" onClick={() => review.journal.decideLegacy(false)}>暂不恢复</button>
+        </div>
+      )}
       {document && review.journal.error && (review.enabled || review.journal.unsaved || summary) &&
         <div role="alert" className="reading-notice">{review.journal.error}</div>}
       {openDocument.pickerError ? (
