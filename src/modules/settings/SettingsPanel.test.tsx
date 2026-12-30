@@ -41,13 +41,14 @@ describe("SettingsPanel", () => {
     unmount();
   });
 
-  test("renders the four first-version sections and activates general by default", () => {
+  test("renders the settings sections and activates general by default", () => {
     const { unmount } = renderPanel();
     const nav = screen.getByRole("tablist", { name: "设置分类" });
     const navItems = within(nav).getAllByRole("tab");
     expect(navItems.map((item) => item.textContent)).toEqual([
       "常规",
       "阅读",
+      "OCR 服务",
       "快捷键",
       "关于",
     ]);
@@ -122,15 +123,15 @@ describe("SettingsPanel", () => {
     unmount();
   });
 
-  test("does not expose the frozen OCR provider section", () => {
+  test("exposes OCR configuration without displaying raw credentials", async () => {
     const settings = createDefaultAppSettings();
     settings.ocrProviders = settings.ocrProviders.map((p) =>
       p.id === "paddleocr" ? { ...p, enabled: true, apiKeyRef: "paddle-secret-123456" } : p,
     );
     const safeSettings = exportSafeAppSettings(settings);
     const { unmount } = renderPanel({ settings: safeSettings });
-    expect(screen.queryByRole("tab", { name: "OCR provider" })).not.toBeInTheDocument();
-    expect(screen.queryByLabelText("PaddleOCR API Key 引用")).not.toBeInTheDocument();
+    await userEvent.setup().click(screen.getByRole("tab", { name: "OCR 服务" }));
+    expect(await screen.findByLabelText("PaddleOCR API Key 引用")).toHaveValue("");
     unmount();
   });
 
@@ -172,10 +173,10 @@ describe("SettingsPanel", () => {
     unmount();
   });
 
-  test("direct initialSection=ocr falls back to general instead of mounting the frozen section", () => {
+  test("direct initialSection=ocr opens the OCR settings", async () => {
     const { unmount } = renderPanel({ initialSection: "ocr" });
-    expect(screen.getByRole("tabpanel", { name: "常规" })).toBeInTheDocument();
-    expect(screen.queryByRole("tabpanel", { name: "OCR provider" })).not.toBeInTheDocument();
+    expect(screen.getByRole("tabpanel", { name: "OCR 服务" })).toBeInTheDocument();
+    expect(await screen.findByLabelText("默认 OCR 后端")).toBeInTheDocument();
     unmount();
   });
 });

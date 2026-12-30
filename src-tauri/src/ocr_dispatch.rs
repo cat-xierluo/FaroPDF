@@ -4,7 +4,7 @@
 //! state machine can stay focused on persistence.
 
 use std::{
-    path::Path,
+    path::{Path, PathBuf},
     process::{Child, Command, Stdio},
     sync::atomic::{AtomicU32, Ordering},
 };
@@ -44,6 +44,7 @@ pub struct OcrDispatchRequest {
     pub input_path: String,
     pub output_path: String,
     pub page_range: Option<String>,
+    pub language: Option<String>,
     pub endpoint: Option<String>,
     pub api_key: Option<String>,
 }
@@ -112,23 +113,11 @@ pub fn dispatch_ocr(
 }
 
 fn dispatch_local(request: &OcrDispatchRequest) -> Result<OcrDispatchResult, OcrDispatchError> {
+    let language = ocr_language_argument(request.language.as_deref())
+        .ok_or_else(|| OcrDispatchError::ProcessFailed { exit_code: None, message: "OCR 识别语言不受支持。".into() })?;
     let tool = "ocrmypdf";
-    let mut command = Command::new(tool);
-    command
-        .arg("-l")
-        .arg("chi_sim+eng")
-        .arg("--skip-text")
-        .arg("--output-type")
-        .arg("pdf")
-        .arg(&request.input_path)
-        .arg(&request.output_path);
-
-    if let Some(page_range) = request.page_range.as_ref() {
-        let trimmed = page_range.trim();
-        if !trimmed.is_empty() {
-            command.arg("--pages").arg(trimmed);
-        }
-    }
+    let staged = StagedOutput::new(Path::new(&request.output_path))?;
+    let mut command = build_local_command(request, language, &staged.file);
 
     command
         .stdin(Stdio::null())
@@ -163,12 +152,75 @@ fn dispatch_local(request: &OcrDispatchRequest) -> Result<OcrDispatchResult, Ocr
         });
     }
 
+    staged.publish(Path::new(&request.output_path))?;
     let output_path = Path::new(&request.output_path);
     let output_size_bytes = std::fs::metadata(output_path).map(|meta| meta.len()).unwrap_or(0);
     Ok(OcrDispatchResult {
         total_pages: 0,
         output_size_bytes,
     })
+}
+
+fn build_local_command(request: &OcrDispatchRequest, language: &'static str, output: &Path) -> Command {
+    let mut command = Command::new("ocrmypdf");
+    command.arg("-l").arg(language).arg("--skip-text").arg("--output-type").arg("pdf")
+        .arg(&request.input_path).arg(output);
+    if let Some(page_range) = request.page_range.as_ref() {
+        let trimmed = page_range.trim();
+        if !trimmed.is_empty() { command.arg("--pages").arg(trimmed); }
+    }
+    command
+}
+
+/// Exact whitelist: no user-controlled value is ever forwarded as a CLI argument.
+pub(crate) fn ocr_language_argument(language: Option<&str>) -> Option<&'static str> {
+    match language {
+        None | Some("chi_sim+eng") => Some("chi_sim+eng"),
+        Some("chi_sim") => Some("chi_sim"),
+        Some("chi_tra+eng") => Some("chi_tra+eng"),
+        Some("eng") => Some("eng"),
+        _ => None,
+    }
+}
+
+// Stage in a private sibling directory, then publish with a no-replace hard link.
+// This also prevents symlink/hardlink aliases from overwriting an existing source.
+pub(crate) struct StagedOutput { dir: PathBuf, pub(crate) file: PathBuf }
+
+impl StagedOutput {
+    pub(crate) fn new(output: &Path) -> Result<Self, OcrDispatchError> {
+        static NEXT: AtomicU32 = AtomicU32::new(0);
+        let parent = output.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new("."));
+        for _ in 0..100 {
+            let name = format!(".faropdf-ocr-{}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed));
+            let dir = parent.join(name);
+            let mut builder = std::fs::DirBuilder::new();
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::DirBuilderExt;
+                builder.mode(0o700);
+            }
+            match builder.create(&dir) {
+                Ok(()) => return Ok(Self { file: dir.join("output.pdf"), dir }),
+                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+                Err(_) => return Err(OcrDispatchError::ProcessFailed { exit_code: None, message: "无法创建 OCR 临时目录。".into() }),
+            }
+        }
+        Err(OcrDispatchError::ProcessFailed { exit_code: None, message: "无法创建 OCR 临时目录。".into() })
+    }
+
+    pub(crate) fn publish(&self, output: &Path) -> Result<(), OcrDispatchError> {
+        std::fs::hard_link(&self.file, output).map_err(|_| OcrDispatchError::ProcessFailed {
+            exit_code: None, message: "无法安全保存：输出文件已存在或目标位置不支持安全另存。".into(),
+        })
+    }
+}
+
+impl Drop for StagedOutput {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.file);
+        let _ = std::fs::remove_dir(&self.dir);
+    }
 }
 
 fn wait_for_local_child(
@@ -310,6 +362,49 @@ impl OcrRunningProcesses {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn language_whitelist_preserves_default_and_rejects_cli_injection() {
+        use super::ocr_language_argument;
+        assert_eq!(ocr_language_argument(None), Some("chi_sim+eng"));
+        for language in ["chi_sim+eng", "chi_sim", "chi_tra+eng", "eng"] {
+            assert_eq!(ocr_language_argument(Some(language)), Some(language));
+        }
+        for language in ["", "eng --force-ocr", "--output-type", "eng+chi_sim"] {
+            assert_eq!(ocr_language_argument(Some(language)), None);
+        }
+    }
+    #[test]
+    fn selected_language_is_passed_as_one_ocrmypdf_argument() {
+        use super::{build_local_command, ocr_language_argument, OcrDispatchBackend, OcrDispatchRequest};
+        let request = OcrDispatchRequest { backend: OcrDispatchBackend::LocalOcrMyPdf, input_path: "/tmp/input.pdf".into(), output_path: "/tmp/output.pdf".into(), page_range: None, language: Some("eng".into()), endpoint: None, api_key: None };
+        let command = build_local_command(&request, ocr_language_argument(request.language.as_deref()).unwrap(), std::path::Path::new("/tmp/staged.pdf"));
+        let args: Vec<_> = command.get_args().map(|arg| arg.to_string_lossy().into_owned()).collect();
+        assert_eq!(&args[..2], &["-l", "eng"]);
+    }
+
+    #[test]
+    fn staged_output_never_replaces_existing_file_or_alias() {
+        use super::StagedOutput;
+        use std::fs;
+        let dir = std::env::temp_dir().join(format!("faropdf-ocr-publish-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let original = dir.join("original.pdf");
+        let alias = dir.join("alias.pdf");
+        fs::write(&original, b"original").unwrap();
+        fs::hard_link(&original, &alias).unwrap();
+        let staged = StagedOutput::new(&alias).unwrap();
+        fs::write(&staged.file, b"result").unwrap();
+        assert!(staged.publish(&alias).is_err());
+        assert_eq!(fs::read(&original).unwrap(), b"original");
+        let output = dir.join("new.pdf");
+        staged.publish(&output).unwrap();
+        assert_eq!(fs::read(&output).unwrap(), b"result");
+        drop(staged);
+        fs::remove_file(output).unwrap();
+        fs::remove_file(alias).unwrap();
+        fs::remove_file(original).unwrap();
+        fs::remove_dir(dir).unwrap();
+    }
     use super::*;
 
     #[test]

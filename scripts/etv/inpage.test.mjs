@@ -99,7 +99,7 @@ test("契约：阅读栏打开、导航及搜索，标题栏显示文件名并�
   const strip = sourceOf("DocumentTitlebar.tsx");
   // 只有当前文档匹配 closeDocument，后台关闭按钮必须指出将关闭的文件。
   assert.match(strip, /aria-label=\{selected\s*\?\s*"关闭当前 PDF"\s*:\s*"关闭 "\s*\+\s*title\}/);
-  for (const marker of ['"关闭当前 PDF"', '"status-bar-file"', 'aria-label="新标签页打开 PDF"']) {
+  for (const marker of ['"关闭当前 PDF"', '"status-bar-file"', 'aria-label="新建标签页"']) {
     assert.ok(strip.includes(marker), `文档栏应含 ${marker}`);
     assert.ok(!source.includes(marker), `阅读栏不应重复 ${marker}`);
   }

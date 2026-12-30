@@ -161,6 +161,18 @@ fn resolve_keychain_reference(rest: &str) -> CredentialResolution {
     }
 }
 
+/// Store only an explicitly supplied cloud OCR credential in the OS Keychain.
+pub fn store_provider_credential(provider_id: &str, secret: &str) -> Result<String, String> {
+    if !matches!(provider_id, "paddleocr" | "mineru") || secret.trim().is_empty() || secret.len() > 8192 {
+        return Err("无效的 OCR 服务或凭据".to_string());
+    }
+    let username = format!("{provider_id}/configured");
+    let entry = keyring::Entry::new("FaroPDF", &username)
+        .map_err(|_| "无法访问系统钥匙串".to_string())?;
+    entry.set_password(secret).map_err(|_| "无法保存 OCR 凭据，请检查系统钥匙串".to_string())?;
+    Ok(format!("keychain:{provider_id}:configured"))
+}
+
 /// Read the actual secret from the OS Keychain for dispatch.
 /// Called only after `resolve_credential_reference` has returned `Resolved`.
 pub fn read_keychain_secret(provider_id: &str, key_name: &str) -> Result<String, String> {

@@ -1,3 +1,4 @@
+import { usePointerZoom } from "./usePointerZoom";
 import { PageMarks } from "../review/PageMarks";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type DragEvent } from "react";
 import { textLayerStatusLabels } from "../../modules/reader/readerLabels";
@@ -59,6 +60,7 @@ interface ReaderCanvasProps {
   positions?: ReaderPositionTracker;
   onChooseFile?: () => void;
   onZoomComputed?: (kind: "fit-width" | "fit-page", zoom: number) => void;
+  onPointerZoom?: (zoom: number) => void;
   /** ISS-RDR-05：回调允许返回 outcome（reader.openFile 现返回 ReaderOpenOutcome）。 */
   onOpenFile?: (file: File) => void | Promise<unknown>;
   /** ISS-NEW-M M5：加密 PDF 用户提交密码（接 reader.submitPassword）。 */
@@ -123,6 +125,7 @@ interface ReaderCanvasProps {
 export function ReaderCanvas({
   onChooseFile,
   onZoomComputed,
+  onPointerZoom,
   positions,
   onOpenFile,
   onSubmitPassword,
@@ -227,6 +230,7 @@ export function ReaderCanvas({
       positionRequest={readerState.positionRequest}
       fitPagePending={readerState.fitPagePending}
       onZoomComputed={onZoomComputed}
+      onPointerZoom={onPointerZoom}
       onOpenFile={onOpenFile}
       onPageNavigate={onPageNavigate}
       onPageVisible={onPageVisible}
@@ -251,6 +255,7 @@ interface DocumentReaderProps {
   document: NonNullable<ReaderState["document"]>;
   fitPagePending?: boolean;
   onZoomComputed?: ReaderCanvasProps["onZoomComputed"];
+  onPointerZoom?: ReaderCanvasProps["onPointerZoom"];
   pageViewports: NonNullable<ReaderState["pageViewports"]>;
   /** ISS-RDR-03：逐页文字层状态（可选；缺省时各页回退文档级值 = 旧行为） */
   pageTextLayers?: ReadonlyArray<PageTextLayerState>;
@@ -289,7 +294,7 @@ function clampFraction(value: number) {
   return Math.min(Math.max(value, 0), 1);
 }
 
-function DocumentReader({ document, positions, positionRequest, fitPagePending, onZoomComputed, pageViewports, pageTextLayers, renderRange, searchState, renderPageToCanvas, renderTextLayer, findTextRects, getPageLinks, onOpenFile, onPageVisible, onPageNavigate, onRequestOcr, onRetryTextProbe }: DocumentReaderProps) {
+function DocumentReader({ document, positions, positionRequest, fitPagePending, onZoomComputed, onPointerZoom, pageViewports, pageTextLayers, renderRange, searchState, renderPageToCanvas, renderTextLayer, findTextRects, getPageLinks, onOpenFile, onPageVisible, onPageNavigate, onRequestOcr, onRetryTextProbe }: DocumentReaderProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const scrollerRef = useRef<HTMLElement>(null);
   const [containerWidth, setContainerWidth] = useState(0);
@@ -795,6 +800,15 @@ function DocumentReader({ document, positions, positionRequest, fitPagePending, 
         applyWindowFromMeasurement(measurement);
       }
     },
+  });
+
+  usePointerZoom(scrollerRef, renderZoom, onPointerZoom, target => {
+    if (applyProgrammaticScroll(target) == null) return;
+    const measurement = measureContinuousScroll();
+    if (measurement) {
+      recordAnchor(measurement);
+      applyWindowFromMeasurement(measurement);
+    }
   });
 
   // 对齐方式（ISS-RDR-02）：页面宽于视口内容宽时退化为 flex-start——左缘可达、

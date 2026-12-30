@@ -15,6 +15,7 @@ import appIconUrl from "../../../../src-tauri/icons/128x128.png";
 import wechatQrUrl from "../../../assets/wechat-qrcode.png";
 
 export interface AboutSectionProps extends SectionProps {
+  onOpenReleaseLog?: () => void;
   /**
    * 可选依赖：让测试可以注入 mock client（参见 AboutSection.test.tsx）。
    * 生产路径不传，组件内部用 `createTauriUpdateClient()` 兜底。
@@ -51,7 +52,7 @@ const STATUS_LABELS: Record<AppUpdateStatus, string> = {
  * 是否自动调 `checkForAppUpdate`；手动按钮始终可用。`AppSettings.autoUpdateCheck`
  * 默认 `true`；切换通过 `onChange` 走 SettingsPanel → App 实时持久化。
  */
-export function AboutSection({ settings, onChange, updateClient }: AboutSectionProps) {
+export function AboutSection({ settings, onChange, updateClient, onOpenReleaseLog }: AboutSectionProps) {
   const metadata = readAppMetadata();
   const [status, setStatus] = useState<AppUpdateStatus>("idle");
   const [statusDetail, setStatusDetail] = useState<string | null>(null);
@@ -269,6 +270,7 @@ export function AboutSection({ settings, onChange, updateClient }: AboutSectionP
             >
               {status === "checking" ? "正在检查更新…" : "检查更新"}
             </button>
+            {onOpenReleaseLog && <button type="button" onClick={onOpenReleaseLog}>索拉里斯星·值班记录</button>}
             {showInstallButton ? (
               <button
                 data-testid="about-install-update"

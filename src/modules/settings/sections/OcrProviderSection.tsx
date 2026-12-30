@@ -1,4 +1,5 @@
-import { useState } from "react";
+import { invoke } from "@tauri-apps/api/core";
+import { useRef, useState } from "react";
 import type { OcrProviderConfig } from "../../../shared";
 import { sanitizeApiKeyRefForStorage } from "../../../shared/settings/defaults";
 import type { AppSettings } from "../../../shared/settings/types";
@@ -14,6 +15,28 @@ interface OcrProviderSectionProps extends SectionProps {
  */
 export function OcrProviderSection({ settings, onChange }: OcrProviderSectionProps) {
   const [pendingApiKeyRefs, setPendingApiKeyRefs] = useState<Record<string, string>>({});
+  const [pendingSecrets, setPendingSecrets] = useState<Record<string, string>>({});
+  const [savingKey, setSavingKey] = useState<string | null>(null);
+  const [keyMessage, setKeyMessage] = useState("");
+  const desktop = typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
+  const latest = useRef(settings);
+  latest.current = settings;
+
+  async function saveProviderKey(providerId: string) {
+    if (savingKey || !desktop || !pendingSecrets[providerId]?.trim()) return;
+    setSavingKey(providerId); setKeyMessage("");
+    try {
+      const apiKeyRef = await invoke<string>("store_ocr_provider_key", {providerId, secret: pendingSecrets[providerId].trim()});
+      if (apiKeyRef !== `keychain:${providerId}:configured`) throw Error("Invalid credential reference");
+      onChange({ ...latest.current, ocrProviders: latest.current.ocrProviders.map(p => p.id === providerId ? { ...p, apiKeyRef } : p) });
+      setKeyMessage("已保存到本机钥匙串。");
+    } catch { setKeyMessage("无法保存到系统钥匙串，请检查访问权限。"); }
+    finally {
+      setPendingSecrets(previous => ({ ...previous, [providerId]: "" }));
+      setSavingKey(null);
+    }
+  }
+
   const defaultProvider = settings.defaultOcrProviderId ?? settings.ocrProviders[0]?.id ?? "";
 
   function updateSettings(patch: Partial<AppSettings>) {
@@ -45,8 +68,8 @@ export function OcrProviderSection({ settings, onChange }: OcrProviderSectionPro
 
   return (
     <section className="settings-section" aria-label="OCR provider">
-      <h2 className="settings-section__title">OCR provider</h2>
-      <p className="settings-section__hint">默认后端、provider 启用与联网凭证。</p>
+      <h2 className="settings-section__title">OCR 服务与 API 配置</h2>
+      <p className="settings-section__hint">配置本地识别与联网服务。可通过系统钥匙串保存密钥，也可填写环境变量或钥匙串引用；联网执行须在传输范围、安全输出与取消校验完成后开放。</p>
 
       <label className="settings-field" htmlFor="default-ocr-provider">
         <span>默认 OCR 后端</span>
@@ -125,13 +148,24 @@ export function OcrProviderSection({ settings, onChange }: OcrProviderSectionPro
                     [provider.id]: nextValue,
                   }));
                 }}
-                placeholder={provider.apiKeyRef || "keychain:provider-name 或已脱敏占位"}
+                placeholder={provider.apiKeyRef || "env:OCR_API_KEY 或 keychain:providerId:keyName"}
                 type="password"
                 value={pendingApiKeyRefs[provider.id] ?? ""}
               />
             </label>
+            {desktop && (provider.id === "paddleocr" || provider.id === "mineru") && <>
+              <label className="settings-field">
+                <span>{provider.displayName} API Key（存入钥匙串）</span>
+                <input type="password" autoComplete="new-password" disabled={!!savingKey}
+                  value={pendingSecrets[provider.id] ?? ""}
+                  onChange={e => setPendingSecrets(previous => ({...previous,[provider.id]:e.currentTarget.value}))}/>
+              </label>
+              <button type="button" disabled={!!savingKey || !pendingSecrets[provider.id]?.trim()}
+                onClick={() => void saveProviderKey(provider.id)}>保存到钥匙串</button>
+            </>}
           </section>
         ))}
+      {keyMessage && <p role="status">{keyMessage}</p>}
     </section>
   );
 }

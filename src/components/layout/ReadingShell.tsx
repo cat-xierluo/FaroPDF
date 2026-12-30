@@ -3,7 +3,7 @@ import type { TabControls, TabHandle } from "../../modules/reader/documentTabs";
 import type { ReaderVisit } from "../../modules/reader/readingPositions";
 import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { ReviewContext, useReview } from "../review/useReview";
-import { PendingClose, ReviewBar, ReviewModes, ReviewPopup, ShapeProperties } from "../review/ReviewTools";
+import { PendingClose, ReviewBar, ReviewModes, ReviewPopup, ShapeProperties, type DocumentWorkflow } from "../review/ReviewTools";
 import { ReviewSummary } from "../review/ReviewSummary";
 import { useBookmarkController } from "../../modules/bookmarks";
 import type { OpenDocumentCoordinator, ReaderController } from "../../modules/reader";
@@ -26,6 +26,10 @@ import "./ReadingShell.css";
 import "../review/Review.css";
 
 const PageBoard = lazy(() => import("../review/PageBoard"));
+const ReaderImageExport = lazy(() => import("../../modules/export/ui/ReaderImageExport"));
+const ReaderFillSign = lazy(() => import("../../modules/forms/ui/ReaderFillSign"));
+const ReaderOcrPanel = lazy(() => import("../../modules/ocr/ui/ReaderOcrPanel"));
+
 
 interface ReadingShellProps {
   workspace?: {
@@ -37,6 +41,7 @@ interface ReadingShellProps {
     waiting?: string;
   };
   commandSignal?: AppCommandSignal | null;
+  onOpenReleaseLog?: () => void;
   onSettingsChange: (settings: AppSettings) => void;
   onUtilityPanelChange: (panel: UtilityPanelId) => void;
   openDocument: OpenDocumentCoordinator;
@@ -54,6 +59,7 @@ export function ReadingShell(props: ReadingShellProps) {
 function ReadingSession({
   workspace,
   commandSignal,
+  onOpenReleaseLog,
   onSettingsChange,
   onUtilityPanelChange,
   openDocument,
@@ -65,6 +71,8 @@ function ReadingSession({
   const active = workspace?.active ?? true;
   const parked = useRef<{ target: ReaderVisit; prior?: ReaderVisit; search: typeof search.state.navigationRequest } | null>(null);
   const [searchOpen, setSearchOpen] = useState(false);
+  const [workflow, setWorkflow] = useState<DocumentWorkflow | null>(null);
+  const [workflowBusy, setWorkflowBusy] = useState(false);
   const [navigationTab, setNavigationTab] = useState<NavigationTab>("thumbnails");
   const [beforeSettings, setBeforeSettings] = useState<"summary" | "none">("none");
   const searchField = useRef<HTMLInputElement>(null);
@@ -123,7 +131,7 @@ function ReadingSession({
 
   const summary = navigationPanel === "summary" && navigationTab === "annotations";
   const review = useReview({
-    reader, root: main, summary: summary && active, settings: !active || utilityPanel === "settings", closeSearch,
+    reader, root: main, summary: summary && active, settings: !active || utilityPanel === "settings" || !!workflow, closeSearch, externalBusy: workflowBusy,
     toggleSummary: () => {
       setNavigationTab("annotations");
       onUtilityPanelChange(summary ? "none" : "summary");
@@ -131,9 +139,18 @@ function ReadingSession({
   });
   const [leaving, setLeaving] = useState(false);
   const volatile = review.journal.unsaved;
+  function chooseWorkflow(next: DocumentWorkflow) {
+    if (workflowBusy || review.busy || review.journal.unsaved || review.pop?.editing) { review.tell("请先保存或完成当前修改。", true); return; }
+    review.dismiss();
+    if (review.enabled) review.toggle();
+    setSearchOpen(false);
+    setWorkflow(previous => previous === next ? null : next);
+  }
   function allowed() {
+    if (workflowBusy) { review.tell("请先完成或放弃当前文档工具的修改。", true); return false; }
     if (review.busy || leaving) return false;
     if (review.organizing) review.tell("请先返回阅读。要合并 PDF，请使用“插入 PDF”。");
+    else if (review.boardDirty) review.tell("整理稿仍保留，请返回页面整理并另存或放弃后再换文档。", true);
     else if (review.pop?.editing) review.tell("请先保存或取消正在编辑的批注。");
     else if (volatile) review.tell("本机批注未保存。请先另存副本，再关闭当前 PDF。", true);
     else return true;
@@ -157,7 +174,12 @@ function ReadingSession({
         return true;
       },
       close() {
-        if (utilityPanel === "settings" || review.organizing || review.busy || leaving) return;
+        if (utilityPanel === "settings" || review.organizing || review.busy || leaving || workflowBusy) return;
+        if (review.boardDirty) {
+          review.openBoard();
+          review.tell("请先另存或放弃页面整理稿。");
+          return;
+        }
         if (volatile) setLeaving(true);
         else if (allowed()) close();
       },
@@ -170,12 +192,14 @@ function ReadingSession({
     return () => workspace.register(null);
   });
   function showResults() {
+    if (workflowBusy) { review.tell("请先完成当前工具的编辑或导出。", true); return; }
+    setWorkflow(null);
     if (review.shapes) review.choose("pointer");
     setSearchOpen(true);
   }
 
   useReadingShortcuts({
-    reader, search, pageField, searchField, searchOpen, settingsOpen: !active || utilityPanel === "settings" || review.organizing || leaving,
+    reader, search, pageField, searchField, searchOpen, settingsOpen: !active || utilityPanel === "settings" || review.organizing || leaving || !!workflow,
     showSearch: showResults, closeSearch,
     toggleBookmark,
     openFile: chooseFile ?? (() => fileField.current?.click()),
@@ -196,7 +220,7 @@ function ReadingSession({
     const signalKey = `${id}:${commandSignal.nonce}`;
     if (handledCommandRef.current === signalKey) return;
     handledCommandRef.current = signalKey;
-    if (review.organizing || leaving || review.pop?.editing) return;
+    if (review.organizing || leaving || review.pop?.editing || workflowBusy) return;
     if (id === "settings-open" || id === "help-about" || id === "view-settings") {
       openSettings(id === "help-about" ? "about" : id === "view-settings" ? "reader" : "general");
     } else if (utilityPanel === "settings" || !document) {
@@ -238,7 +262,7 @@ function ReadingSession({
   })), [search.state.hits]);
   const showNavigation = navigationPanel === "summary" && document !== null;
   const showSearch = searchOpen && document !== null;
-  const showRight = showSearch || review.shapes;
+  const showRight = showSearch || review.shapes || !!workflow;
 
   if (!active) return null;
   const saved = parked.current;
@@ -246,7 +270,7 @@ function ReadingSession({
   const tabs = workspace?.controls;
   const title = document?.name ?? tabs?.tabs.find(t => t.id === tabs.active)?.name;
   function batch(files: FileList) {
-    if (!workspace || review.organizing || files.length < 2) return false;
+    if (!workspace || review.organizing || workflowBusy || files.length < 2) return false;
     const requests = Array.from(files).filter(f => f.type === "application/pdf" || /\.pdf$/i.test(f.name))
       .map(file => ({ file, source: document ? "toolbar" as const : "welcome" as const }));
     if (requests.length) workspace.open(requests);
@@ -268,12 +292,15 @@ function ReadingSession({
       role="application" aria-label="FaroPDF PDF 工作台">
       {title && <DocumentTitlebar name={title} tabs={tabs} busy={review.busy || review.organizing}
         onClose={() => {
+          if (workflowBusy) { review.tell("请先完成或放弃当前文档工具的修改。", true); return; }
+          if (review.boardDirty) { review.openBoard(); review.tell("请先另存或放弃页面整理稿。"); return; }
           if (volatile) setLeaving(true);
           else close();
         }}/>}
       <Toolbar
         activeMode="read"
-        documentTools={<ReviewModes/>}
+        documentTools={<ReviewModes workflow={workflow} onWorkflow={chooseWorkflow} blocked={workflowBusy}/>}
+        onNewWorkspace={tabs ? tabs.add : undefined}
         fileField={fileField}
         onChooseFile={chooseFile}
         searchField={searchField}
@@ -343,6 +370,8 @@ function ReadingSession({
             onPageVisible={reader.reportVisiblePage}
             positions={reader.positions}
             onZoomComputed={reader.reportMeasuredZoom}
+            onPointerZoom={review.busy || workflowBusy || utilityPanel === "settings" || review.organizing ? undefined : reader.setZoom}
+            onRequestOcr={document ? () => chooseWorkflow("ocr") : undefined}
             onRemoveFailedRecent={openDocument.failedRecentPath ? () => {
               onSettingsChange({ ...settings, recentFiles: removeRecentFile(settings.recentFiles, openDocument.failedRecentPath!) });
               openDocument.clearFailedRecent();
@@ -362,7 +391,13 @@ function ReadingSession({
               ? { ...search.state, navigationRequest: undefined } : search.state}
           />
         </div>
-        {review.shapes ? <ShapeProperties/> : showSearch ? (
+        {workflow && document ? <Suspense fallback={<aside className="reading-workspace__search" role="status">正在加载文档工具…</aside>}>
+          {workflow === "ocr" && <ReaderOcrPanel reader={reader} settings={settings}
+            onOpen={path => { setWorkflow(null); requestOpen({ source: "toolbar", path }); }}
+            onClose={() => setWorkflow(null)} onSettings={() => openSettings("ocr")}/>}
+          {workflow === "images" && <ReaderImageExport reader={reader} marks={review.journal.local} onBusyChange={setWorkflowBusy} onClose={() => setWorkflow(null)}/>}
+          {workflow === "forms" && <ReaderFillSign reader={reader} onBusyChange={setWorkflowBusy} onClose={() => setWorkflow(null)}/>}
+        </Suspense> : review.shapes ? <ShapeProperties/> : showSearch ? (
           <aside className="reading-workspace__search" aria-label="搜索侧栏" id="reader-search-results">
             <SearchResultsPanel
               activeHitId={search.state.activeHitId ?? null}
@@ -390,11 +425,12 @@ function ReadingSession({
         fileInToolbar={!!title}
         pageNumberIndicator={settings.pageNumberIndicator}
         language={settings.language}
-        onLanguageChange={(language) => onSettingsChange({ ...settings, language })}
+        showLanguageControls={false}
         readerState={reader.state}
       />
       <SettingsPanel
         initialSection={settingsSection}
+        onOpenReleaseLog={onOpenReleaseLog ? () => { onUtilityPanelChange(document ? beforeSettings : "none"); onOpenReleaseLog(); } : undefined}
         readerActions={recentActions}
         onClose={() => onUtilityPanelChange(document ? beforeSettings : "none")}
         onSettingsChange={onSettingsChange}

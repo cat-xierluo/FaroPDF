@@ -92,6 +92,7 @@ export function createDefaultAppSettings(): AppSettings {
     requireNetworkOcrConfirmation: true,
     ocrProviders: createDefaultOcrProviders(),
     autoUpdateCheck: true,
+    showReleaseLog: true,
     language: "zh-CN",
     // ISS-NEW-G（2026-06-22 收口）：外部 PDF 打开方式偏好等 4 字段默认值。
     pdfOpenMode: "ask-each-time",
@@ -183,6 +184,8 @@ export function normalizeAppSettings(input: unknown): AppSettings {
         : defaults.requireNetworkOcrConfirmation,
     autoUpdateCheck:
       typeof input.autoUpdateCheck === "boolean" ? input.autoUpdateCheck : defaults.autoUpdateCheck,
+    showReleaseLog: typeof input.showReleaseLog === "boolean" ? input.showReleaseLog : true,
+    lastReleaseLogVersion: typeof input.lastReleaseLogVersion === "string" && /^\d+\.\d+\.\d+$/.test(input.lastReleaseLogVersion) ? input.lastReleaseLogVersion : undefined,
     language:
       input.language === "en" || input.language === "zh-CN" ? input.language : defaults.language,
     documentAuthor:

@@ -90,6 +90,7 @@ describe("OCR bridge service", () => {
         inputPath: "/tmp/faropdf-fixtures/source.pdf",
         providerId: "local-ocrmypdf",
         pageRange: "1,3-5",
+        language: "eng",
       },
       { providers: [localProvider] },
     );
@@ -100,6 +101,7 @@ describe("OCR bridge service", () => {
         outputPath: "/tmp/faropdf-fixtures/source-ocr.pdf",
         outputStrategy: "new-layered-pdf",
         pageRange: "1,3-5",
+        language: "eng",
         provider: expect.objectContaining({ id: "local-ocrmypdf", type: "local-ocrmypdf" }),
       }),
     );
@@ -107,6 +109,12 @@ describe("OCR bridge service", () => {
     expect(job.backend).toBe("local-ocrmypdf");
     expect(job.outputPath).toBe("/tmp/faropdf-fixtures/source-ocr.pdf");
     expect(job.progress.stage).toBe("queued");
+  });
+
+  test("rejects unlisted language before invoking a backend", async () => {
+    const service = createOcrBridgeService(backend);
+    await expect(service.startOcr({ inputPath: "/tmp/source.pdf", providerId: "local-ocrmypdf", language: "eng --force-ocr" as never }, { providers: [localProvider] })).rejects.toThrow("OCR 识别语言不受支持");
+    expect(backend.startOcr).not.toHaveBeenCalled();
   });
 
   test("rejects cloud OCR with only a legacy consent flag before backend invocation", async () => {
@@ -145,8 +153,8 @@ describe("OCR bridge service", () => {
   test("forwards a redacted privacy audit record when cloud OCR carries current consent", async () => {
     const service = createOcrBridgeService(backend);
     const preparedRequest = {
-      inputPath: "/Users/alice/Cases/secret/source.pdf",
-      outputPath: "/Users/alice/Cases/secret/source-ocr.pdf",
+      inputPath: "/tmp/faropdf-fixtures/private/Cases/secret/source.pdf",
+      outputPath: "/tmp/faropdf-fixtures/private/Cases/secret/source-ocr.pdf",
       outputStrategy: "new-layered-pdf" as const,
       providerId: "paddleocr",
       pageRange: "2-4",
@@ -186,7 +194,7 @@ describe("OCR bridge service", () => {
       }),
     );
     const bridgeRequest = vi.mocked(backend.startOcr).mock.calls[0][0];
-    expect(JSON.stringify(bridgeRequest.privacyAuditRecord)).not.toContain("/Users/alice");
+    expect(JSON.stringify(bridgeRequest.privacyAuditRecord)).not.toContain("/tmp/faropdf-fixtures/private");
     expect(JSON.stringify(bridgeRequest.privacyAuditRecord)).not.toContain("source-ocr.pdf");
   });
 
@@ -375,7 +383,7 @@ describe("OCR bridge service", () => {
   });
 
   test("redacts backend error paths with punctuation and does not retain the raw path in cause", async () => {
-    const sensitivePath = "/Users/example/Cases/case, confidential.pdf";
+    const sensitivePath = "/tmp/faropdf-fixtures/private/Cases/case, confidential.pdf";
     vi.mocked(backend.startOcr).mockRejectedValue(
       new Error(`无法读取 ${sensitivePath}，请检查文件权限。`),
     );

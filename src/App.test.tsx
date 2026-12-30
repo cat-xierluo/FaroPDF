@@ -167,7 +167,7 @@ describe("FaroPDF app shell", () => {
     expect(screen.queryByRole("main", { name: /工作区/ })).not.toBeInTheDocument();
   });
 
-  test("opens reader settings and app settings in a modal without OCR entry", async () => {
+  test("opens reader settings and app settings with OCR configuration", async () => {
     const user = userEvent.setup();
     render(<App />);
 
@@ -176,7 +176,7 @@ describe("FaroPDF app shell", () => {
     expect(dialog).toBeInTheDocument();
     expect(within(dialog).getByRole("heading", { name: "设置" })).toBeInTheDocument();
     expect(within(dialog).getByRole("tab", { name: "阅读" })).toHaveAttribute("aria-selected", "true");
-    expect(within(dialog).queryByRole("tab", { name: "OCR provider" })).not.toBeInTheDocument();
+    expect(within(dialog).getByRole("tab", { name: "OCR 服务" })).toBeInTheDocument();
 
     await user.click(within(dialog).getByRole("button", { name: "关闭设置" }));
     await user.click(screen.getByRole("button", { name: "设置" }));

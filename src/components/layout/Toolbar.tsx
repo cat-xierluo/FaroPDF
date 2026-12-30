@@ -45,6 +45,7 @@ interface ToolbarProps {
   searchField?: RefObject<HTMLInputElement | null>;
   searchOpen?: boolean;
   documentTools?: React.ReactNode;
+  onNewWorkspace?: () => void;
 }
 
 const fileInputStyle: CSSProperties = {
@@ -109,7 +110,7 @@ export function Toolbar(props: ToolbarProps) {
 
   return (
     <header className="toolbar" data-testid="app-toolbar" data-has-document={!!document}
-      data-tauri-drag-region={document ? undefined : macTitleRegion}>
+      >
       <div className="toolbar__section toolbar__section--file" data-section="file" role="group" aria-label="文件">
         <input
           accept="application/pdf,.pdf"
@@ -132,6 +133,8 @@ export function Toolbar(props: ToolbarProps) {
         </button>
       </div>
 
+      {!document && props.onNewWorkspace && <button type="button" className="tool-button toolbar__new-workspace" onClick={props.onNewWorkspace}
+        title="新建空白工作区 (⌘T / Ctrl+T)" aria-label="新建工作区">＋ 新建</button>}
       <div className="toolbar__section toolbar__section--navigation" data-section="navigation" role="group" aria-label="页面导航">
         <button
           aria-label="缩略图与大纲"
@@ -288,6 +291,7 @@ export function Toolbar(props: ToolbarProps) {
         </div>
       </div>
 
+      {!document && macTitleRegion && <span className="toolbar-drag-space" data-tauri-drag-region={macTitleRegion} aria-hidden="true"/>}
       <div className="toolbar__section toolbar__section--application" data-section="application" role="group" aria-label="应用">
         <button
           aria-label="设置"

@@ -384,3 +384,48 @@
 @media (max-width: 920px) {
   .toolbar .review-modes span { display: none; }
 }
+
+
+/* Keep the application controls accessible at minimum desktop width. */
+.workflow-launcher { position: relative; flex: none; }
+.workflow-launcher__menu {
+  position: absolute; z-index: 40; top: calc(100% + 6px); right: 0;
+  display: grid; width: 210px; padding: 6px; gap: 4px;
+  color: var(--fg); background: var(--surface-strong);
+  border: 1px solid var(--border); border-radius: 8px;
+  box-shadow: 0 8px 22px #0002;
+}
+.workflow-launcher__menu button { cursor: pointer; border: 0; text-align: left; min-height: 42px; padding: 6px 10px;
+  display: grid; gap: 2px; background: transparent; color: inherit; border-radius: 5px; }
+.workflow-launcher__menu button:hover, .workflow-launcher__menu button[aria-pressed=true] { background: var(--accent-soft); color: var(--accent); }
+.workflow-launcher__menu small { color: var(--muted); }
+.review-bar { justify-content: center; gap: 12px; }
+.review-bar::before { display: none; }
+.review-bar .review-tools { flex: 0 1 auto; justify-content: center; min-width: 0; }
+.review-bar .review-actions { margin-left: 0; }
+.review-modes .compact-button { min-height: 32px; }
+@media (max-width: 1240px) {
+  .reading-shell .toolbar[data-has-document=true] {
+    grid-template-columns: var(--button-size) max-content max-content minmax(max-content, 1fr) minmax(100px, 13vw) var(--button-size);
+    gap: 6px;
+  }
+  .toolbar .review-modes { gap: 2px; }
+  .toolbar .review-modes .compact-button { padding-inline: 3px; }
+  .toolbar .review-modes .compact-button span { display: inline; }
+  .review-bar { gap: 6px; }
+  .review-bar .review-tools > button { padding-inline: 5px; }
+}
+
+@media (min-width: 941px) and (max-width: 1240px) {
+  .reading-shell .toolbar { --button-size: 28px; --group-space: 4px; }
+}
+
+@media (max-width: 1040px) {
+  .reading-shell .toolbar[data-has-document="true"] {
+    grid-template-columns: var(--button-size) max-content max-content minmax(max-content, 1fr) minmax(154px, 15vw) var(--button-size);
+    gap: 4px;
+  }
+  .toolbar .toolbar__history { margin-inline: 1px; }
+  .toolbar .page-control, .toolbar .zoom-control { min-width: 60px; padding-inline: 4px; gap: 3px; }
+  .toolbar .review-modes .compact-button { gap: 3px; padding-inline: 2px; font-size: 11px; }
+}

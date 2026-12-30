@@ -70,6 +70,21 @@ export function GeneralSection({ settings, onChange, readerActions }: GeneralSec
       <h2 className="settings-section__title">{dict.settings.general.title}</h2>
       <p className="settings-section__hint">{readerActions ? dict.settings.general.readingHint : dict.settings.general.hint}</p>
 
+      <label className="settings-field" htmlFor="app-language">
+        <span>{settings.language === "en" ? "Interface language" : "界面语言"}</span>
+        <select id="app-language" value={settings.language}
+          onChange={event => onChange({ ...settings, language: event.currentTarget.value === "en" ? "en" : "zh-CN" })}>
+          <option value="zh-CN">简体中文</option>
+          <option value="en">English</option>
+        </select>
+      </label>
+
+      <label className="settings-field">
+        <span>{settings.language === "en" ? "Show release log after an update" : "更新后显示版本简报"}</span>
+        <input type="checkbox" checked={settings.showReleaseLog !== false}
+          onChange={event => onChange({ ...settings, showReleaseLog: event.currentTarget.checked })}/>
+      </label>
+
       <label className="settings-field" htmlFor="theme-preference">
         <span>{dict.settings.general.theme}</span>
         <select

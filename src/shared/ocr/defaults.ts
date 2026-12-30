@@ -4,6 +4,7 @@ import type {
   OcrRequest,
   PreparedOcrRequest,
 } from "./types";
+import { OCR_LANGUAGES } from "./types";
 import { isValidPageRangeFormat } from "../../modules/pages/pageRange";
 
 export interface OcrValidationResult {
@@ -88,6 +89,10 @@ export function validateOcrRequest(request: OcrRequest): OcrValidationResult {
     if (samePath(inputPath, outputPath)) {
       errors.push("输出 PDF 必须是不同于原始 PDF 的新文件。");
     }
+  }
+
+  if (request.language !== undefined && !OCR_LANGUAGES.some((language) => language === request.language)) {
+    errors.push("OCR 识别语言不受支持。");
   }
 
   if (request.pageRange && !isValidPageRangeFormat(request.pageRange)) {

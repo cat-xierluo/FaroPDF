@@ -96,3 +96,5 @@
   color: var(--muted);
   opacity: .33;
 }
+
+.document-drag-space { flex: 1 1 auto; align-self: stretch; min-width: 12px; }
