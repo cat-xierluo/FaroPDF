@@ -365,6 +365,34 @@ async function renderThumbnail(
  *   viewport.rawDims 计算 transform；无文字页（纯扫描）产出零 span，不抛错。
  * - 页对象不支持 streamTextContent（单测 mock）时抛错，调用方 fail-closed 跳过。
  */
+/** PDF.js 用 Canvas 字体度量计算横向压缩比，Chromium 的 DOM 字体回退
+ * 可能采用不同度量。根据同一文字项的 PDF advance 复核实际 span 宽度，
+ * 使阅读器选区、搜索以及已保存的 PDF 批注在旋转和缩放后使用同一几何。 */
+function normalizeHorizontalTextAdvances(
+  container: HTMLDivElement,
+  spans: readonly HTMLElement[],
+  advances: readonly (number | null)[],
+  scale: number,
+  sideways: boolean,
+): void {
+  if (!container.isConnected || !Number.isFinite(scale) || scale <= 0) return;
+  const corrections: { span: HTMLElement; value: number }[] = [];
+  // 先集中读取布局，再写入 transform，避免逐行触发重复重排。
+  for (let i = 0; i < spans.length; i++) {
+    const span = spans[i], advance = advances[i];
+    if (!advance || !span.isConnected) continue;
+    const box = span.getBoundingClientRect();
+    const actual = sideways ? box.height : box.width;
+    const expected = advance * scale;
+    if (actual <= 0 || Math.abs(expected - actual) < .25) continue;
+    const existing = Number.parseFloat(span.style.getPropertyValue("--scale-x") || "1");
+    const ratio = expected / actual;
+    if (!Number.isFinite(existing) || existing <= 0 || ratio < .75 || ratio > 1.25) continue;
+    corrections.push({ span, value: existing * ratio });
+  }
+  for (const { span, value } of corrections) span.style.setProperty("--scale-x", String(value));
+}
+
 // PDF.js 的文字测量 canvas 是共享缓存。销毁遇到待取消的 TextLayer 时
 // cleanup 会提前返回；由最后一个被销毁文档的渲染任务补做清理。
 const releasedTextDocuments = new WeakSet<PdfJsDocumentLike>();
@@ -391,8 +419,31 @@ async function renderTextLayer(
   });
   container.style.setProperty("--total-scale-factor", String((viewport.scale ?? zoom) * (viewport.userUnit ?? 1)));
   const { TextLayer } = await import("pdfjs-dist/legacy/build/pdf.mjs");
+  throwIfAborted(options.signal);
+  const advances: (number | null)[] = [];
+  const verticalFonts = new Set<string>();
+  // 在同一条 PDF.js 文字流提取 advance 顺序，避免重读整页文字。
+  const source = streamTextContent.call(page).pipeThrough(new TransformStream<unknown, unknown>({
+    transform(value, controller) {
+      const chunk = value as PdfJsTextContentLike;
+      for (const [name, style] of Object.entries(chunk.styles ?? {})) {
+        if ((style as { vertical?: boolean })?.vertical) verticalFonts.add(name);
+      }
+      for (const raw of chunk.items ?? []) {
+        const item = raw as { str?: string; width?: number; transform?: number[]; fontName?: string };
+        if (typeof item.str !== "string") continue;
+        const a = item.transform?.[0], b = item.transform?.[1];
+        const horizontal = typeof a === "number" && typeof b === "number" && a > 0 &&
+          Math.abs(b) < a * .001 && !verticalFonts.has(item.fontName ?? "");
+        const advance = item.width;
+        advances.push(horizontal && item.str.length > 1 && typeof advance === "number" &&
+          Number.isFinite(advance) && advance > 0 ? advance : null);
+      }
+      controller.enqueue(value);
+    },
+  }));
   const textLayer = new TextLayer({
-    textContentSource: streamTextContent.call(page),
+    textContentSource: source,
     container,
     viewport: viewport as never,
   });
@@ -407,6 +458,12 @@ async function renderTextLayer(
   signal?.addEventListener("abort", handleAbort);
   try {
     await textLayer.render();
+    const fontsReady = container.ownerDocument.fonts?.ready;
+    if (fontsReady) await waitForRenderTask({ promise: fontsReady.then(() => undefined) }, signal);
+    throwIfAborted(signal);
+    normalizeHorizontalTextAdvances(container, textLayer.textDivs, advances,
+      (viewport.scale ?? zoom) * (viewport.userUnit ?? 1),
+      (viewport.rotation ?? composeViewportRotation(page.rotate, options.rotation ?? 0)) % 180 !== 0);
   } finally {
     signal?.removeEventListener("abort", handleAbort);
     if (releasedTextDocuments.has(document)) TextLayer.cleanup();

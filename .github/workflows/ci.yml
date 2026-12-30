@@ -60,7 +60,7 @@ jobs:
         run: pnpm run build
 
       - name: Verify cross-platform annotation geometry
-        run: pnpm exec vitest run --config config/vitest.config.ts tests/e2e/first-version-surface.test.ts -t "拖选中文、改色" --maxWorkers=1 --no-file-parallelism
+        run: pnpm exec vitest run --config config/vitest.config.ts tests/e2e/first-version-surface.test.ts -t "拖选中文、改色|文字层校正前禁止选取" --maxWorkers=1 --no-file-parallelism
 
       - name: Unit, script and production browser tests
         env:

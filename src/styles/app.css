@@ -1978,6 +1978,15 @@ select.zoom-control {
   user-select: text;
 }
 
+/* 字体布局与 advance 校正完成前，不能保存尚未稳定的选区。 */
+.pdf-text-layer[data-layout-pending="true"],
+.pdf-text-layer[data-layout-pending="true"] :is(span, br) {
+  visibility: hidden;
+  pointer-events: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
 /* PDF.js 6 逐行提供字高、压缩和方向。选区需贴合原字形，不能继承壳层字号。 */
 .pdf-text-layer span:not(.markedContent) {
   font-size: calc(var(--font-height, 1em) * var(--total-scale-factor, 1) * var(--min-font-size, 1));
