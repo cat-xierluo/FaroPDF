@@ -12,6 +12,7 @@ export interface SectionDescriptor {
 export const SECTION_LIST: ReadonlyArray<SectionDescriptor> = [
   { id: "general", label: "常规" },
   { id: "reader", label: "阅读" },
+  { id: "ocr", label: "OCR 服务" },
   { id: "shortcuts", label: "快捷键" },
   { id: "about", label: "关于" },
 ];

@@ -36,6 +36,9 @@ export interface AppSettings {
    * 自动检查在 mount 时跳过；切换实时经 `onChange` 路径持久化。
    */
   autoUpdateCheck: boolean;
+  /** Show the signed release PDF once on the next version. */
+  showReleaseLog?: boolean;
+  lastReleaseLogVersion?: string;
   /** ISS-NEW-G：界面语言（状态栏 toggle 切换）。默认 "zh-CN"。全量字符串 i18n 留后续。 */
   language: AppLanguage;
   /** ISS-NEW-G：默认作者名（写 PDF metadata 时预填）。可选。 */

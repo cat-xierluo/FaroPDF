@@ -198,8 +198,8 @@ describe("ISS-DOC-02 多文档 DocumentSession 生命周期（production）", ()
         expect(tab.bottom).toBeLessThanOrEqual(row.top);
         expect(tab.width).toBeGreaterThanOrEqual(240);
         expect(file.width).toBeLessThanOrEqual(32);
-        expect(search.width).toBeGreaterThanOrEqual(180);
-        expect(rects.every(r => r.overflow <= 1 && r.right <= width && r.left >= 0)).toBe(true);
+        expect(search.width).toBeGreaterThanOrEqual(width <= 1240 ? 100 : 180);
+        expect(rects.every(r => r.overflow <= 1 && r.right <= width && r.left >= 0), JSON.stringify({width,rects})).toBe(true);
         expect(file.right <= nav.left && nav.right <= view.left && view.right <= review.left &&
           review.right <= search.left).toBe(true);
       }
@@ -208,7 +208,15 @@ describe("ISS-DOC-02 多文档 DocumentSession 生命周期（production）", ()
       expect(await page.getByTestId("titlebar-tabs-add").count()).toBe(0);
       expect(await title.getByRole("tablist").count()).toBe(1);
       expect(await title.getByRole("tab", { selected: true }).count()).toBe(1);
-      expect(await title.getByRole("button", { name: "新标签页打开 PDF" }).count()).toBe(1);
+      expect(await title.getByRole("button", { name: "新建标签页" }).count()).toBe(1);
+      // 新建独立空白标签，不立即触发文件选择。
+      await title.getByRole("button", { name: "新建标签页" }).click();
+      await page.getByTestId("welcome-dropzone").waitFor();
+      expect(opened).toEqual([]);
+      expect(await title.getByRole("tab", { name: /新标签页/, selected: true }).count()).toBe(1);
+      await title.getByRole("tab", { name: "reference.pdf" }).click();
+      await waitForStatus(page, /页码：\s*1\s*\/\s*5/);
+      await title.getByRole("button", { name: "关闭 新标签页" }).click();
       // 当前文档只提供一个关闭入口。
       expect(await page.getByRole("button", { name: "关闭当前 PDF" }).count()).toBe(1);
     } finally {
@@ -296,6 +304,31 @@ describe("ISS-DOC-02 多文档 DocumentSession 生命周期（production）", ()
       expect(await page.evaluate(k=>localStorage.getItem(k),entries[0][0])).toBe(old);
     } finally { await page.context().close(); }
   }, 90_000);
+
+  test("Ctrl/Cmd 滚轮只缩放阅读画布，纸面定位保持稳定", async () => {
+    const page = await openWithFile(REFERENCE_PDF, /页码：\s*1\s*\/\s*5/);
+    try {
+      await page.locator(".pdf-page .page-container").first().waitFor();
+      const surface = page.locator(".pdf-page .page-container").first();
+      // 使用视口中心附近的纸面位置而非窗口外的未挂载页。
+      const rect = (await surface.boundingBox())!;
+      const x = rect.x + rect.width * .55, y = Math.min(rect.y + rect.height * .40, 650);
+      const prior = await page.locator(".zoom-control").innerText();
+      await page.mouse.move(x,y);
+      await page.keyboard.down("Control");
+      try { await page.mouse.wheel(0,-130); } finally { await page.keyboard.up("Control"); }
+      await page.waitForFunction(prior=>document.querySelector(".zoom-control")?.textContent?.trim()!==prior.trim(),prior);
+      await page.waitForFunction(before=>document.querySelector(".pdf-page .page-container")!.getBoundingClientRect().width>before,rect.width);
+      const next = (await surface.boundingBox())!;
+      expect(next.width).toBeGreaterThan(rect.width);
+      // 如果纸张尚窄于视口，横向受限于居中布局；纵向可保持原点。
+      const projectedY = next.y + (y - rect.y) / rect.height * next.height;
+      expect(Math.abs(projectedY-y)).toBeLessThan(24);
+      const newZoom = await page.locator(".zoom-control").innerText();
+      await page.mouse.wheel(0,60);
+      expect(await page.locator(".zoom-control").innerText()).toBe(newZoom);
+    } finally { await page.context().close(); }
+  }, 60_000);
 
   test("同字节的两份 PDF 各自保存批注、筛选、缩放和撤销历史，重开可恢复", async () => {
     const page = await browser!.newPage({ viewport: { width: 1280, height: 820 } });

@@ -15,6 +15,7 @@ export interface SettingsBackend {
 
 export interface SettingsService {
   readSettings: () => Promise<AppSettings>;
+  readSettingsWithPresence: () => Promise<{ settings: AppSettings; hadPersistedSettings: boolean }>;
   updateSettings: (settings: AppSettings) => Promise<AppSettings>;
   validateSettings: (settings: AppSettings) => SettingsValidationResult;
   exportSafeView: (settings: AppSettings) => AppSettings;
@@ -96,6 +97,12 @@ export function createSettingsService(backend: SettingsBackend = createTauriSett
     async readSettings() {
       const persistedSettings = await backend.readSettings();
       return exportSafeAppSettings(normalizeAppSettings(persistedSettings));
+    },
+
+    async readSettingsWithPresence() {
+      const persisted = await backend.readSettings();
+      return { settings: exportSafeAppSettings(normalizeAppSettings(persisted)),
+        hadPersistedSettings: !!persisted && typeof persisted === "object" && !Array.isArray(persisted) };
     },
 
     async updateSettings(settings) {

@@ -25,6 +25,7 @@ export type AppCommandTargetUtilityPanel =
   | "none";
 
 export type AppCommandId =
+  | "file-new-workspace"
   | "file-open"
   | "file-save-as"
   | "view-summary"
@@ -164,6 +165,14 @@ export function pdfEditCommandId(
 }
 
 export const APP_COMMANDS: AppCommandDefinition[] = [
+  {
+    id: "file-new-workspace",
+    label: "新建空白工作区",
+    layer: "primary",
+    group: "file",
+    entryPoints: ["native-menu"],
+    requiresDocument: false,
+  },
   {
     id: "file-open",
     label: "打开",

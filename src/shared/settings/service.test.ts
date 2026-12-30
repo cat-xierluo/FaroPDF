@@ -9,6 +9,19 @@ import {
 } from "./service";
 
 describe("settings service", () => {
+  test("升级判断可以区分无设置的新安装和未保存版本标记的旧安装", async () => {
+    const readSettings = vi.fn(async (): Promise<unknown> => null);
+    const writeSettings = vi.fn(async () => null);
+    const service = createSettingsService({ readSettings, writeSettings });
+
+    expect((await service.readSettingsWithPresence()).hadPersistedSettings).toBe(false);
+    readSettings.mockResolvedValueOnce({ themePreference: "dark" });
+    const oldInstallation = await service.readSettingsWithPresence();
+    expect(oldInstallation.hadPersistedSettings).toBe(true);
+    expect(oldInstallation.settings.themePreference).toBe("dark");
+    expect(oldInstallation.settings.lastReleaseLogVersion).toBeUndefined();
+  });
+
   test("并发更新按序落盘，较早写入失败也能继续保存下一个标签的设置", async () => {
     let fail!: () => void;
     const writeSettings = vi.fn<SettingsBackend["writeSettings"]>()

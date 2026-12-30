@@ -279,3 +279,13 @@
     gap: 2px;
   }
 }
+
+.toolbar-drag-space { align-self: stretch; min-width: 0; }
+.reading-shell[data-mac-titlebar] .toolbar[data-has-document="false"] { grid-template-columns: auto minmax(0, 1fr) var(--button-size); }
+.reading-shell .toolbar .compact-button, .reading-shell .toolbar .toolbar__open { min-height: 32px; }
+
+.reading-shell[data-mac-titlebar] .document-strip + .toolbar[data-has-document="false"] { padding-inline-start: 10px; }
+
+.reading-shell .toolbar[data-has-document="false"]:has(.toolbar__new-workspace) { grid-template-columns: auto auto minmax(0, 1fr) var(--button-size); }
+.reading-shell:not([data-mac-titlebar]) .toolbar[data-has-document="false"]:has(.toolbar__new-workspace) { grid-template-columns: auto auto 1fr; }
+.toolbar__new-workspace { height: 32px; border-radius: 6px; padding-inline: 10px; }

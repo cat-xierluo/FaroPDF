@@ -23,6 +23,15 @@ describe("OCR shared defaults", () => {
     expect(request.qualityCheck).toEqual(createDefaultOcrQualityCheckRequest());
   });
 
+  test("accepts only supported OCR language choices and preserves the legacy default", () => {
+    const base = { inputPath: "/tmp/source.pdf", providerId: "local-ocrmypdf" };
+    expect(prepareOcrRequest(base).language).toBeUndefined();
+    for (const language of ["chi_sim+eng", "chi_sim", "chi_tra+eng", "eng"] as const) {
+      expect(validateOcrRequest({ ...base, language }).valid).toBe(true);
+    }
+    expect(validateOcrRequest({ ...base, language: "eng --force-ocr" as never }).errors).toContain("OCR 识别语言不受支持。");
+  });
+
   test("rejects same input and output path without exposing the raw path", () => {
     const validation = validateOcrRequest({
       inputPath: "/tmp/faropdf-fixtures/source.pdf",
@@ -37,7 +46,7 @@ describe("OCR shared defaults", () => {
   });
 
   test("validates page ranges and redacts PDF paths in OCR bridge errors", () => {
-    const sensitivePath = "/Users/example/Cases/case, confidential.pdf";
+    const sensitivePath = "/tmp/faropdf-fixtures/private/Cases/case, confidential.pdf";
     const validation = validateOcrRequest({
       inputPath: "/tmp/faropdf-fixtures/source.pdf",
       providerId: "local-ocrmypdf",

@@ -24,7 +24,7 @@ mod util;
 mod error;
 
 use ocr_credentials::{read_keychain_secret, resolve_credential_reference, CredentialResolution};
-use ocr_dispatch::{dispatch_ocr, OcrDispatchBackend, OcrDispatchError, OcrDispatchRequest};
+use ocr_dispatch::{dispatch_ocr, ocr_language_argument, OcrDispatchBackend, OcrDispatchError, OcrDispatchRequest};
 use ocr_queue::{
     current_iso_timestamp, empty_path_summary, redact_path, OcrJobQueue, OcrJobQueueState,
     OcrStoredJob, OcrStoredProgress, OcrStoredQualityCheck, OcrStoredQualitySummary,
@@ -78,6 +78,11 @@ fn create_faropdf_window(app_handle: AppHandle) -> tauri::Result<String> {
         .min_inner_size(960.0, 640.0)
         .build()?;
     Ok(label)
+}
+
+#[tauri::command]
+fn store_ocr_provider_key(provider_id: String, secret: String) -> Result<String, String> {
+    ocr_credentials::store_provider_credential(&provider_id, &secret)
 }
 
 #[tauri::command]
@@ -477,6 +482,7 @@ fn start_ocr_job(
         input_path: request.input_path.clone(),
         output_path: output_path_string.clone(),
         page_range: request.page_range.clone(),
+        language: request.language.clone(),
         endpoint: request.provider.endpoint.clone(),
         api_key,
     };
@@ -904,6 +910,7 @@ pub fn run() {
             // SubmenuBuilder 块与 event handler arm 原样加回即可。
             let menu = MenuBuilder::new(app)
                 .item(&SubmenuBuilder::new(app, "文件")
+                    .text("file-new-workspace", "新建空白工作区")
                     .text("file-open", "打开…")
                     .separator()
                     // CORE-01 冻结边界：原此处注册「另存为…」（file-save-as，ISS-OUT-01 冻结导出链），
@@ -985,7 +992,8 @@ pub fn run() {
                             }
                         }
                     }
-                    "file-open"
+                    "file-new-workspace"
+                    | "file-open"
                     | "settings-open"
                     | "view-summary"
                     | "view-settings"
@@ -1047,6 +1055,7 @@ pub fn run() {
             }
         })
         .invoke_handler(tauri::generate_handler![
+            store_ocr_provider_key,
             read_app_settings,
             write_app_settings,
             read_pdf_file_from_path,
@@ -1470,6 +1479,8 @@ struct OcrCommandRequest {
     input_path: String,
     output_path: Option<String>,
     page_range: Option<String>,
+    #[serde(default)]
+    language: Option<String>,
     provider: OcrCommandProvider,
     output_strategy: String,
     network_consent_granted: bool,
@@ -1483,6 +1494,7 @@ impl OcrCommandRequest {
             input_path: stored.input_path.clone(),
             output_path: Some(stored.output_path.clone()),
             page_range: stored.page_range.clone(),
+            language: None,
             provider: OcrCommandProvider {
                 id: stored.provider_id.clone(),
                 provider_type: stored.backend.clone(),
@@ -1649,6 +1661,9 @@ fn validate_scan_preprocess_request(request: &ScanPreprocessCommandRequest) -> R
 }
 
 fn validate_ocr_request(request: &OcrCommandRequest) -> Result<(), String> {
+    if ocr_language_argument(request.language.as_deref()).is_none() {
+        return Err("OCR 识别语言不受支持。".to_string());
+    }
     let input_path = request.input_path.trim();
     if input_path.is_empty() {
         return Err("输入 PDF 路径不能为空。".to_string());
@@ -2027,6 +2042,7 @@ mod ocr_bridge_tests {
             input_path: "/tmp/faropdf-fixtures/source.pdf".to_string(),
             output_path: None,
             page_range: Some("1,3-5".to_string()),
+            language: None,
             provider: local_provider(),
             output_strategy: "new-layered-pdf".to_string(),
             network_consent_granted: false,
@@ -2037,6 +2053,21 @@ mod ocr_bridge_tests {
                 keywords: vec!["合同".to_string()],
             }),
         }
+    }
+
+    #[test]
+    fn ocr_command_language_is_optional_and_checked() {
+        let request = default_ocr_request();
+        let mut json = serde_json::to_value(&request).unwrap();
+        json.as_object_mut().unwrap().remove("language");
+        let legacy: OcrCommandRequest = serde_json::from_value(json).unwrap();
+        assert!(legacy.language.is_none());
+        assert!(validate_ocr_request(&legacy).is_ok());
+        let mut english = legacy.clone();
+        english.language = Some("eng".to_string());
+        assert!(validate_ocr_request(&english).is_ok());
+        english.language = Some("eng --force-ocr".to_string());
+        assert!(validate_ocr_request(&english).is_err());
     }
 
     fn granted_ocr_privacy_audit(provider_id: &str, backend: &str) -> OcrCommandPrivacyAuditRecord {
@@ -2624,6 +2655,7 @@ mod ocr_e2e_tests {
             input_path: input.to_string_lossy().to_string(),
             output_path: output.to_string_lossy().to_string(),
             page_range: None,
+            language: Some("eng".to_string()),
             endpoint: None,
             api_key: None,
         };
@@ -2642,6 +2674,7 @@ mod ocr_e2e_tests {
         assert_eq!(summary.total_pages, 2);
         // fixture 含预渲染文字，OCR 后 2 页都应该有文字
         assert_eq!(summary.searchable_pages, 2);
+        assert!(pages.iter().all(|page| page.text.contains("OCR")));
 
         // 3) OcrJobQueue 持久化：upsert + reload 验证完整字段
         let queue = OcrJobQueue::new(queue_path.clone());

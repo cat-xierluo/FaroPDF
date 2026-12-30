@@ -21,6 +21,8 @@ interface StatusBarProps {
   language?: AppLanguage;
   /** ISS-NEW-G：用户点击语言 toggle 时回调（外部持久化到 appSettings）。 */
   onLanguageChange?: (next: AppLanguage) => void;
+  /** Current ReadingShell places the language selector in Settings. */
+  showLanguageControls?: boolean;
   /**
    * ISS-NEW-G（2026-06-22 收口）：当前 app 模式。当 activeMode === "ocr" 时状态栏切到
    * OCR 模式布局（光标位置 + 状态文字），其余模式仍按 read 模式渲染。
@@ -44,6 +46,7 @@ export function StatusBar({
   readerState,
   language = "zh-CN",
   onLanguageChange,
+  showLanguageControls = true,
   activeMode = "read",
   ocrState,
 }: StatusBarProps) {
@@ -88,7 +91,7 @@ export function StatusBar({
       <footer className="status-bar" data-mode="ocr" data-testid="status-bar">
         <span data-testid="status-bar-ocr-cursor">{dict.ocrStatusBar.cursorPage(state.cursorPage)}</span>
         <span data-testid="status-bar-ocr-status">{dict.ocrStatusBar.statusLabel}{statusText}</span>
-        {languageToggle}
+        {showLanguageControls && languageToggle}
       </footer>
     );
   }
@@ -103,7 +106,7 @@ export function StatusBar({
         <span>{dict.statusBar.textLayer}{dict.reader.textLayerStatusOptions[textLayerStatus]}</span>
         {document.dirty && <span>{dict.statusBar.save(true)}</span>}
       </>}
-      {languageToggle}
+      {showLanguageControls && languageToggle}
     </footer>
   );
 }
