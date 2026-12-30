@@ -19,7 +19,7 @@ function wrap(text: string, font: PDFFont, size: number, max: number) {
   const lines: string[] = [];
   let line = "";
   // Keep Latin words and version numbers whole; CJK text still breaks per character.
-  const tokens = text.match(/[A-Za-z0-9][A-Za-z0-9./:+\-]*|\s+|./gu) ?? [];
+  const tokens = text.match(/[A-Za-z0-9][A-Za-z0-9./:+-]*|\s+|./gu) ?? [];
   const fits = (candidate: string) => font.widthOfTextAtSize(candidate, size) <= max;
   for (const token of tokens) {
     if (line && !fits(line + token)) {
