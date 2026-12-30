@@ -1,8 +1,8 @@
 import { useEffect } from "react";
 import { useI18n, setCurrentLanguage } from "../../shared/i18n/useI18n";
 import { formatZoom } from "../../modules/reader/readerLabels";
-import type { ReaderState } from "../../modules/reader/readerState";
-import type { AppLanguage } from "../../shared/settings/types";
+import { displayedZoom, type ReaderState } from "../../modules/reader/readerState";
+import type { AppLanguage, PageNumberIndicator } from "../../shared/settings/types";
 import type { OcrJobStatus } from "../../shared/ocr/types";
 import type { AppModeId } from "./types";
 
@@ -14,6 +14,8 @@ export interface StatusBarOcrState {
 }
 
 interface StatusBarProps {
+  fileInToolbar?: boolean;
+  pageNumberIndicator?: PageNumberIndicator;
   readerState: ReaderState;
   /** ISS-NEW-G：当前界面语言（来自 appSettings.language）。 */
   language?: AppLanguage;
@@ -37,6 +39,8 @@ const LANGUAGE_OPTIONS: ReadonlyArray<{ id: AppLanguage; label: string }> = [
 ];
 
 export function StatusBar({
+  fileInToolbar = false,
+  pageNumberIndicator,
   readerState,
   language = "zh-CN",
   onLanguageChange,
@@ -50,9 +54,10 @@ export function StatusBar({
     setCurrentLanguage(language);
   }, [language]);
   const document = readerState.document;
-  const zoom = document?.zoom ?? readerState.defaults.zoom;
+  const zoom = displayedZoom(readerState);
   const viewMode = document?.viewMode ?? readerState.defaults.viewMode;
   const textLayerStatus = document?.textLayerStatus ?? "unknown";
+  const fileName = document?.name ?? readerState.loadingFileName ?? "未打开文档";
 
   const languageToggle = (
     <span className="status-bar__language" aria-label={dict.statusBar.languageToggle}>
@@ -90,11 +95,14 @@ export function StatusBar({
 
   return (
     <footer className="status-bar" data-testid="status-bar">
-      <span>{dict.statusBar.pageNumber(document?.currentPage ?? null, document?.pageCount ?? null)}</span>
-      <span>{dict.statusBar.zoom(formatZoom(zoom))}</span>
-      <span>{dict.statusBar.viewMode}{dict.reader.viewModeOptions[viewMode]}</span>
-      <span>{dict.statusBar.textLayer}{dict.reader.textLayerStatusOptions[textLayerStatus]}</span>
-      <span>{dict.statusBar.save(document?.dirty ?? false)}</span>
+      {!fileInToolbar ? <span className="status-bar__file" data-testid="status-bar-file" title={fileName}>{fileName}</span> : null}
+      {document && <>
+        <span>{dict.statusBar.pageNumber(document.currentPage, document.pageCount, pageNumberIndicator)}</span>
+        <span>{dict.statusBar.zoom(formatZoom(zoom))}</span>
+        <span>{dict.statusBar.viewMode}{dict.reader.viewModeOptions[viewMode]}</span>
+        <span>{dict.statusBar.textLayer}{dict.reader.textLayerStatusOptions[textLayerStatus]}</span>
+        {document.dirty && <span>{dict.statusBar.save(true)}</span>}
+      </>}
       {languageToggle}
     </footer>
   );

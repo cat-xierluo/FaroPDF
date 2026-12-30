@@ -134,7 +134,7 @@ export function RedactionOverlay(props: RedactionOverlayProps): ReactElement | n
       <div className="redaction-overlay__panel">
         <h3 className="redaction-overlay__title">涂黑矩形</h3>
         <p className="redaction-overlay__hint">
-          在下方页面拖动鼠标画出遮蔽矩形；点击「应用遮蔽」调用 pdf-lib 写入不透明矩形覆盖原文。
+          在下方页面拖动鼠标画出遮蔽矩形；点击「应用遮蔽」写入不透明矩形覆盖原文。
         </p>
         <div className="redaction-overlay__color-row" role="radiogroup" aria-label="填充颜色">
           <span className="redaction-overlay__color-label">颜色：</span>

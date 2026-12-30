@@ -21,7 +21,7 @@ import type { OcrJobStatus } from "../ocr/types";
  */
 export interface Dictionary {
   statusBar: {
-    pageNumber: (current: number | null, total: number | null) => string;
+    pageNumber: (current: number | null, total: number | null, style?: PageNumberIndicator) => string;
     zoom: (percent: string) => string;
     viewMode: string;
     textLayer: string;
@@ -39,7 +39,10 @@ export interface Dictionary {
     chooseFile: string;
     fileInputAria: string;
     recentSection: string;
+    lastPage: (page: number) => string;
     clearRecent: string;
+    /** ISS-RDR-05：最近缩略图单条移除按钮的无障碍标签（参数为文件名）。 */
+    removeRecent: (name: string) => string;
   };
   settings: {
     general: {
@@ -58,6 +61,7 @@ export interface Dictionary {
       pageNumberIndicator: string;
       recentSection: string;
       recentEmpty: string;
+      readingHint: string;
     };
     savePolicyOptions: Record<DefaultSavePolicy, string>;
     themeOptions: Record<AppThemePreference, string>;
@@ -87,6 +91,18 @@ export interface Dictionary {
     passwordSubmit: string;
     /** 取消密码输入按钮 */
     passwordCancel: string;
+    /** ISS-RDR-05：最近文件打开失败时的「从最近移除」次按钮 */
+    removeRecentButton: string;
+  };
+  /** ISS-RDR-05：loading 屏（大文件打开反馈）。 */
+  readerLoading: {
+    title: string;
+    stageReading: string;
+    stageParsing: string;
+    cancelButton: string;
+    replaceButton: string;
+    fileInputAria: string;
+    dropHint: string;
   };
   feedback: {
     convertImagesPending: string;
@@ -102,7 +118,12 @@ export interface Dictionary {
 
 const zhCN: Dictionary = {
   statusBar: {
-    pageNumber: (current, total) => (current && total ? `页码：${current} / ${total}` : "页码：-"),
+    pageNumber: (current, total, style) => {
+      if (!current || !total) return "页码：-";
+      if (style === "current-only") return String(current);
+      if (style === "page-prefix") return `第 ${current} 页`;
+      return `页码：${current} / ${total}`;
+    },
     zoom: (percent) => `缩放：${percent}`,
     viewMode: "视图：",
     textLayer: "文字层：",
@@ -116,11 +137,13 @@ const zhCN: Dictionary = {
     convertWordTitle: "Word 转 PDF",
     convertWordSubtitle: "将 Word 文档转为 PDF",
     openDocument: "打开 PDF 文档",
-    dropHint: "或将文件拖至此处",
+    dropHint: "将 PDF 拖入窗口，或从本机选择文件",
     chooseFile: "选择文件",
     fileInputAria: "选择 PDF 文件",
     recentSection: "最近",
+    lastPage: (page) => `上次读到第 ${page} 页`,
     clearRecent: "清除最近",
+    removeRecent: (name) => `从最近文件移除「${name}」`,
   },
   settings: {
     general: {
@@ -129,7 +152,7 @@ const zhCN: Dictionary = {
       theme: "外观",
       savePolicy: "默认保存策略",
       saveDirectory: "默认保存目录（留空跟随系统）",
-      saveDirectoryPlaceholder: "/Users/you/Documents",
+      saveDirectoryPlaceholder: "输入文件夹的完整路径",
       documentAuthor: "默认作者（写 PDF 元数据时预填）",
       documentAuthorPlaceholder: "留空不预填",
       defaultPdfViewer: "默认 PDF 查看应用",
@@ -139,6 +162,7 @@ const zhCN: Dictionary = {
       pageNumberIndicator: "页码指示符",
       recentSection: "最近文件",
       recentEmpty: "暂无最近文件",
+      readingHint: "更改仅适用于本机。移除最近记录不会删除 PDF。",
     },
     savePolicyOptions: {
       "always-export-copy": "始终另存副本",
@@ -185,6 +209,16 @@ const zhCN: Dictionary = {
     passwordPlaceholder: "输入 PDF 密码",
     passwordSubmit: "打开",
     passwordCancel: "取消",
+    removeRecentButton: "从最近文件移除",
+  },
+  readerLoading: {
+    title: "正在打开",
+    stageReading: "正在读取文件…",
+    stageParsing: "正在解析文档…",
+    cancelButton: "取消",
+    replaceButton: "选择其他文件",
+    fileInputAria: "选择其他 PDF 文件",
+    dropHint: "或拖入其他 PDF 替换本次打开",
   },
   feedback: {
     convertImagesPending: "图片转 PDF 功能开发中，等待 OCR pipeline / img2pdf engine 接入。",
@@ -206,7 +240,12 @@ const zhCN: Dictionary = {
 
 const en: Dictionary = {
   statusBar: {
-    pageNumber: (current, total) => (current && total ? `Page ${current} / ${total}` : "Page: -"),
+    pageNumber: (current, total, style) => {
+      if (!current || !total) return "Page: -";
+      if (style === "current-only") return String(current);
+      if (style === "page-prefix") return `Page ${current}`;
+      return `Page ${current} / ${total}`;
+    },
     zoom: (percent) => `Zoom: ${percent}`,
     viewMode: "View:",
     textLayer: "Text layer:",
@@ -220,11 +259,13 @@ const en: Dictionary = {
     convertWordTitle: "Word to PDF",
     convertWordSubtitle: "Convert a Word document into PDF",
     openDocument: "Open a PDF document",
-    dropHint: "or drop a file here",
+    dropHint: "Drop a PDF here or choose a file on your device",
     chooseFile: "Choose file",
     fileInputAria: "Select a PDF file",
     recentSection: "Recent",
+    lastPage: (page) => `Last read on page ${page}`,
     clearRecent: "Clear recent",
+    removeRecent: (name) => `Remove “${name}” from recent files`,
   },
   settings: {
     general: {
@@ -233,7 +274,7 @@ const en: Dictionary = {
       theme: "Appearance",
       savePolicy: "Default save policy",
       saveDirectory: "Default save directory (leave empty to follow system)",
-      saveDirectoryPlaceholder: "/Users/you/Documents",
+      saveDirectoryPlaceholder: "Enter the full folder path",
       documentAuthor: "Default author (pre-filled when writing PDF metadata)",
       documentAuthorPlaceholder: "Leave empty to skip",
       defaultPdfViewer: "Default PDF viewer",
@@ -243,6 +284,7 @@ const en: Dictionary = {
       pageNumberIndicator: "Page number indicator",
       recentSection: "Recent files",
       recentEmpty: "No recent files",
+      readingHint: "Changes apply to this device. Removing recent entries keeps your PDFs.",
     },
     savePolicyOptions: {
       "always-export-copy": "Always save a copy",
@@ -289,6 +331,16 @@ const en: Dictionary = {
     passwordPlaceholder: "Enter PDF password",
     passwordSubmit: "Open",
     passwordCancel: "Cancel",
+    removeRecentButton: "Remove from recent files",
+  },
+  readerLoading: {
+    title: "Opening",
+    stageReading: "Reading file…",
+    stageParsing: "Parsing document…",
+    cancelButton: "Cancel",
+    replaceButton: "Choose another file",
+    fileInputAria: "Select another PDF file",
+    dropHint: "or drop another PDF to replace this open",
   },
   feedback: {
     convertImagesPending: "Images to PDF is under development. Awaiting OCR pipeline / img2pdf engine integration.",

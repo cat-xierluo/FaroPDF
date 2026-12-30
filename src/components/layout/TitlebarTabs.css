@@ -138,3 +138,47 @@
   background: var(--surface-soft);
   color: var(--fg);
 }
+
+/* ISS-RDR-04：单文档标题条（第一版替换假多 Tab 行的 L2 surface）。
+   复用 .titlebar-tabs 的 40px 行高与红绿灯装饰；内容只有一个文档名 + 关闭按钮，
+   无 Tab 切换 / `+` 新建 / 拖动 detach / 多窗口入口。 */
+.document-titlebar {
+  overflow-x: hidden;
+}
+
+.document-titlebar__name {
+  flex: 1 1 auto;
+  display: block;
+  padding: 0 4px 0 12px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--fg);
+  line-height: 40px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.document-titlebar__close {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  margin: 0 8px 0 0;
+  padding: 0;
+  border: none;
+  border-radius: 3px;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+  opacity: 0.7;
+  flex-shrink: 0;
+  align-self: center;
+}
+
+.document-titlebar__close:hover {
+  opacity: 1;
+  background: var(--surface-strong);
+  color: var(--fg);
+}

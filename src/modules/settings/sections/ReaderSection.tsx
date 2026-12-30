@@ -1,3 +1,5 @@
+import { useState } from "react";
+import { isValidDefaultZoom, MAX_DEFAULT_ZOOM, MIN_DEFAULT_ZOOM } from "../../../shared/settings/defaults";
 import type { AppSettings } from "../../../shared/settings/types";
 import type { PdfViewMode } from "../../../shared/pdf/types";
 import type { SectionProps } from "./types";
@@ -13,38 +15,55 @@ interface ReaderSectionProps extends SectionProps {
   onChange: (next: AppSettings) => void;
 }
 
-/** 默认缩放的合法范围与 SettingsService.validateAppSettings 保持一致。 */
-const ZOOM_MIN = 0.25;
-const ZOOM_MAX = 4;
-
-/**
- * 「阅读」section：默认缩放 + 默认阅读模式。
- * 仅展示无副作用控件，提交即落 AppSettings 草稿。
- */
+/** 设置即时应用。清空、输入小数的中间态和越界值只能留在输入框里。 */
 export function ReaderSection({ settings, onChange }: ReaderSectionProps) {
+  const [invalidDraft, setInvalidDraft] = useState<string | null>(null);
+
   return (
     <section className="settings-section" aria-label="阅读">
       <h2 className="settings-section__title">阅读</h2>
-      <p className="settings-section__hint">新打开 PDF 时使用的缩放和阅读模式。</p>
+      <p className="settings-section__hint">以下设置用于新文档。恢复阅读时，优先沿用上次的位置和倍率。</p>
+      <label className="settings-field" htmlFor="fit-page-on-open">
+        <span>打开时完整显示首页</span>
+        <input
+          id="fit-page-on-open"
+          type="checkbox"
+          checked={!!settings.fitPageOnOpen}
+          onChange={(event) => onChange({ ...settings, fitPageOnOpen: event.currentTarget.checked })}
+        />
+      </label>
+      <p className="settings-section__hint">连续或单页模式按窗口适配。修改下方倍率会切换为固定缩放。</p>
 
       <label className="settings-field" htmlFor="default-zoom">
-        <span>默认缩放（{ZOOM_MIN} – {ZOOM_MAX}）</span>
+        <span>默认缩放（{MIN_DEFAULT_ZOOM} – {MAX_DEFAULT_ZOOM} 倍）</span>
         <input
+          aria-describedby="default-zoom-hint"
+          aria-invalid={invalidDraft !== null}
           id="default-zoom"
-          max={ZOOM_MAX}
-          min={ZOOM_MIN}
+          max={MAX_DEFAULT_ZOOM}
+          min={MIN_DEFAULT_ZOOM}
+          onBlur={() => setInvalidDraft(null)}
           onChange={(event) => {
-            const parsed = Number(event.currentTarget.value);
-            if (Number.isNaN(parsed)) {
+            const { value, valueAsNumber } = event.currentTarget;
+            if (!isValidDefaultZoom(valueAsNumber)) {
+              setInvalidDraft(value);
               return;
             }
-            onChange({ ...settings, defaultZoom: parsed });
+            setInvalidDraft(null);
+            if (valueAsNumber !== settings.defaultZoom || settings.fitPageOnOpen) {
+              onChange({ ...settings, defaultZoom: valueAsNumber, fitPageOnOpen: false });
+            }
           }}
           step="0.05"
           type="number"
-          value={settings.defaultZoom}
+          value={invalidDraft ?? settings.defaultZoom}
         />
       </label>
+      <p aria-live="polite" className="settings-section__hint" id="default-zoom-hint">
+        {invalidDraft === null
+          ? "输入倍率，例如 0.85 表示 85%。"
+          : `请输入 ${MIN_DEFAULT_ZOOM} 到 ${MAX_DEFAULT_ZOOM} 之间的倍率。当前仍为 ${Math.round(settings.defaultZoom * 100)}%。`}
+      </p>
 
       <label className="settings-field" htmlFor="default-view-mode">
         <span>默认阅读模式</span>

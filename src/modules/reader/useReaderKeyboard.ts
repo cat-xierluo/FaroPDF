@@ -38,9 +38,13 @@ export function useReaderKeyboard({
 
     function handleKeyDown(event: KeyboardEvent) {
       const target = event.target;
+      if (event.defaultPrevented || event.isComposing || event.keyCode === 229) return;
       if (isEditableTarget(target)) {
         return;
       }
+      if (target instanceof HTMLElement &&
+          (target.closest('[role="dialog"], [role="tablist"], .reader-navigation, .search-panel') ||
+           (event.key === " " && target.closest("button, a")))) return;
       if (event.metaKey || event.ctrlKey || event.altKey) {
         return;
       }

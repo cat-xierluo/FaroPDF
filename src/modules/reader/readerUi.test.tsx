@@ -20,6 +20,16 @@ vi.mock("./pdfReaderService", () => ({
       textLayerStatus: "available",
     },
     getPageViewport: vi.fn(),
+    getAllPageViewports: vi.fn(async () =>
+      Array.from({ length: 7 }, (_, pageIndex) => ({ pageIndex, width: 612, height: 792, rotation: 0, scale: 1 }))),
+    // ISS-RDR-03：打开后 reader 逐页探测文字层（pageTextLayers 聚合文档级状态）
+    getPageText: vi.fn(async (pageIndex: number) => ({
+      pageIndex,
+      text: "sample text",
+      status: "available" as const,
+      itemCount: 2,
+      charCount: 11,
+    })),
     renderPageToCanvas: vi.fn(async () => undefined),
     renderThumbnail: vi.fn(async () => undefined),
     getRawTextContent: vi.fn(async () => null),
@@ -38,7 +48,7 @@ describe("reader UI integration", () => {
     });
     await user.upload(screen.getByLabelText("选择本地 PDF 文件"), file);
 
-    await waitFor(() => expect(loadPdfFromFile).toHaveBeenCalledWith(file));
+    await waitFor(() => expect(loadPdfFromFile).toHaveBeenCalledWith(file, undefined, expect.objectContaining({ signal: expect.any(AbortSignal) })));
 
     expect(screen.getAllByText("case-bundle.pdf")).not.toHaveLength(0);
     // 状态栏分页文案随 i18n 字典前缀（zh-CN: "页码：1 / 7"；en: "Page 1 / 7"），

@@ -1,0 +1,98 @@
+.reading-shell {
+  --titlebar-inset: 10px;
+}
+
+.reading-shell[data-mac-titlebar] {
+  --titlebar-inset: 86px;
+}
+
+.document-strip {
+  display: flex;
+  flex: 0 0 40px;
+  align-items: flex-end;
+  height: 40px;
+  padding-inline: var(--titlebar-inset) 12px;
+  background: color-mix(in srgb, var(--bg) 80%, var(--surface));
+  box-shadow: inset 0 -1px var(--border);
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+.document-rail {
+  display: flex;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+  gap: 2px;
+}
+.document-rail::-webkit-scrollbar { display: none; }
+.document-tab {
+  position: relative;
+  display: flex;
+  align-items: center;
+  width: clamp(240px, 26.25vw, 380px);
+  min-width: 158px;
+  height: 35px;
+  padding: 0 5px 0 0;
+  border: 1px solid transparent;
+  border-bottom: 0;
+  border-radius: 8px 8px 0 0;
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 500;
+}
+.document-tab:not(:only-child) { width: clamp(190px, 17.5vw, 258px); }
+.document-tab:not(.is-active):hover { background: var(--accent-soft); color: var(--fg); }
+.document-tab.is-active { background: var(--surface); color: var(--fg); border-color: var(--border); }
+.document-tab[data-drop="before"] { box-shadow: inset 3px 0 var(--accent); }
+.document-tab[data-drop="after"] { box-shadow: inset -3px 0 var(--accent); }
+.document-strip button {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 0;
+  border-radius: 5px;
+  color: var(--muted);
+  background: transparent;
+}
+.document-strip .document-tab__select {
+  touch-action: pan-y;
+  display: flex;
+  flex: 1;
+  gap: 9px;
+  height: 100%;
+  padding: 0 7px 0 12px;
+  min-width: 0;
+  text-align: left;
+  color: inherit;
+  font: inherit;
+}
+.document-tab__select > svg { flex: none; }
+.is-active .document-tab__select > svg { color: var(--accent); }
+.document-tab[data-state="error"] .document-tab__select > svg { color: #dd5151; }
+.document-tab[data-state="loading"] .document-tab__select > svg { opacity: .55; }
+.document-tab__name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.document-tab__suffix { font-size: 11px; color: var(--accent); }
+.document-step { display: flex; align-self: center; margin-left: 6px; }
+.document-add { margin-left: 6px; align-self: center; }
+.document-strip button:not(.document-tab__select):enabled:hover {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+.document-strip::after {
+  content: "";
+  margin: auto 0 auto 12px;
+  flex: none;
+  width: 12px;
+  height: 12px;
+  background: var(--matrix-grip);
+  color: var(--muted);
+  opacity: .33;
+}

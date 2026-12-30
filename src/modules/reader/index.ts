@@ -1,5 +1,19 @@
-export type { ReaderController, UseReaderControllerOptions } from "./useReaderController";
+export type { ReaderController, ReaderOpenOutcome, UseReaderControllerOptions } from "./useReaderController";
 export { useReaderController } from "./useReaderController";
+export {
+  resolveDocumentSourceIdentity,
+  type DocumentSession,
+  type DocumentSourceIdentity,
+  type DocumentSourceKind,
+} from "./documentSession";
+export {
+  useOpenDocumentCoordinator,
+  type OpenDocumentCoordinator,
+  type OpenDocumentLoadingState,
+  type OpenDocumentOutcome,
+  type OpenDocumentRequest,
+  type OpenDocumentSource,
+} from "./openDocumentCoordinator";
 export {
   createDefaultReaderSessionStorage,
   createLocalStorageReaderSessionStorage,

@@ -13,7 +13,9 @@ import {
 } from "lucide-react";
 import type { PdfPageViewport } from "../../shared";
 import type { ReaderController } from "../../modules/reader";
-import { createPdfOperationEngine } from "../../modules/export";
+import type { PdfOperationEngine } from "../../modules/export/pdfOperationEngine";
+// ISS-CORE-01：深路径引入页面状态纯函数——modules/pages 桶 re-export
+// trimMargins / imagePack（pdf-lib 链），桶引入会把该链拖进本 chunk。
 import {
   copyOrganizerPages,
   createPageOrganizerExportOperation,
@@ -23,13 +25,27 @@ import {
   reorderOrganizerPages,
   rotateOrganizerPages,
   undoPageOrganizer,
-} from "../../modules/pages";
+} from "../../modules/pages/pageOrganizer";
 import { suggestOutputName } from "../../shared/naming";
-import { splitPagesByGrid } from "../../modules/pages/scanSplit";
-import { trimPageMargins } from "../../modules/pages/trimMargins";
 import { SplitPagesDialog } from "./SplitPagesDialog";
 import { TrimMarginsDialog } from "./TrimMarginsDialog";
 import "./PageOrganizerWorkspace.css";
+
+/**
+ * ISS-CORE-01（DEC-203 冻结面，2026-08-30）：pages 工作台的懒写入引擎。
+ * 不再 mount 即 `createPdfOperationEngine()`（那会把 pdf-lib 静态编进本 chunk，
+ * 与 writerGate chunk 形成「多 chunk 共享」被 Rollup 上提回首屏 entry）。
+ * 首次真实导出时经 writerGate 单一 lazy 入口加载；各 Dialog 的 engine 接口
+ * （单一 `exportPdf` 异步方法）保持不变，运行时行为一致。
+ */
+function createLazyWriterEngine(): PdfOperationEngine {
+  return {
+    exportPdf: (request) =>
+      import("../../modules/export/writerGate").then(({ createEngine }) =>
+        createEngine().exportPdf(request),
+      ),
+  };
+}
 
 /**
  * 页面管理多选工作台。
@@ -81,8 +97,9 @@ export function PageOrganizerWorkspace({ reader }: PageOrganizerWorkspaceProps) 
   const [splitDialogOpen, setSplitDialogOpen] = useState(false);
   const [trimDialogOpen, setTrimDialogOpen] = useState(false);
   const lastClickedPageRef = useRef<number | null>(reader.state.document?.currentPage ?? null);
-  // 引擎单例：与 useFormController 同模式（每次渲染创建浪费，但 createPdfOperationEngine 轻量）
-  const engineRef = useRef(createPdfOperationEngine());
+  // 引擎单例：ISS-CORE-01 改懒引擎（见文件头 createLazyWriterEngine 注释）——
+  // 与 useFormController 同模式：mount 不建真实引擎，首次导出才加载。
+  const engineRef = useRef<PdfOperationEngine>(createLazyWriterEngine());
 
   // 文档切换时清空选择
   useEffect(() => {
@@ -316,6 +333,8 @@ export function PageOrganizerWorkspace({ reader }: PageOrganizerWorkspaceProps) 
         if (!sourceBytes) {
           throw new Error("未找到当前 PDF 的源文件字节。");
         }
+        // ISS-CORE-01：裁边写入经 writerGate 按需加载（pdf-lib 只由单一 lazy chunk 持有）。
+        const { trimPageMargins } = await import("../../modules/export/writerGate");
         const newBytes = await trimPageMargins(new Uint8Array(sourceBytes), {
           top: options.top,
           right: options.right,
@@ -345,6 +364,8 @@ export function PageOrganizerWorkspace({ reader }: PageOrganizerWorkspaceProps) 
         if (!sourceBytes) {
           throw new Error("未找到当前 PDF 的源文件字节。");
         }
+        // ISS-CORE-01：拆页写入经 writerGate 按需加载（pdf-lib 只由单一 lazy chunk 持有）。
+        const { splitPagesByGrid } = await import("../../modules/export/writerGate");
         const newBytes = await splitPagesByGrid(new Uint8Array(sourceBytes), {
           rows: options.rows,
           cols: options.cols,
@@ -721,7 +742,7 @@ function ExportRiskDialog({ onAcknowledge, onClose }: ExportRiskDialogProps) {
 interface InsertPdfDialogProps {
   busy: boolean;
   defaultInsertAt: number;
-  engine: ReturnType<typeof createPdfOperationEngine>;
+  engine: PdfOperationEngine;
   pageCount: number;
   reader: ReaderController;
   onBusyChange: (busy: boolean) => void;
@@ -980,7 +1001,7 @@ function InsertPdfDialog({
 
 interface MergePdfsDialogProps {
   busy: boolean;
-  engine: ReturnType<typeof createPdfOperationEngine>;
+  engine: PdfOperationEngine;
   reader: ReaderController;
   onBusyChange: (busy: boolean) => void;
   onClose: () => void;
@@ -1119,7 +1140,7 @@ function MergePdfsDialog({
 
 interface ExtractPagesDialogProps {
   busy: boolean;
-  engine: ReturnType<typeof createPdfOperationEngine>;
+  engine: PdfOperationEngine;
   reader: ReaderController;
   onBusyChange: (busy: boolean) => void;
   onClose: () => void;
@@ -1251,3 +1272,9 @@ function buildDerivedFileName(reader: ReaderController, suffix: string): string 
   const base = lastDot > 0 ? name.slice(0, lastDot) : name;
   return `${base}${suffix}.pdf`;
 }
+
+// ISS-CORE-01（DEC-203 冻结面，2026-08-30）：default 导出供 AppShell 的
+// React.lazy 直接 import()——具名属性访问（.then(m => ({ default: m.PageOrganizerWorkspace }))）
+// 的属性名会原样保留在首屏 entry chunk，撞 verify:frozen-surface 的「PageOrganizer」
+// 签名扫描。default 导出让 lazy() 无需包装，运行时行为不变。
+export default PageOrganizerWorkspace;

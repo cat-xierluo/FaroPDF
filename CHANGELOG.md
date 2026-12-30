@@ -1,6 +1,70 @@
-## 未发版
+## [0.3.0] - 2026-12-30
+
+### Added
+
+- **多标签阅读**　可以一次选择或拖入多份 PDF，单击或用快捷键切换，拖动排序。每个标签独立保留阅读位置、缩放、检索、批注和撤销历史。关闭最后一份回到欢迎页。
+- **副本独立标记**　同一份 PDF 在不同路径下分别保存本机批注和阅读位置，旧版批注可继续读取。移动文件前请先另存带批注的副本。
+- **点阵灯塔图标**　桌面应用、网页和项目说明统一使用蓝白点阵灯塔与琥珀灯光。
+
+- **高亮与批注**　从选文浮条直接高亮、加下划线、删除线或备注。批注工具提供便笺、文本框、画笔、图形、图章和橡皮擦。可撤销重做，本机草稿可随原 PDF 重开。
+- **批注汇总**　按页查看摘录与批注，按关键词、类型和颜色筛选，点选回到原文。可导出筛选后的 PDF 或 Markdown 汇总，也可以另存带批注的 PDF 或将本机标记印入页面。
+- **页面整理**　通过独立网格预览、选择、拖动、旋转、复制、删除、插页和提取。另存按新页序重建常见内部链接及目录，保留原件。桌面保存拒绝覆盖已有文件。
+
+### Changed
+
+- **文档标签**　文件名和关闭移至独立标题行，阅读和整理时位置一致。长文件名不再挤占导航、批注与搜索。选色按钮扩大了点击范围，混合尺寸页面在旋转后也可跨文字段落拖选。
+- **点阵阅读界面**　欢迎页、文件入口、翻页工具、检索侧栏和设置采用钴蓝点阵与等宽数字。浅色和深色模式保留纸张底色。开启系统“减少动态效果”时，欢迎页的书页保持静止。
+- **打开与继续阅读**　新文档默认适合整页。桌面选择文件、拖入和最近记录共用打开流程。首页可继续最近四份，设置中可以打开、移除或清空其他记录。取消选择不影响当前文件。
+- **页内回读**　通过缩略图、大纲、本机书签、内部页间链接和全文结果定位。用返回、前进或重开文件恢复阅读位置。高倍率下可回到同页的原段。
+- **单一检索入口**　工具栏保留一个检索框，右栏按页展示结果。回车或 ⇧回车逐项定位，Esc 收起后可以继续原来的查找。大批命中与缩略图只加载窗口附近的项目。
+- **阅读设置**　可选择初始整页适配或固定倍率，切换页码格式并查看当前可用的快捷键。未接入的扩展设置从阅读版隐藏，保留原有值。
+- **中文阅读**　使用预定义字符映射的 PDF 可离线读取相应编码。修正中英混排样张只显示英文页脚、中文正文无法检索的问题。
 
 ### Fixed
+
+- **批注关闭保护**　最后一条批注删除后若本机保存失败或存在并发冲突，继续保护未落盘的编辑，允许另存副本或明确放弃。
+
+- **选文对齐**　完整文字 run 使用文字层实际边界，消除不同平台字体度量造成的高亮偏移。修正中文和混排文字的选区宽度、高亮覆盖后的字色，以及旋转、切栏和倍率变化后的标记定位。窄窗口同时打开导航和检索时，保留页码和搜索输入空间。
+- **阅读边界**　修正小倍率首尾页跳动、连续回车后命中退回首项，以及受限存储阻断基本阅读的问题。
+
+- **阅读缩放（ISS-CORE-09）** 适合宽度时，工具栏和状态栏显示页面的实际倍率。加减按钮从眼前的大小继续缩放，退出适宽并保留连续滚动。菜单中的“实际大小”恢复 100%，“适合页面”按当前页方向与阅读区大小重新计算。
+
+- **整页阅读（ISS-CORE-09）** 单页按当前纸张居中，消除透明占位造成的额外滚动。适宽阅读点空白不会误翻页，文字层失败时可以在页内重试。
+
+- **默认缩放（ISS-CORE-10）** 阅读设置明确标注倍率单位。清空或输入超出范围的倍率时提示有效范围，离开输入框恢复上次有效值，避免影响后续设置和最近文件记录。
+
+- **打开时换卷（ISS-CORE-11）** 读取期间从加载页选择或拖入另一份文件后，仍可取消当前打开操作。
+
+- **全文搜索（ISS-CORE-07）** 清空搜索词后可继续输入。混合卷会同时显示文字页命中和扫描页提示。个别页面读取失败时保留其他结果，并可单独重试失败页。
+- **搜索定位（ISS-CORE-07）** 窄窗口下加宽了工具栏搜索框。点击结果后，右栏保留选中色，高亮原文会滚入阅读区。手动滚走后，再点同一条结果即可回到该处。
+- **打开和替换 PDF（ISS-CORE-07）** 选定本机文件后即可取消读取。取消或换文件后，旧请求的结果和报错不再占用阅读区。原生加密文件在密码验证成功后才记入最近文件。浏览器选择的文件只读取一次，密码重试复用已读内容。
+- **CORE hardening 验收债收口（ISS-CORE-02～06 / DEC-207）**：恢复严格 lint 基线；把 Tauri ETV 从空壳启动升级为打开、canvas、文字层、搜索和左右栏挤压/回收 8 场景结构化取证，并严格区分 inspector 不可达、产品失败与基础设施失败；新增无 updater 私钥的本地 `.app` 构建入口，临时 overlay 不改正式发布配置，历史 sidecar 不再被误判为本次产物；Vitest 与 Node 原生脚本测试分流但共同进入 `pnpm test`；修复全链矩阵真实拖选使用滚动前陈旧 bbox 的间歇性空选。总门禁实测 unit 1603、Node 脚本 85、e2e 61 全通过（另有 5 项环境跳过），matrix 2 隔离三遍通过；本地 dogfood `.app` 真实构建 exit 0。
+- **单文档阅读 Shell 与面板联动重构（ISS-CORE-01 / DEC-206）**：生产入口改为唯一 `ReadingShell`，工具栏只保留文件、导航、阅读、搜索、设置五区；Tab、批注、页面管理、OCR、表单、编辑和导出等冻结 surface 从 Toolbar、Welcome、快捷键副作用和 macOS 原生菜单隐藏。左侧阅读导航 272px、右侧搜索 240px 进入同一三列网格，真实挤压中央 Reader；设置改走 Portal，不污染阅读 mode。
+- **100% 缩放与 WKWebView 文字层回归（ISS-CORE-01 / DEC-206）**：删除用户不可见的 1.728 固定倍率，100% 恢复为 PDF.js scale 1；修复 macOS 15 WKWebView 的 `ReadableStream` 没有 async iterator 时 `getTextContent()` 抛错，改用 `streamTextContent().getReader()` 兼容读取，逐页文字层、文字选择和全文搜索在新打包应用中恢复。
+- **回归门禁稳定化**：冻结 surface、首屏依赖和 ReadingShell 布局门禁默认严格执行；普通单元/组件测试限制 4 workers，浏览器/Vite e2e 串行运行，并给真实 PDF 生成/解析用例明确 15 秒 fail-closed 上限，消除资源争抢造成的 5 秒假超时。
+
+### Added
+- **性能 fixture 与基线采集弹药（Wave 13 A1，2026-08-30）**：`tests/fixtures/perf/` 新增 20/300/1000 页 × 纯文字 / 混合尺寸共 6 个性能 fixture（pdf-lib + StandardFonts，零新增依赖，确定性可重复，单文件 >8MB 自动失败硬校验）；配套 `scripts/perf/build-perf-fixtures.mjs` 生成器与 `collect-baseline.mjs` 采集脚本（vite preview + Playwright，open / scroll / thumbnails / search 四组指标：时间/DOM/canvas/heap，含 `--compare` 两轮可重复性判定）。PM 代跑实采 baseline：5/6 fixture 完成，**mixed-1000p 在 2649 步超 600s 预算 ABORTED**——1000 页混合卷当前性能真痛点，PERF-01 开工的首批指标以此为准（基线 JSON `tests/fixtures/perf/perf-run-2026-08-30-*.json` 已入库）。
+- **错误恢复验收弹药（Wave 13 W5，2026-08-30）**：`tests/e2e/error-recovery.test.ts`（4 条）+ `tests/fixtures/error-pdfs/build-error-fixtures.mjs`（运行时生成三类错误 PDF：加密/截断损坏/伪 PDF）——覆盖 CORE-01 保留 surface 中「password/corrupt/permission 等错误恢复」此前为零的 e2e 空白：打开加密→密码错误提示语义、损坏→corrupt 错误屏+可恢复入口、伪 PDF→明确错误不崩溃，且每类错误后从错误屏打开正常文件成功且无状态残留。PM 复跑 4/4 全绿；与产品现状的差异如实断言（不虚构期望）。
+- **ENG-01 工程摸底弹药（Wave 13 A2，2026-08-30）**：`ammo-eng-audit.md`——cargo 23 条既有 warning 逐条分类（可直接修 10 条附修法 / 应 allow+理由 13 条）、build chunk/warning 现状、eslint `react-hooks/exhaustive-deps` 存量 **27 处**（PM 用卡内临时配置实跑补验，ENG-01「开启后存量清零」作业量以此为准）。ENG-01 开工即有完整作业面。
+
+### Added
+- **法律卷宗合成 fixture 四类（Wave 13 W3 弹药，2026-08-30）**：`tests/fixtures/legal-corpus/` 新增面向法律阅读场景的纯合成卷宗——文字版判决书 300 页（多段正文/案号/分页页眉）、扫描模拟卷宗 60 页（文字渲染为图像、无文字层）、混合卷宗 100 页（前 30 扫描+中 50 文字+后 20 扫描）、证据目录索引卷 40 页（目录表格+分节）；配套幂等生成器 `scripts/fixtures-gen/gen-legal-corpus.mjs`（页数/密度可调，重复运行结构一致）与 `--verify` 自检（pdfjs 校验页数/文字层形态/大小/幂等，4/4 全过）。用途：CORE-01 用户手感复测的合成材料 + PERF-01 大卷宗性能基线的标准 fixture；纯程序生成，不涉及任何真实案件材料。
+- **e2e 三遍稳定性摸底报告（Wave 13 W4 弹药，2026-08-30）**：`flaky-report.md`（含三遍原始矩阵）——**测试级 0 flaky**（53 条用例三遍全绿、无一红绿交替），验收信号在用例层干净；但**套件级 exit code 100% 被污染**（三遍 exit 均为 1，7 次套件失败全部是 `afterAll` 钩子 `browser.close()` 超时形态，无一例业务断言失败）。根因链：vitest 并行下 4 个 in-process chromium 套件争 CPU → `browser.close()` 超时中断清理顺序 → `detached` 的 vite preview 泄漏成跨 run 孤儿（实测 4188/4189 连续占用）→ run 间时序耦合。对 ENG-01 的直接含义：当前 `pnpm run test:e2e` 的 **exit code 不可作为门禁信号**（须按用例级结果判定），afterAll 超时预算与 preview 进程清理是后续修复方向；3 个 flaky 候选（full-chain-matrix / open-pipeline / char-probe-runner）已归因。
+
+### Fixed
+- **原生菜单冻结面隐藏（CORE-01 机器侧收官 / DEC-203，2026-08-30）**：打包实机 dogfood 发现原生菜单栏仍暴露 4 套冻结域菜单——「批注」（高亮/下划线/笔/便签/形状/链接全套）、「扫描」（增强扫描/OCR 文字等）、「编辑 PDF」（编辑/添加图像/链接/文字等）、「工具」（页码/Bates/水印/压缩/批注与表单扁平化），且主菜单「FaroPDF」含冻结导出链的「另存为…」。现从 `lib.rs` 移除全部 4 套 submenu 注册与对应 event handler match arm（44 个 command id），删除「另存为…」菜单项；命令定义与后端能力全部保留（冻结=入口不挂载，恢复时按冻结边界注释加回，见 ISS-DOC-02 / ISS-OUT-01）。验证：`cargo check` exit 0 且 23 warnings 与基线持平（零新增）；打包 WKWebView 实机 osascript 复验菜单栏仅剩 Apple / FaroPDF（打开…/设置…/关闭窗口，无另存为）/ 编辑 / 前往 / 视图 / 窗口 / 帮助。
+
+### Added
+- **统一打开链路、加载反馈、最近文件与设置持久化（ISS-RDR-05 / DEC-203，2026-08-30）**：① **单一 open-document 命令**——新增 `OpenDocumentCoordinator`（`useOpenDocumentCoordinator`），五种入口（工具栏 file input / Welcome 屏 / 错误屏重开 / 原生菜单 / Finder 拖入）+ 最近文件 + 「替换当前文档」全部收敛到 `open(request)`（file / path / native 三形态），文档身份、错误归一化、单 DocumentSession 替换语义全由既有 reader 合同承载（RDR-04 边界不破）；② **大文件 loading 屏**——`reader.status=loading` 不再错误地渲染 Welcome 空态，新 `ReaderLoadingScreen` 显示文件名 / 阶段（读取文件→解析文档，`readerState.loadingStage` 真值）/ 取消 / 替换入口；取消 = 真实销毁在途 PDF.js loadingTask（service 层 AbortSignal 通道）并回 Welcome（取消≠错误）；新打开请求发起即 abort 旧请求；③ **最近文件生产链路**——打开成功（有原生路径）写 recentFiles（按 path 去重置顶 / 上限 20 / 沿用旧 lastPage-zoom），关闭/替换把最终阅读位置回写条目；点击最近文件真实打开，失效路径归一化可恢复错误 + 错误屏「从最近文件移除」+ 缩略图角标 × 单条移除；④ **设置重启持久化**——`SettingsService` 接生产 App（启动 hydrate + 改动即持久化），后端按运行时选择（Tauri→Rust settings.json；浏览器→localStorage `faropdf:app-settings`，reload spec 可验证）；`resumeLastPage` 开关真实生效（此前零运行时读取点）、异步 hydrate 后的 defaultZoom/defaultViewMode 同步进 reader defaults；⑤ **顺带修复共享 workerPort `_pendingDestroy` 竞态**——loading 中替换打开时 `PDFWorker.create` 可抛 "the worker is being destroyed" 致新文档加载失败（e2e 拿到逐字错误签名定位），加载临界区改为模块级串行链后结构免疫（RDR-04 替换/关闭流程同样受益）。验证：1662 单测 + 43 e2e（新增 open-pipeline spec 6 条：五入口身份一致 / 1200 页 loading+取消+替换 / 最近失效移除 / 持久化 reload 前后对照）全绿；verify:prod-render PASS。NOT_VERIFIED：原生菜单/拖入与打包 WKWebView settings.json 实机（浏览器不可达，单测 stub 覆盖收敛性，留 PM/用户 etv 复验，详见 session-context/worker-rdr05/RESULT.md）。
+
+### Added
+- **逐页文字层状态、混合扫描件与可靠检索（ISS-RDR-03 / DEC-203，2026-08-30）**：文字层状态不再用第一页代表全卷——① **页级文字层状态**：打开后逐页探测（available/missing/unknown），reader 状态新增 `pageTextLayers`，文档级状态由全卷聚合回写；混合卷（前扫后文 / 前文后扫）状态栏如实显示「文字层：部分」，阅读区软横幅提示「部分页面缺少可搜索文字层（扫描页）」，缩略图/文字页各自真实；② **页级 TextLayer gate**：只有探测为可用的页渲染文字层（文字页可拖选、扫描页无假文字层），替代旧文档级单值 gate（旧:首页扫描→后页文字被禁选;首页有字→扫描页假「可用」badge）；③ **页级失败可见可重试**：单页读取失败 badge 变「读取失败 · 重试」按钮（点击重探），TextLayer 渲染失败页内错误 chip + 重试，单页异常不再把整卷标成未知；④ **搜索索引到全卷**：输入后自动续索引到全卷（修复只索引首批 8 页、跨批次目标页静默无命中），右栏新增索引进度条 +「停止」/「继续索引」；⑤ **跨 item 字符级高亮**：搜索矩形从 item 级整块升级为字符级（命中字符段定位），跨 text item 词组命中产出多个同 matchIndex 矩形（边界合并抗比例字体偏差），修复「列表有命中、页内无矩形」。新增 mixed-text e2e（fixture A/B 聚合+拖选+跨 item 矩形+全卷命中+跳未渲染页）。精度披露：fixture 标准 14 字体不内嵌时浏览器文字层排版与 pdfjs 度量有 ~10-16% 横向缩放差，字符级矩形以 pdfjs item 几何（canvas 域）为真值（详见 session-context/worker-rdr03/RESULT.md §4.4）。
+
+### Fixed
+- **安全:封堵恶意 PDF 脚本执行(ISS-SEC-01 / DEC-205,2026-08-29)**:修复 CVE-2026-16633 / GHSA-hq66-cqwq-w95j(HIGH)——`pdfjs-dist` 从 6.0.227 升级到 6.2.108;所有 PDF 打开路径(阅读、缩略图、表单、搜索、OCR 抽取)收敛为唯一安全 factory `pdfDocumentFactory`,显式 `enableScripting=false` + `isEvalSupported=false` 且在参数合并后硬覆盖(调用方无法重新打开执行面,顺带覆盖 CVE-2024-4367 同族向量);Tauri `app.security.csp` 从 `null` 配置为最小 CSP(`script-src 'self'`,例外仅 worker-src blob:/connect-src ipc:/img-src data:,逐项威胁模型见 DEC-205);新增脚本型恶意 PDF fixture 负断言回归门禁(五攻击向量,断言 payload 不触碰全局标记/DOM/Tauri command)。工程顺带:standard_fonts 资产路径从写死 pnpm store 版本改为从已解析包位置派生。**注意**:打包 WKWebView 实机打开验证 NOT_VERIFIED,实机确认前请仍避免用本版打开不可信来源 PDF。
+- **文档真值治理(ISS-AUD-01 / DEC-204,2026-08-29)**:恢复 doc-curator v2 机械门禁(全量 scan `ok=24 hard=0`:DEC 编号唯一性/连续性、任务源合同、三区残留、context-truth 索引范围全部机检);TASKS.md 重组为活跃区/暂缓区/归档区三区(全文 2082 行瘦身至 490 行,历史完成卡迁归档区最短索引);修复六处决策编号问题(补登 DEC-201、恢复 DEC-122/138、DEC-060 撤销 tombstone、DEC-005 误编降附记、DEC-134 去重、DEC-196 同号合并);README/ROADMAP 完成口径统一为「单测/Chromium/Tauri 真机」三层表述。
+- **全面体检修复批（DEC-202，2026-08-27）**：全绿基线上的静态审查 + 逐条人工复核，直接修复七项。用户可见修复：① 批注绘制拖拽/手绘**实时预览**——此前高亮/矩形/箭头/手绘等 drag 与 ink 工具全程看不到预览、松手才出现（`AnnotationOverlay` 的 pointermove 只写 ref 不触发渲染）；② 批注**保存 / 删除失败有提示**——此前 sidecar 写入失败静默吞错，画了批注却凭空消失；现弹全局反馈条 + console 归因；③ 消除缩略图面板一处会白屏的 Rules of Hooks 违规（同一面板实例从空文档过渡到有文档时 React hook 数量变化必崩）；④ tab 拖离出的二级窗口补上 Tauri capability 覆盖（`faropdf-window-*`），窗口内事件监听不再被 ACL 静默拒绝。稳定性与工程面：TextLayer 在 abort 时正确取消（zoom/翻页连续触发不再向已脱离 DOM 的容器写 span）；ESLint 接入 `eslint-plugin-react-hooks` 并开启 `rules-of-hooks: error`（本次 P0 正是规则缺口漏网案例，从此机械拦截）；`.gitignore` 改为整目录忽略 `tmp/`；`qa02-realdevice.mjs` 硬编码绝对路径改 repo 相对 + env 兜底；移除零引用死依赖 `@tauri-apps/plugin-fs`。确认属实但需独立开工的迭代项登记为 `docs/TASKS.md` ISS-T01 ~ T12（涂黑旋转坐标错位 / Tauri 端另存导出链路真机复验 / CSP 发行加固等）。
 - **真机文字选不中三层修复 +「真实拖选」门禁（ISS-QA-24，2026-08-15）**：文字层落地（ISS-QA-18）且产物层断言全过后，真机仍反馈「无法选中文字」——产物层诊断一切正常（38 span、user-select auto、程序化框选成功），矛盾根源是**程序化 Range 选区不经过 hit-testing**，证明不了用户鼠标真能选。三个确定性缺陷：① single/double 模式下整页 click 都当翻页（`handlePageClick`）——拖选文字松手必触发 click→翻页，页面切换立即销毁选区，且点文字本身也翻页；现双守卫：selection 非空不翻页 + 点击落在文字层上不翻页（点空白才翻）。② `usePdfTextSelection` 监听 selectionchange 每次都 setBounds → 整棵 AppShell 重渲染，拖动中每 mousemove 一次——真机 WKWebView 上拖选卡顿/「选不动」；现拖选进行中（mousedown→mouseup）抑制 setState + 值等价跳过，顺带修了点击空白后工具条残留（collapsed/0×0 选区现在正确收起）。③ `.pdf-text-layer` 及其 span 显式 `-webkit-user-select/user-select: text`（CSS 规范里 auto 在祖先为 none 时计算为 none，显式声明消除宿主全局样式/引擎继承差异）+ canvas/page-container 显式 `z-index:0` 防御 WKWebView 堆叠规则差异。门禁升级：`verify:prod-render` 新增**真实拖选断言**——chromium CDP `mouse.down→分步 move→up` 走原生选择路径（实跑从标题拖到正文选中 387 字符），从此「能不能选中」类验收不再依赖程序化 Range（它抓不到「覆盖层挡鼠标 / click 翻页销毁选区」类 bug）；ReaderCanvas 补翻页守卫单测 3 条。真机 WKWebView 待用户实测确认。
 
 ### Added

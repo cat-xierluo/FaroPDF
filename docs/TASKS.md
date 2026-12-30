@@ -1,6 +1,6 @@
 # FaroPDF 任务清单
 
-> 待处理任务、缺陷修复、技术债清理和未归属 Roadmap 的工作项。已完成的 ISS 任务卡归档到 `docs/DECISIONS.md` 的「ISS 任务归档」一节。
+> 待处理任务、缺陷修复、技术债清理和未归属 Roadmap 的工作项。已完成的 ISS 任务卡归档到 `docs/DECISIONS.md` 的「ISS 任务归档」一节；本文件只保留活跃区、暂缓区与最短归档索引（DEC-204 三区结构）。
 
 ## 推进策略
 
@@ -36,577 +36,735 @@ FaroPDF 特定的额外约束（不在 skill 里、必须保留）：
 - `feat/foundation-scaffold`：ISS-001、ISS-011、ISS-012（已合并到 main）
 - `feat/pdf-output-tools`：ISS-005、ISS-013
 - `feat/ocr-pipeline`：ISS-007、ISS-016、ISS-017
-- `feat/page-organizer-suite`：ISS-006、ISS-018、ISS-019
+- `feat/page-organizer-suite`：ISS-006、ISS-018
 - `feat/app-distribution`：ISS-021
 - `feat/settings-page`：ISS-022、ISS-023
 
-## v0.2.0 发布后实机回归缺陷（2026-08-04，ISS-QA-01 ~ ISS-QA-06）
+## 活跃区
 
-> **批次状态**：[草案] 排查完成、任务卡已细化，待开工。
-> **来源**：用户实机安装 v0.2.0 后回归测试发现（2026-08-04 口述反馈）。
-> **排查方法**：PM 单 session 静态读码（`AppShell.tsx` / `Toolbar.tsx` / `ReaderCanvas.tsx` / `WelcomeScreen.tsx` / `pdfjsWorker.ts` / `src-tauri/src/lib.rs` / `commands.ts` / `capabilities/default.json`）+ grep 定位，**未启动 dev / 打包应用**。凡未在打包产物中实机复现的根因均标注 `NOT_VERIFIED`，修复 worker 必须先在打包环境复现再改。
-> **完成线**：功能项以 `behavior-complete` 为准（真实交互断言 + 打包产物验证；worker 自述 / typecheck / 单测 / build 不单独构成完成证据）；UI 项额外要求 `符合 docs/DESIGN.md`；未实现入口必须 **fail-closed**（明确禁用 + tooltip，非静默无响应）—— 见项目 AGENTS.md「UI 与多 Agent 协作门禁」。
-> **验证环境**：ISS-QA-01 / 02 / 04 / 06 必须在 `npm run tauri build` 产物里验证（dev 与打包行为可能不同，ISS-QA-02 根因即 dev/prod 差异）；ISS-QA-03 / 05 可在 dev + typecheck 验证。
-> **安全边界**：所有修复不得覆盖用户原始 PDF；新增打开路径走「读 bytes → 渲染」，不写回原文件（项目 AGENTS.md「PDF 安全边界」）。
+> **当前用户指令（2026-12-30）**：在批注整理版上开放同窗多标签，更新点阵应用图标。只解冻 ISS-DOC-02 的同窗部分，优先于第一阶段历史限制。仍禁止覆盖原 PDF。
+
+> **2026-12-29 用户重排**：先做对标 PDF Expert 的通用阅读产品，随后再接入自有增强。ISS-CORE-12 至 19 按同一条阅读路径验收。界面采用用户指定的 Suit Agent 蓝色点阵风格。下文历史冻结线对此项让位，保留单文档、只读和独立验收边界。ISS-CORE-01 用户持续试读仍单列。许可与发布按 ISS-OSS-01 单独核实。
+
+> **审计结论**：2026-08-29 的基础阅读阻断已逐卡修复；2026-09-03 用户手感复测又发现生产 Shell 仍暴露冻结功能、100% 缩放失真、左右栏联动错误和 WKWebView 文字层回归。2026-09-04 已完成机器侧重构与打包实机复验，ISS-CORE-01 进入 `DELIVERED`，但仍须用户以实际材料持续试用后才能标记 `DONE`；此时仍不恢复高级功能。
 >
-> **worktree 分组建议**（项目 AGENTS.md「多 Agent 编排」）：
-> - 可同组并行（文件不重叠）：ISS-QA-03（纯 tsx 换图标）+ ISS-QA-05（纯 css token 归一）。
-> - 必须顺序或合并（共享 `src-tauri/src/lib.rs`）：ISS-QA-01（Rust 加 DragDrop）与 ISS-QA-06（Rust 加 `settings-open` 菜单）都改 lib.rs，**禁止同 worktree 并行**，建议同一 Rust 改动 PR 顺序推进。
-> - 共享 `AppShell.tsx` / `Toolbar.tsx`：ISS-QA-04（命令路由）与 ISS-QA-06（工具栏入口）有重叠，**同一 owner 顺序推进**。
-> - 独立：ISS-QA-02（pdfjs worker / vite 配置）单独 PR。
+> **本轮基线证据**：`pnpm run typecheck` PASS；严格 ESLint PASS；`cargo check` PASS 但有 23 条 warning；`pnpm test` 136 文件 / 1504 用例 PASS；`pnpm run test:e2e` 8/8 PASS；`pnpm run verify:reader-e2e` PASS；`pnpm run build` PASS 但报告 3 MB 主 chunk、16.5 MB 中文字体和 Node builtin externalized warning；`pnpm run verify:prod-render` PASS。上述 PASS 只覆盖“第一页能渲染、文字层可选择、搜索矩形与 DPR”，**没有覆盖可连续读完整文档、旋转后页面仍在视口、混合页面尺寸、跨页文字层、真实 Tab 切换、Tauri 另存**。
 >
-> **推进顺序**：QA-06（解锁设置可达）→ QA-02（核心阅读，打包复现）→ QA-01（核心入口）→ QA-04（功能展开，工作量最大）→ QA-03 / QA-05（视觉收尾，可并行）。
+> **真实失败探针**（1280×820，`dist` 产物，`tests/fixtures/expert/reference.pdf`）：
 >
-> **命令时效注（2026-08-14，DEC-198）**：本批任务卡中出现的 `npm run verify:ui-layout` 已随公开仓库准备移除（`02b07aa`）——结构 / DOM 断言现由 `npm run test:e2e` + 组件测试承接，reader / pdfjs / worker 链路由 `npm run verify:reader-e2e`（chromium 真 Worker 门禁）承接，CI 由 `.github/workflows/ci.yml` 双 job 拦截。
-
-### 缺陷总览
-
-| id | 现象 | 严重级 | 根因摘要（证据） | 主改动文件 | 完成线 | 状态 |
-| --- | --- | --- | --- | --- | --- | --- |
-| ISS-QA-01 | 拖入 PDF 不打开 | [P0] | HTML5 onDrop 收不到系统文件；lib.rs 无 DragDrop | `lib.rs` + `App.tsx` | behavior-complete | [已修复 2026-08-04] Rust DragDrop emit + 前端 listen 复用 readPdfFileFromPath，typecheck/cargo check 过，GUI 待验 |
-| ISS-QA-02 | 打开显示「未知」+ 慢 + 缩略图不可用 | [P0] | 三层剥洋葱：①workerPort 修打开失败（`tauri://` origin null）②standardFontDataUrl 修「文字层未知」（getTextContent 抛 UnknownErrorException）③vite plugin emit 字体（第 1 版 bare module 打包 404） | `pdfjsWorker.ts` + `pdfReaderService.ts` + `config/vite.config.ts` | behavior-complete | [2026-08-14] standardFontDataUrl 第 2 版：`provideStandardFonts` plugin（dev 中间件 + build 复制 16 字体）替代 `acc488e` 第 1 版（bare module → 404）；PM 独立复跑（非自报）：chromium 真 worker `textLayerStatus=available` + `dist/standard_fonts/` 16 文件 + e2e 7/7 + lint 0 error。**WKWebView 真机实拍 NOT_VERIFIED**（Safari 列不出 target），留用户 `tauri build` 后确认「文字层：可检测」 |
-| ISS-QA-03 | 界面 emoji | [P1] | 5 文件 6 处 emoji 字面量 | 5 个 tsx | grep 清零 + 视觉 | [已修复 main 8c5cc01 2026-08-04] 7 处→lucide，typecheck/lint 过，GUI 待验 |
-| ISS-QA-04 | 批注/编辑/导出/OCR 点击无展开 | [P0] | mode 切换强关 panel（路径B executeCommand 1134-1138）+ stub + width 待查 | `AppShell.tsx` | behavior-complete | [已修复 2026-08-04] Fix-1 mode-aware 不强关（forms→FormsPanel），typecheck 过；stub 完整 fail-closed 需改 Toolbar（后续 ISS）+ width(panelWidthStore)待 shared 核查；GUI 待验 |
-| ISS-QA-05 | 左侧边栏颜色不统一 | [P1] | Sidebar 多 panel token 未归一 | `Sidebar.tsx` + `app.css` | 符合 DESIGN.md | [已修复 main 8c5cc01 2026-08-04] 10 个 `--panel-*` token，typecheck/lint 过，GUI 待验 |
-| ISS-QA-06 | 设置入口不见了 | [P0] | 入口藏在二级菜单；原生菜单未注册 | `Toolbar.tsx` + `lib.rs` | behavior-complete | [已修复 main 13974db 2026-08-04] 工具栏常驻齿轮 + 文件菜单 settings-open，typecheck/cargo check 过，GUI 待验 |
-
----
-
-### ISS-QA-01　PDF 文件拖入窗口不打开　[P0]
-
-- **状态**：[已修复 2026-08-04，Rust DragDrop + 前端 listen，typecheck/cargo check 过；GUI 实机确认留用户 build 新包走查]　**类型**：缺陷修复　**完成线**：behavior-complete
-- **现象（用户视角）**：从系统 Finder / 邮件附件把 `.pdf` 拖到 FaroPDF 窗口，无任何反应，文档不打开。律师高频从 Finder 拖卷宗，是核心入口。
-- **根因**：
-  - 前端三处拖拽走 HTML5 `onDrop` + `event.dataTransfer.files`：`ReaderCanvas.tsx:257`、`WelcomeScreen.tsx:59`、`ReaderErrorScreen.tsx:54`。
-  - Tauri v2 webview 中，**从系统拖入的文件不进入浏览器层 `dataTransfer.files`**——系统级文件拖拽是 webview 级事件，必须由 Rust 监听 `WindowEvent::DragDrop`（或 `tauri-plugin-drag`），把路径 emit 给前端。
-  - `src-tauri/src/lib.rs` 全文 grep 仅有 tab drag detach（`create_faropdf_window`）和 RAII guard，**无任何 DragDrop / file-drop 事件处理**。拖入时 `dataTransfer.files` 为空 → `find()` 返回 undefined → `onOpenFile` 不触发 → 完全匹配「拖入无反应」。
-  - 验证状态：根因 PLAUSIBLE（Tauri v2 行为 + grep 证据），**未打包复现**。
-- **输入依赖**：
-  - 前端需有「路径 → 读 bytes → `loadPdfFromBytes`」链路；注意 `AppShell.tsx:1263` 注释「真实路径打开（reader.openFile + 路径寻址）由后续 worker 接入」——可能需同时补 `readPdfFileFromPath` 前端入口（Rust 侧 `read_pdf_file_from_path` 已存在，见 CHANGELOG DEC-194）。
-  - 若新增前端路径读取，确认 `capabilities/default.json` 走既有 Rust command，避免新开 fs 权限面。
-- **范围**：
-  - in scope：Rust 监听 DragDrop + emit 路径；前端 App 层监听并调用既有打开链路；保留 HTML5 onDrop 作 web 降级。
-  - out of scope：拖入多文件批量打开（本轮单文件）；拖入非 PDF 的转换（图片/Word 转 PDF 属 ISS-NEW-G 占位）。
-- **推进步骤**：
-  1. **复现**：`npm run tauri build`，从 Finder 拖 PDF 到窗口，确认无反应 + devtools 看 `dataTransfer.files` 为空。
-  2. **Rust**：在 `lib.rs` `setup` / `on_window_event` 监听 `WindowEvent::DragDrop`，过滤 `.pdf`，emit 事件（含路径）到前端。
-  3. **前端**：App 层（`App.tsx` 或 `AppShell`）`listen` 该事件 → 取首个 `.pdf` 路径 → 调既有「路径 → bytes → `loadPdfFromBytes`」（缺则补 `readPdfFileFromPath` 入口）。
-  4. **保留** HTML5 `onDrop` 作浏览器/web 降级，不删。
-- **验收标准（behavior-complete）**：
-  - [ ] 打包产物：从 Finder 拖入正常 PDF → 正常打开渲染（页码/视图状态与「打开」按钮一致）。
-  - [ ] 拖入非 PDF → 忽略（不报错、不闪退）。
-  - [ ] 拖入损坏 PDF → 命中 ISS-QA-02 错误卡片而非静默。
-  - [ ] dev 模式（浏览器降级）HTML5 onDrop 仍可用。
-- **证据载体**：打包后 Playwright/手测截图 + console 无 error；路径脱敏不写日志。
-- **验证命令**：`cd src-tauri && cargo check`；`npm run typecheck`；`npm run tauri build` 后实机拖拽。
-- **阻塞 / 剩余**：若 `readPdfFileFromPath` 前端入口缺失，需先补（小工作量）。
-- **worktree**：与 ISS-QA-06 共享 `lib.rs`，顺序推进或合并到一个 Rust PR。
-
----
-
-### ISS-QA-02　打开 PDF 显示「损坏的文件」　[P0]
-
-- **状态**：[已修复，真机确认 2026-08-15（页面恢复渲染）]　**类型**：缺陷修复　**完成线**：behavior-complete　**四层洋葱全程（DEC-200）**：① workerPort 修「打不开」→ ② standardFontDataUrl 修「文字层未知」（dev 层）→ ③ 打包真机再挂：module worker 在 tauri:// 下死挂（内联 blob worker 修）+ blob worker 字体相对路径解析失败（绝对 URL 修）+ **引擎代差**（pdfjs 6 现代构建用 Safari 26 才有的 Map upsert 方法，macOS 15 WKWebView 直接 TypeError——全线切 legacy 构建修，用户 devtools console 定案）。历史诊断过程（2026-08-05）：e2e `reader-renders.test.ts`（真 pdfjs + fixture）在 jsdom PASS = `loadPdfFromBytes` pdfjs 逻辑无 bug，**纠正 W2 后「真因 readTextLayerStatus getTextContent」误判**（其 catch 吞错不影响 loadPdfFromBytes 抛出，UI 不显示 textLayerStatus）；真根因 = `loadingTask.promise` reject（fake worker failed，错误模式同 test http: scheme / 真机 tauri:// scheme）= Tauri WKWebView worker 加载环境问题。补 3 层 console 诊断；真修复待真机 devtools console 红字定位 worker 失败具体类。详见 DEC-196 / DEC-200。
-- **现象（用户视角）**：用「打开」按钮选择正常 PDF（其它阅读器可正常打开），FaroPDF 内显示「损坏 / 无法打开」。
-- **根因（[原假设已被 W2 证伪 REFUTED 2026-08-04，下方原记录保留作历史；Wave 4 必须先读 `docs/QA-02-repro-report.md` 判 A/B 再改代码]）**：
-  - worker 配置 `pdfjsWorker.ts:1`：`import pdfWorkerSrc from "pdfjs-dist/build/pdf.worker.mjs?url"`，`pdfjs-dist@6.0.227`。
-  - Vite `?url` 在 dev 解析为 `http://localhost:1420/...`（正常）；**打包成 Tauri app 后** `frontendDist` 走 `tauri://` / `asset://`，module worker 在自定义协议下加载失败或路径漂移 → `getDocument` 中断 → 抛 `InvalidPDFException`。
-  - 异常经 `shared/error.ts:60` `classifyPdfjsException` 归一化为 `PdfParseError`，命中 DEC-192「无法打开此 PDF」错误卡片。
-  - `tauri.conf.json` `csp=null`（排除 CSP）；「打开」走 File → `loadPdfFromBytes`（`AppShell.tsx:729`），不依赖 fs，故 fs 权限不解释此现象。
-  - 验证状态：根因 **NOT_VERIFIED**，dev vs prod 对比是关键实验。
-- **输入依赖**：pdfjs-dist 6 worker 加载机制；vite `?url` 在 Tauri asset 协议下的行为；`config/vite.config.ts`。
-- **范围**：
-  - in scope：修正 worker 在打包产物下的加载方式；确保 dev/prod 一致。
-  - out of scope：pdfjs 版本升级（除非证实是 6.x 兼容 bug）；PDF 内容修复（只修加载，不改 PDF）。
-- **推进步骤**：
-  1. **复现（关键，先做）**：`npm run tauri dev` 打开正常 PDF（预期正常）→ `npm run tauri build` 产物打开同一 PDF（预期显示损坏）→ devtools 看 worker 加载错误 / 是否 fallback fake worker。**若 dev 也损坏，根因另寻**。
-  2. **样本**：测 ≥3 份不同来源 PDF（扫描件 / 文字层 / 解密后），排除 pdfjs-dist 6 对特定 PDF 的兼容问题。
-  3. **修复（候选，按复现结果选）**：改用 `new Worker(new URL('pdfjs-dist/build/pdf.worker.mjs', import.meta.url), { type: 'module' })` + `GlobalWorkerOptions.workerPort`；或确保 worker 资产正确拷贝到 `dist/` 且在 asset 协议下路径可解析（查 `config/vite.config.ts`）。
-  4. **验证**：dev + 打包产物都能正常打开测试 PDF。
-- **验收标准（behavior-complete）**：
-  - [ ] 打包产物打开 ≥3 份不同来源正常 PDF 均正常渲染。
-  - [ ] dev 与 prod 行为一致。
-  - [ ] 真正损坏的 PDF 仍正确命中 DEC-192 错误卡片（不误判正常 PDF）。
-- **证据载体**：dev/prod 对照截图 + devtools worker Network/Console 输出。
-- **验证命令**：`npm run typecheck`；`npm run tauri dev`；`npm run tauri build` 后实机打开。
-- **阻塞 / 剩余**：根因未复现前不要改代码（避免盲改）。
-- **worktree**：独立 PR（pdfjs worker / vite，与其他 QA 文件不重叠）。
-- **⚠ 实机验证复盘（2026-08-05，含失职如实记录）**：
-  - **核心失职**：ISS-QA-01~16 + workerPort + 诊断 log 全在源码 + commit，**从未 build 新 .app**。用户实机跑 `/Applications/FaroPDF.app` = **v0.2.0（Aug 4 13:08 build）**，不含 v0.2.0 之后任何 commit → 用户「看不到任何变化 / UI 没改 / PDF 还是文字层未知」**全部因为跑的是 v0.2.0 旧 build，不是最新代码**。改源码 ≠ 用户能跑上，这是 PM/验证流程的根本疏漏。
-  - **「文字层未知」精确定位**：非「PDF 打不开 / 损坏」。`ReaderCanvas.tsx:500` 底部状态行渲染 `文字层{textLayerStatusLabels[textLayerStatus]}`，`textLayerStatus=unknown` 时显示「文字层未知」。即 **PDF 实际能渲染打开**（worker 正常），只是 `readTextLayerStatus` 返回 `unknown`。**印证 W2「worker 非 root cause」，真根因回到 `readTextLayerStatus`**。
-  - **根因再纠正（第 2 次）**：上轮据「UI 不显示 textLayerStatus」判定 readTextLayerStatus 非根因——**判定错误**（grep 漏了 `ReaderCanvas.tsx:500` 的间接引用 `textLayerStatusLabels[textLayerStatus]`）。UI 实际显示 textLayerStatus。readTextLayerStatus 重回首要嫌疑。
-  - **main 代码状态**：e2e `reader-renders.test.ts` 对 reference.pdf 返回 `textLayerStatus ≠ unknown`（PASS），说明 main 的 `readTextLayerStatus` 可能已修（或 reference.pdf 特定不触发）。需 build 新 .app 让用户实机验证 main 行为。
-  - **教训（沉淀到 verification-loop）**：源码修复必须 build 产物给用户实机跑，否则「修复」对用户不可见。阶段 6 真机验证的前提是「用户跑的是含最新修复的 build」，不是用户日常装的旧 release。
-
----
-
-### ISS-QA-03　界面 emoji 清理（统一换 lucide 图标）　[P1]
-
-- **状态**：[已修复 main 8c5cc01 2026-08-04，7 处 emoji → lucide；GUI 实机确认留用户]　**类型**：体验修复　**完成线**：grep 清零 + 视觉确认
-- **现象（用户视角）**：界面多处 emoji 字面量，与「律师专业工具」定位不符，显得不够高级。
-- **根因（已确认）**：5 文件 6 处 emoji 字面量未走图标库：
-  - `ReaderErrorScreen.tsx:86` 密码锁 emoji（密码输入框）
-  - `WelcomeScreen.tsx:85` 图片 emoji、`:96` 文档 emoji（转换卡片）
-  - `TextSelectionToolbar.tsx:52` 便签 emoji（glyph）
-  - `AnnotationSidebar.tsx:23` 便签 emoji、`Sidebar.tsx:58` 便签 emoji（note 标记）
-- **输入依赖**：`lucide-react@1.17.0`（已在依赖）。映射：密码锁→`Lock`、图片→`Image`、文档→`FileText`、便签→`StickyNote`（或 `MessageSquare`）。
-- **范围**：
-  - in scope：上述 6 处替换为 lucide 图标，保持 `aria-hidden` / a11y；补查 CSS `content:`、`public/`、`index.html` 残留 emoji。
-  - out of scope：图标体系重设计（仅 1:1 替换）；新增图标颜色/尺寸规范（属 DESIGN 范畴）。
-- **推进步骤**：
-  1. 逐处替换 emoji 为对应 lucide 组件，保持现有布局（图标尺寸对齐 `size={16}` 等）。
-  2. `grep -rPn` 覆盖 `src/` + `public/` + `index.html`（含 CSS `content:`）确认无残留。
-  3. dev 视觉确认 5 处渲染正常（无错位/留白）。
-- **验收标准**：
-  - [ ] grep `src/` + `public/` + `index.html` 无 emoji 残留（CJK / ASCII 标点除外）。
-  - [ ] 打包界面 5 处图标正常渲染，无 emoji。
-  - [ ] `npm run typecheck` + `npm run lint` 过。
-- **证据载体**：替换前后对照截图；grep 输出。
-- **验证命令**：`npm run typecheck`；`npm run lint`；`npm run dev` 视觉确认。
-- **worktree**：可与 ISS-QA-05 同组并行（纯前端，文件不重叠）。
-
----
-
-### ISS-QA-04　批注/编辑/导出/扫描与文本识别点击后无功能展开　[P0]
-
-- **状态**：[已修复 f54d43a 2026-08-04 mode-aware + 04a/04b 核查闭环 2026-08-14；GUI 实机确认留用户]　**类型**：缺陷修复（多因）　**完成线**：behavior-complete
-- **现象（用户视角）**：工具栏点击「A 批注 / T 编辑 / 导出 / 扫描和文本识别」等模式或菜单项后，没有对应功能面板/工具条展开。
-- **根因（多因，需实机分项走查）**：
-  1. mode 按钮接线正常：`Toolbar.tsx:155-188`（A 批注 `:161` / 导出 `:181` / OCR `:187`）`onClick={enterMode}` → `onModeChange`（`:63`）。但工作流按钮 `disabled={!document}`——**未打开 PDF 时点击无反应**（可能被误判为坏了）。
-  2. 切 mode 时 utility panel 被强关：`AppShell.tsx:1134-1138`，`else if (group=export/forms/mode 非 annotate)` → `onUtilityPanelChange("none")`，视觉上「什么都没展开」。
-  3. 大量子命令是 stub：AppShell 多处 `setCommandFeedback("…待后续 worker 接入…")`（`:856/:901/:911/:938/:1252/:1257/:1263`），点击只弹 toast 不展开真实功能（CHANGELOG 标注为 v0.2 占位）。
-  4. ContextToolbar/RightPanel 不连贯：`showContextToolbar` = `activeMode!=="pages" && !="ocr"`（`:191-192`，OCR 无 L4）；RightPanel `ocr→ocr-queue`、`export→export-preview`（`:254-255`），但若 RightPanel 折叠/宽 0，感知为「没展开」。
-  - 验证状态：根因 PLAUSIBLE（多因叠加），需实机走查后拆子任务。
-- **输入依赖**：`AppShell.tsx` 命令路由；`ContextToolbar` / `RightPanel` / `UtilityPanel` 三栏渲染条件；既有 `verify:ui-layout` + Playwright。
-- **范围**：
-  - in scope：实机走查每个 mode 切换后三栏 DOM，区分「按钮 disabled / panel 被关 / stub 占位 / panel 折叠」四类并分别处理；重审 `:1136-1137` 强关逻辑。
-  - out of scope：把所有 stub 实装成真功能（本轮只让入口语义清晰 + 面板正确展开，真实功能实装另立 ISS）。
-- **推进步骤**：
-  1. **走查（先做）**：打开任一 PDF，逐个点击 A 批注 / T 编辑 / 导出 / 扫描和文本识别 + 各子菜单，用 Playwright/手测记录每个 mode 切换后 ContextToolbar / RightPanel / UtilityPanel 的实际 DOM（复用 `npm run verify:ui-layout`）。产出「四类分类表」。
-  2. **分类处理**：按钮 disabled → 补 tooltip「请先打开 PDF」（fail-closed）；panel 被强关 → 修 `:1136-1137` 让进 export/ocr 等模式时展开对应 RightPanel；stub 占位 → 未实装统一 disabled + tooltip「未实装」；panel 折叠 → 确保 RightPanel 进模式后有默认宽度/可见。
-  3. **验证**：每个 mode 都有可见功能面板或明确 disabled + 原因。
-- **验收标准（behavior-complete）**：
-  - [ ] 打开 PDF 后，A 批注 / T 编辑 / 导出 / 扫描和文本识别每个 mode 都有可见功能面板或工具条展开。
-  - [ ] 未实装入口明确 disabled + tooltip 说明（fail-closed），无静默无响应。
-  - [ ] `npm run verify:ui-layout` 通过（如有相关断言）。
-- **证据载体**：走查分类表 + 修复前后 Playwright 截图；console 无 error。
-- **验证命令**：`npm run typecheck`；`npm run verify:ui-layout`；`npm run tauri build` 实机。
-- **阻塞 / 剩余**：工作量最大，建议走查后拆成 ISS-QA-04a / b / c 子任务。
-- **worktree**：与 ISS-QA-06 共享 `AppShell.tsx` / `Toolbar.tsx`，同一 owner 顺序推进。
-
----
-
-### ISS-QA-05　左侧边栏各 panel 颜色不统一　[P1]
-
-- **状态**：[已修复 main 8c5cc01 2026-08-04，10 个 --panel-* token 归一；GUI 实机确认留用户]　**类型**：视觉修复　**完成线**：符合 docs/DESIGN.md
-- **现象（用户视角）**：左侧边栏「书签 / 大纲 / 批注列表 / 缩略图」等 panel 背景/边框/标题色各自为政，视觉不统一。
-- **根因（已确认）**：`Sidebar.tsx` 多 panel（BookmarkPanel / DocumentSummaryPanel / ViewSettingsPanel / AnnotationSidebar / 缩略图）各自 className（`utility-panel view-settings`、`bookmark-panel` 等），背景/标题样式未归一到同一组 design token。
-- **输入依赖**：`src/styles/app.css`（token 定义）；`docs/DESIGN.md`（侧栏色板基线，若无则按 DEC-186 中性深色壳层定 baseline）。
-- **范围**：
-  - in scope：盘点 Sidebar 所有 panel 容器样式，归一到统一 utility-panel token（背景/内边距/标题字号色/分隔线）。
-  - out of scope：重设计侧栏布局结构；新增 panel。
-- **推进步骤**：
-  1. 盘点：列出 Sidebar 下所有 panel className + 实际生效背景/边框/标题色。
-  2. 定 baseline：查 `docs/DESIGN.md` 侧栏色板；未规定则按 DEC-186 中性深色壳层定一组 token（小 DESIGN 决策，记 `docs/DECISIONS.md`）。
-  3. 在 `app.css` 定义统一 utility-panel token，各 panel 复用。
-  4. read / annotate / edit 三模式 + 深/浅主题视觉确认。
-- **验收标准**：
-  - [ ] 书签/大纲/批注列表/缩略图四 panel 在 read/annotate/edit 同模式下背景、标题、分隔线视觉一致。
-  - [ ] 深浅主题切换一致。
-  - [ ] `符合 docs/DESIGN.md`（或补 DESIGN baseline）。
-- **证据载体**：三模式 × 深浅主题截图对照。
-- **验证命令**：`npm run typecheck`；`npm run dev` 视觉确认。
-- **worktree**：可与 ISS-QA-03 同组并行（纯前端 css/tsx）。
-
----
-
-### ISS-QA-06　设置页面入口不见了　[P0]
-
-- **状态**：[已修复 main 13974db 2026-08-04，工具栏常驻齿轮 + 原生菜单 settings-open；GUI 实机确认留用户]　**类型**：缺陷修复　**完成线**：behavior-complete
-- **现象（用户视角）**：在界面上找不到「设置」入口，无法进入设置（OCR 后端、语言、偏好等全部不可达）。
-- **根因**：
-  - 设置唯一 UI 入口埋在工具栏二级「工具启动器」下拉：`Toolbar.tsx:281` `<button className="tool-launcher-menu__settings">`，`onClick={onOpenSettings}` → `openUtilityPanel("settings")`（`:198`）。该 launcher 由 `toolsMenuOpen` 控制，触发按钮可见性**存疑**（可能折叠/条件错误，用户打不开二级菜单）。
-  - **原生菜单栏未注册 `settings-open`**：`lib.rs` grep 仅 `:984` `view-settings`，无 `settings-open`。
-  - 命令定义本身对：`commands.ts:781-788` `settings-open` 有 `targetUtilityPanel:"settings"`；`SettingsPanel`（`AppShell.tsx:1497`）`open={utilityPanel==="settings"}`。即只要把 utilityPanel 切到 "settings" 就能打开——纯粹缺显式入口。
-  - 验证状态：根因 PLAUSIBLE，launcher 触发按钮可见性需实机确认。
-- **输入依赖**：`Toolbar.tsx`（工具栏布局）；`lib.rs`（原生菜单注册）；既有 `settings-open` 命令 + `SettingsPanel`。
-- **范围**：
-  - in scope：工具栏加常驻 Settings 齿轮入口（直接 `openUtilityPanel("settings")`）；原生菜单补 `settings-open` 注册；确认/修复 launcher 触发按钮可见性。
-  - out of scope：SettingsPanel 内容改造；设置项新增。
-- **推进步骤**：
-  1. **实机确认**：`npm run tauri dev` / build，看工具栏能否看到「工具启动器」下拉触发器，确认用户为何找不到。
-  2. 工具栏右侧（collaboration / right 段）加常驻 Settings 齿轮按钮，直接打开设置，不再藏二级菜单。
-  3. `lib.rs` 原生菜单（FaroPDF 菜单 / 文件菜单）补 `settings-open` 注册 + event handler match arm。
-  4. 决定 launcher 路径去留（修复可见性 or 废弃二级菜单）。
-- **验收标准（behavior-complete）**：
-  - [ ] 工具栏可见齿轮入口 + 原生菜单项两条路径都能打开 SettingsPanel。
-  - [ ] 设置浮层正确渲染、可关闭、可切 section。
-  - [ ] `npm run typecheck` + `cargo check` 过。
-- **证据载体**：工具栏齿轮 + 原生菜单打开设置的截图。
-- **验证命令**：`npm run typecheck`；`cd src-tauri && cargo check`；`npm run tauri build` 实机。
-- **worktree**：与 ISS-QA-01 共享 `lib.rs`、与 ISS-QA-04 共享 `Toolbar.tsx` / `AppShell.tsx`，顺序推进。
-
----
-
-### 后续延伸 ISS（W5 走查 ISS-QA-04 时发现，2026-08-04）
-
-> ISS-QA-04 核心已修（Fix-1 mode-aware，main `f54d43a`）。完整 fail-closed + 右栏宽度核查需改 forbidden 域（Toolbar / shared），W5 worker 不能动，另立以下延伸 ISS。
-
-#### ISS-QA-04a　stub 入口完整 fail-closed（改 Toolbar / commands.ts）　[P1][体验]　[已完成 2026-08-14，无需改代码]
-
-- **现象**：批注辅助 9 命令 / view-toggle / ocr-enhance-all / forms-flatten 等 stub 子命令点击只弹 toast「待接入」，未 disabled + tooltip，fail-closed 不完整。
-- **根因**：disabled + tooltip 需在 `src/components/layout/Toolbar.tsx`（mode 按钮渲染）+ `src/shared/app/commands.ts`（`availability` 字段）配置，W5 forbidden 域。
-- **范围**：`Toolbar.tsx` + `commands.ts`（`availability: "planned"`）。
-- **证据**：W5 RESULT §1 分类 ③。
-- **完成确认（2026-08-14 PM 复核）**：本卡写于 2026-08-04（W5），其后 `55364a1`（2026-08-05 launcher 去重）已在 `Toolbar.tsx:287-296` ToolLauncherMenu 按 `availability==="planned"` 渲染 `disabled` + `title="${label}尚未接入真实功能"`（git blame 证）；行为层 `AppShell.tsx:809` planned 早返回 toast 兜底。20 个 planned 命令中仅 `annotation-translate` 在 ToolLauncherMenu 有 UI 入口（已 disabled），其余 19 个（annotation-* 10 / pdf-* 5 / view-* 4 / ocr-enhance-all）**无 UI 渲染入口**（AnnotationToolbar 渲染硬编码工具、AnnotationSidebar 处理批注列表、pdf-* 仅在 executeCommand 路由无 JSX 按钮）→ 用户不可达、不裸奔。typecheck + lint 全过。所有可达 stub 入口已 disabled+tooltip，验收满足。
-
-#### ISS-QA-04b　右栏宽度 panelWidthStore 默认值核查（src/shared）　[P1][体验]　[已完成 2026-08-14，核查通过无需改代码]
-
-- **现象**：右栏 export-preview / ocr-queue 渲染真实面板，但若 `panelWidthStore` 默认 right 宽度 = 0，视觉折叠（看似「没展开」）。
-- **根因**：NOT_VERIFIED（W5 无法读 `src/shared` forbidden）；需核查 `panelWidthStore` 默认值 + `showRightPanel` 宽度派生。
-- **范围**：`src/shared`（panelWidthStore）+ 可能 `AppShell.tsx`。
-- **证据**：W5 RESULT §1 分类 ④。
-- **完成确认（2026-08-14 PM 核查）**：假设证伪。`panelWidthStore.ts:19` `DEFAULT_RIGHT_WIDTH = 320`（非 0），`MIN_WIDTH=160` 兜底，loadAll 默认返回 `{left:272, right:320}`。`AppShell.tsx:268-272` `showRightPanel` 在 export/ocr mode 正确派生 true（`defaultRightPanel` 253-257 → export-preview/ocr-queue），`rightWidth`=320，右栏展开 320px。历史「rightPanel stuck 在 mount 的 none」bug 已由 `useMemo` 按 activeMode 派生修复（line 251-252 P2-6 注释）。`panelWidthStore.test.ts` 8/8 PASS。edit/pages/read 的右栏折叠是 by design，非 bug。结论：无视觉折叠问题，无需改代码。
-
----
-
-### v0.2.0 实机回归批次 2（2026-08-05 用户 GUI 实机反馈，ISS-QA-07 ~ ISS-QA-16）
-
-> 来源：用户 dev 实机验证 ISS-QA-01~06 后的新反馈。**已确认修好**：QA-01 拖入（慢但可）、QA-06 设置入口。**修复中**：QA-02 打开「未知」（workerPort）。其余为 UI/UX/定位/配置新涌现，根因多待静态排查（吸取教训：先静态 review 再实机，不浪费用户时间）。
+> - 默认 100% 连续模式只挂载第 1–3 页；滚到底 4 次后仍显示 `页码 1 / 5`、`当前渲染 1-3 / 5`，第 4、5 页不可达。
+> - 顺时针旋转 90° 后第一页 canvas bbox 横向到 `x=-300`，画布明显越出页面容器；根因是 section 走 CSS rotate，而 PDF.js canvas 仍用未旋转 viewport。
+> - 顶部文件输入打开第二份 PDF 后，内容已变成 `reference-form.pdf`，Tab 仍只显示 `reference.pdf`；浏览器 File 的 path 为空，被现有去重条件误判为同一 Tab，点击 Tab 也只切换 store 标记，不切换 reader 文档。
 >
-> **批次状态更新（2026-08-14 PM 复核）**：QA-07~15 已全部修复或按设计收口（CHANGELOG `## 未发版` Fixed 段逐项有记录）；QA-16 MinerU 已默认、PaddleOCR 自部署无固定默认属合理设计。GUI 实机确认统一留用户 build 新 .app 后一并走查（见 QA-02 的 NOT_VERIFIED 收口）。
+> **用户确认的第一完成线**：先交付一个能长期实际使用的“单文档 FaroPDF”。一次只打开一份 PDF；必须安全打开、连续读到末页、正确缩放/旋转、选择复制、全文搜索、导航、恢复阅读位置，并在真实 Tauri/WKWebView 中运行。多文档 Tab、多窗口、批注、OCR、页面整理、表单、内容编辑和高级导出暂时隐藏，不参与第一版完成声明。
+>
+> **冻结线**：集成交付卡（CORE-01）关闭前，暂停新增或恢复任何高级 surface、视觉复刻、内容编辑、OCR provider、写入工具和多文档能力。冻结表示“代码保留、生产入口不挂载”，不是批量删除。
+>
+> **执行顺序（第一阶段严格串行）**：ISS-AUD-01 → ISS-SEC-01 → ISS-RDR-01 → ISS-RDR-02 → ISS-RDR-03 → ISS-RDR-04 → ISS-RDR-05 → ISS-CORE-01。2026-09-05 用户明确要求继续推进并授权多 Worker，因此只在 ISS-CORE-01 的验收债内并行 ISS-CORE-02/03/04；集成验证又涌现并收口 ISS-CORE-05（测试发现边界）与 ISS-CORE-06（拖选门禁坐标），全程未恢复任何高级 surface，也不替代用户实际材料试用。共享 `src/App.tsx`、`AppShell.tsx`、`ReaderCanvas.tsx`、`src/shared/**` 和全局 CSS 始终单 owner。ISS-CORE-01 关闭后，仍须先登记反馈并重新排序，才允许从 ISS-PERF-01 / ISS-OUT-01 / ISS-ANN-01 / ISS-DOC-02 中选择**一张**恢复；禁止预先并行推进。
+>
+> **完成口径三层纪律（DEC-204）**：任何卡关闭时必须区分「测试通过（jsdom/单测）」「Chromium 通过（dev/preview/Playwright）」「Tauri 真机通过（打包 WKWebView）」；Tauri/WKWebView 实机证据是最高行为事实，前两层不得单独支撑完成声明。
 
-#### 缺陷总览
+**当前队列（机读状态以本表与各卡 `- **状态**：` 行为准）**：
 
-| id | 现象 | 优先 | 主改动文件（推断） | 状态 |
-| --- | --- | --- | --- | --- |
-| ISS-QA-07 | 批注工具（高亮/下划线/删除线）出现在左上角，位置不对 | P1 | Toolbar / ContextToolbar / AnnotationToolbar CSS | [已修复 55364a1 2026-08-05] AnnotationToolbar.css 补 `position:relative` 定位祖先，印章浮层锚定工具条正下方 |
-| ISS-QA-08 | 批注有二级菜单、编辑没有（不一致） | P1 | Toolbar / commands.ts submenu | [已排查 2026-08-14，非 bug] 编辑引擎未实装（ISS-015 暂缓），disabled+tooltip 是正确 fail-closed |
-| ISS-QA-09 | 导出二级菜单很怪 | P1 | Toolbar / commands.ts | [已修复 55364a1 2026-08-05] 随 QA-12 launcher 去重，deliver 段回归纯导出工具 |
-| ISS-QA-10 | 填写签名没居中一致 | P1 | SignaturePanel / FormsPanel CSS | [已修复 b0e404b 2026-08-05] SignatureLibraryPicker 补 CSS + 两处居中手法对齐 |
-| ISS-QA-11 | 扫描与文本识别配置页结构混乱 | P1 | OcrPanel / OcrWorkspace / RightPanel | [已修复 d69e86f 2026-08-05] 独立状态区 OcrStatusStrip + 参数区视觉统一 + 右栏改「队列速览」去重 |
-| ISS-QA-12 | 扫描右侧加号按钮功能多/分类乱/与其他页重复 | P1 | ToolLauncherMenu（Toolbar 加号）/ commands | [已修复 55364a1 2026-08-05] 渲染层过滤 mode-*/view-pages，空段跳过；App.test 回归 3b389f5 补修 |
-| ISS-QA-13 | 设置页 UI 参照 Folia（当前选项背景光泽难看） | P1 | settings/*.css | [已修复 d4246e5 2026-08-05] 选中态改 accent 竖条 + 10% tint，去饱和色块 |
-| ISS-QA-14 | 关于界面参照 Folia（介绍 + 个人信息） | P1 | AboutSection | [已修复 d4246e5 2026-08-05] 扁平化 info-panel 行 + 作者区分隔线 |
-| ISS-QA-15 | 定位改「面向知识工作者」（去律师/卷宗） | P1 | README / package.json / 关于 / WelcomeScreen | [已修复 2026-08-14] package.json / README 定位行 / 关于 / WelcomeScreen 均已改；本轮清 README:65 最后一处「卷宗」；作者署名「杨卫薪律师」非定位文案保留 |
-| ISS-QA-16 | OCR endpoint 默认填 | P2 | defaults.ts | [已按设计收口 2026-08-05] MinerU 默认 `https://mineru.net/api/v4`；PaddleOCR 自部署 URL 各异，留空 + placeholder 属合理设计 |
-
----
-
-#### ISS-QA-07　批注工具出现在左上角（位置不对）　[P1][已修复 55364a1 2026-08-05]
-- 现象：批注工具（高亮/下划线/删除线）出现在窗口左上角，非工具栏批注 mode 的 L4 位置。
-- 待排查：Toolbar mode 段 / ContextToolbar（annotate L4）/ AnnotationToolbar 渲染挂载点 + CSS 布局；可能浮动/错位。
-- 验收：批注工具在批注 mode 的 L4 工具条位置，不浮在左上角。
-
-#### ISS-QA-08　批注有二级菜单、编辑没有（不一致）　[P1][已排查 2026-08-14，非 bug]
-- 现象：批注按钮有二级菜单（形状 submenu 等），编辑按钮没有。
-- 待排查：Toolbar annotate/edit mode 按钮的二级菜单注册（commands.ts submenu）；edit mode 是否应有 L4（文本/图像/链接/隐藏）。
-- 验收：批注/编辑入口的二级菜单行为一致（按 DESIGN，都有或都无）。
-- **排查结论（2026-08-14 PM）**：非 bug，是功能成熟度差异。`Toolbar.tsx:168-178` T 编辑按钮硬编码 `disabled` + `title="内容编辑引擎尚未接入"`（无 onClick，不切 mode），edit mode 5 命令（pdf-edit-content/add-text/add-image/add-link/redact）全 `availability:"planned"`（引擎未接入，依赖 ISS-015 PDF 直接编辑，暂缓）。批注有二级菜单/L4 因批注工具已实装（AnnotationToolbar highlight/underline/形状）；编辑无菜单因编辑引擎未实装——强行给 edit 加二级菜单会违反 fail-closed（给未实装功能伪造入口）。待 ISS-015 落地后 edit 自然获得菜单，一致性自动达成。当前 T 按钮 disabled+tooltip 已是正确 fail-closed，无需改代码。
-
-#### ISS-QA-09　导出二级菜单很怪　[P1][已修复 55364a1 2026-08-05，随 QA-12 去重理顺]
-- 现象：导出二级菜单视觉/结构怪。
-- 待排查：导出 submenu 注册 + 渲染；对照 PDF Expert 导出菜单。
-- 验收：导出二级菜单结构清晰，符合 DESIGN。
-
-#### ISS-QA-10　填写签名没居中一致　[P1][已修复 b0e404b 2026-08-05]
-- 现象：填写和签名 mode 内容/面板没居中，视觉不一致。
-- 待排查：FormsPanel / SignaturePanel 布局 CSS；签名预览/选择居中。
-- 验收：填写签名面板内容居中一致。
-
-#### ISS-QA-11　扫描与文本识别配置页结构混乱　[P1][已修复 d69e86f 2026-08-05]
-- 现象：OCR mode 配置页结构混乱。
-- 待排查：OcrPanel / OcrWorkspace / RightPanel（ocr-queue）结构；对照 PDF Expert OCR 面板。
-- 验收：OCR 配置页结构清晰（任务列表 + 参数 + 状态），符合 DESIGN。
-
-#### ISS-QA-12　扫描右侧加号按钮功能多/分类乱/与其他页重复　[P1][已修复 55364a1 2026-08-05]
-- 现象：扫描 mode 右侧加号按钮（ToolLauncherMenu）功能非常多，部分在其他页面也有、部分只此页有，分类不明确。
-- 待排查：ToolLauncherMenu（Toolbar.tsx:191 `+` 触发）命令清单；去重（与其他 mode 入口重复）；分类（扫描专属 vs 通用）。
-- 验收：加号按钮功能分类明确，无与其他页重复，职责单一。
-
-#### ISS-QA-13　设置页 UI 参照 Folia　[P1][已修复 d4246e5 2026-08-05]
-- 现象：设置页选项背景色带光泽，不好看。
-- 方向：参照 Folia 项目设置页 UI（memory `feedback_faropdf_folia_alignment`：FaroPDF 跟 Folia 对齐）。
-- 范围：`src/modules/settings/*.css` + SettingsPanel 布局。
-- 验收：设置页视觉与 Folia 一致（去光泽、简洁），符合 DESIGN。
-
-#### ISS-QA-14　关于界面参照 Folia　[P1][已修复 d4246e5 2026-08-05]
-- 现象：关于界面（介绍 + 个人信息）要参照 Folia。
-- 范围：AboutSection（settings about section）。
-- 验收：关于界面与 Folia 一致（介绍 + 作者信息），符合 DESIGN。
-
-#### ISS-QA-15　定位改「面向知识工作者」　[P1][已修复 2026-08-14，README:65 最后一处「卷宗」清除；作者署名保留]
-- 现象：当前定位「面向律师日常处理卷宗/证据/判决/合同/扫描材料」要改。
-- 改：全处「面向律师日常处理卷宗...」→「面向知识工作者」。
-- 范围：README.md / package.json description / 关于界面 / WelcomeScreen / 各 UI 文案（grep `律师|卷宗|证据|判决`）。
-- 验收：全处定位统一为「面向知识工作者」，无律师/卷宗字样。
-
-#### ISS-QA-16　OCR endpoint 默认填　[P2][已按设计收口 2026-08-05]
-- 现象：OCR provider endpoint 该默认填（用户只填 API key）。
-- 已做：MinerU endpoint 默认填 `https://mineru.net/api/v4`（固定官方，`defaults.ts:68`）；用户只填 API token。
-- 未做：PaddleOCR endpoint **无固定默认**（每用户从 aistudio.baidu.com/paddleocr/task 部署自己的 app，URL 各异），留空 + placeholder 提示「自部署 aistudio app URL」。
-- 来源：pdf-processor skill references（mineru-api-guide.md / paddleocr-api-guide.md）。
-- 验收：MinerU endpoint 默认填（用户只填 token）；PaddleOCR placeholder 提示自部署。
-
----
-
-## v0.2.x 实机回归批次 3（2026-08-15，QA-02 收口同轮发现）
-
-> 来源：用户实机（打包 WKWebView）验证 QA-02 修复后的新反馈：「能看了，但渲染成模糊图片、内容没法选中和复制」。
-
-### ISS-QA-24　真机文字选不中三层修复 +「真实拖选」门禁　[P1][代码已完成 2026-08-15，真机待验]
-
-- 现象：ISS-QA-18 文字层落地、产物层断言全过后，用户真机（打包 WKWebView）仍反馈「无法选中文字层」。产物层诊断一切正常（38 span / user-select auto / cursor text / 程序化框选成功）——诊断与现象矛盾。
-- 盲区定式（本轮核心方法论）：**程序化 Range 选区不经过 hit-testing / user-select / pointer-events**——它证明「DOM 里有可选文本」，不证明「用户鼠标真能选」。凡是「能不能选中」类验收必须走真实鼠标事件路径（CDP）。
-- 三个确定性缺陷（本地证据 + 排除法，见 DEC-201）：
-  1. `handlePageClick` 在 single/double 模式把整页 click 当翻页——拖选松手必触发 click→翻页销毁选区，点文字也翻页（默认 continuous 不受影响，single/double 必现）。
-  2. `usePdfTextSelection` 监听 selectionchange 每次都 setBounds → AppShell 全树重渲染，拖动中每 mousemove 一次——真机 WKWebView 大文档下拖选卡顿/「选不动」。
-  3. `.pdf-text-layer` 未显式声明 user-select——规范里 auto 在祖先为 none 时计算为 none，宿主全局样式/引擎继承差异可致选不中（防御性）。
-- 修复：handlePageClick 双守卫（selection 非空 return + target 在文字层内 return）；拖选期间（mousedown→mouseup）抑制 selectionchange setState + 值等价跳过 + collapsed/0×0 清 null（顺带修工具条残留）；`.pdf-text-layer` 与 span 显式 `-webkit-user-select/user-select: text`；上轮 z-index 防御（canvas/page-container z:0）一并入库。
-- 门禁升级：`verify:prod-render` 新增「真实拖选」断言（CDP mouse.down→分步 move→up 原生选择路径，实跑 387 字符）；ReaderCanvas 翻页守卫单测 3 条。
-- 验证：全量 1504 单测 / test:e2e 8 / verify:reader-e2e / verify:prod-render（含新拖选断言）/ lint / typecheck 全绿。**真机 WKWebView 待用户确认**（硬刷新 + 新构建）。
-- 残留：若真机仍选不中 → 要 devtools Elements（`.pdf-text-layer` span 是否存在）+ Console 红字；下一个怀疑方向是 WKWebView 特异行为（wry drag-drop 拦截已查证无据，见 DEC-201 排除记录）。
-
-### ISS-QA-22　侧栏批注删除入口　[P1][已完成 2026-08-15]
-
-- 现象：AnnotationSidebar 只有跳转和高亮，没有删除入口；用户要删批注只能走侧栏外路径（不直观）。
-- 实现：AnnotationRow hover 显示 Trash2 按钮 + native confirm + onDeleteAnnotation 回调 → App.tsx 调 AnnotationService.deleteAnnotation 并过滤本地列表。Hover 用 `:has(:hover/:focus-visible)` 选择器避免暴露给屏幕阅读器。
-- 验证：单测 2（点击触发 + 未传回调不渲染）；全量 1501 单测。
-
-### ISS-QA-23　Overlay→Sidebar 滚动闭环　[P1][已完成 2026-08-15]
-
-- 现象：ISS-QA-21 实现「sidebar→glyph」滚动，但反方向（点 glyph→sidebar）缺——点 overlay 批注时 sidebar 行被选中但如果不在视口需要滚屏找。
-- 实现：AppShell sidebarClickRef effect 双 RAF 内同时 `[data-annotation-id]` glyph + `[data-annotation-row-id]` sidebar 行都 `scrollIntoView`（try/catch 适配 jsdom）。
-- 验证：单测 spy scrollIntoView 收到 ann-page1 命中；全量 1501 单测。
-
-### ISS-QA-21　侧栏批注点击闭环（跳页 + 选中 + 滚位置）　[P1][已完成 2026-08-15]
-
-- 现象：AnnotationSidebar 列表点批注只更新 active 状态、不跳页、不滚位置；跨页批注需手动翻页才看到高亮。
-- 实现：AppShell `sidebarClickRef` 合成回调——跳页（reader.setCurrentPage）+ 选中（setActiveAnnotationId）+ scrollIntoView 滚到 glyph。Overlay 5 类 glyph 加 `data-annotation-id` 供选择器定位；双 RAF 等 React 提交。jsdom try/catch（无 scrollIntoView）；真机/产物 chromium 生效。
-- 验证：单测「点击 Sidebar 跨页批注 → 同步跳页 + active 联动」断言 `reader.setCurrentPage(2)` 被调 + sidebar 行 active；全量 1498 单测。
-- 关联：AnnotationOverlay 已有的 is-active 视觉态（被本卡自然激活）。
-
-### ISS-QA-20　全局键盘快捷键（搜索/命中）　[P1][已完成 2026-08-15]
-
-- 现象：搜索只可点鼠标，键盘用户需切回鼠标点搜索框/下一个命中按钮，效率低。
-- 实现：`useGlobalHotkeys` hook 在 AppShell 挂载：⌘/Ctrl+F 聚焦搜索（Shift 不触发，留浏览器「页面内查找」语义）；⌘/Ctrl+[ ] 切命中（接 search controller selectPreviousHit/NextHit）；Esc 关搜索面板；input/textarea/contenteditable 内不拦截（避免编辑冲突）。Toolbar 搜索框补 `toolbar-search-input` testid。
-- 验证：单测 5（⌘F 聚焦 / Ctrl+F 同效 / Esc 任意上下文 / ⌘[ ] 切 / 可编辑跳过 + ⌘⇧F 不触发）+ `verify:prod-render` 真实 UI ⌘F 断言 + 全量 1497 单测。
-- 后续候选：⌘O 打开 / ⌘S 保存当前文档副本 / ⌘1-9 跳转页 / 方向键长按翻页。
-
-### ISS-QA-19　搜索高亮为文字 chips 占位（无真实坐标）　[P1][已完成 2026-08-15]
-
-- 现象：搜索命中在页面上显示为文字标签列表（「搜索命中：xxx」），不是 PDF 阅读器应有的坐标高亮矩形。
-- 实现：`computeTextItemRects`（search 模块纯函数：pdfjs text item transform/width/height → pt 域包围盒，y 翻转左上原点）→ `LoadedPdfDocument.findTextRects` → controller → `ReaderCanvas.PdfPage` 按 `pt × zoom` 渲染 `.page-search-rect`（`--selection` 30%，z-index 垫文字层下）。v1 item 级矩形，跨 item 命中不画（仍进结果列表）。
-- 验证：单测（几何翻转/大小写/缺几何）+ e2e 真 pdfjs（pt 界内）+ prod-render 真实 UI（搜索 MUTUAL → 1 个 771×38px 矩形）+ 全量 1492 用例。
-- 后续候选：字符级矩形（pdf.js viewer 推进算法）；active 命中矩形差异化样式。
-
-### ISS-QA-17　Retina 屏渲染模糊（渲染成低清图片）　[P1][已修复 2026-08-15]
-
-- 现象：打包真机（Retina）页面渲染模糊如低清截图。
-- 根因：`renderPageToCanvas` 把 canvas backing store 按 CSS 像素 1x 渲染，`devicePixelRatio=2` 的 WKWebView 把位图拉伸显示（chromium 门禁默认 DPR=1 复现不了）。
-- 修复：backing store × devicePixelRatio + pdfjs render `transform: [dpr,0,0,dpr,0,0]`，CSS 尺寸钉 viewport；`verify:prod-render` 门禁新增 DPR=2 场景断言（backing = css × dpr），此 bug 类机械拦截。
-- 验证：本地 DPR1/DPR2 双场景 PASS（backing 2056 = 1028×2 + 像素非空）；真机确认留用户（新包已含）。
-
-### ISS-QA-18　阅读区无 pdfjs 文字层 DOM → 无法选中/复制　[P1][已完成 2026-08-15，真机走查留用户]
-
-- 现象：真机页面内容无法选中和复制（canvas 是位图，无文本可选）。
-- 根因（静态诊断）：阅读区只渲染 canvas + 文字层状态徽标，**pdfjs TextLayer（透明 span 层）从未渲染**；`TextSelectionToolbar` / `usePdfTextSelection`（ISS-061 阶段 2，AppShell.tsx:296 监听 workspace__main 选区）在等一个不存在的文字层——此前单测/组件测试用 mock DOM 覆盖，真机从未可用。
-- **实现（2026-08-15）**：`pdfReaderService.renderTextLayer`（pdfjs legacy `TextLayer` + `streamTextContent` 流式；`--total-scale-factor` = viewport.scale，与 canvas CSS 尺寸同域，Retina backing 的 DPR 放大不影响本层）→ `useReaderController.renderTextLayer` → `AppShell` → `ReaderCanvas.PdfPage` 在 canvas 上叠 `.pdf-text-layer`（zoom/rotation 重渲 + abort 跟随；`textLayerStatus=available` 才渲染；失败 console.warn + 清空 fail-closed）。CSS 对照 pdf.js 官方 `.textLayer` 裁剪（透明文字 + `::selection` 用 `--selection` 35% tint）。
-- 验证（断言深度）：`verify:reader-e2e` 加 TextLayer 断言（chromium 真 Worker：16 span + sampleText 非空）；`verify:prod-render` 加**真实 UI 程序化框选**断言（build 产物：38 span，`window.getSelection()` 取到「MUTUAL NON-DISCLOSURE AGREEMENT」，DPR1/DPR2 双场景）；typecheck / lint / 全量 1496 单测全绿。真机选中 + 浮动工具条（高亮/复制）走查留用户。
-- 关联：ISS-061（工具条自此有真实选区可用）、ISS-QA-02（legacy 构建 + DPR 修复是前置）。
-
----
-
-## ISS-VERIF-01　verification gate 机械门禁补齐　[P1][已完成 2026-08-14，DEC-198]
-
-> 2026-08-05 AGENTS.md「自测纪律 + 验证体系」规范落了，但机械门禁一半不存在：`verify:ui-layout` 已随公开仓库准备被删（`02b07aa`）、ci.yml 从未上 main、`verify:reader-e2e` / etv 待建、`verification-gate` skill 未 symlink、worker 默认 verify 注入缺 e2e。本卡补齐机械层，让规范可执行。
-
-- **已落地**：
-  - [x] `scripts/verify-reader-e2e.mjs` + `npm run verify:reader-e2e`：自起 dev server + chromium 真 module Worker（QA-02「jsdom 过、真机崩」层拦截器），实跑 PASS（`textLayerStatus="available"` + corrupt 抛 `InvalidPDFException` + exit 0 + 端口清理）。
-  - [x] `scripts/etv-faropdf.mjs` + `npm run etv:dev` / `etv:run`：CDP 直连真机门禁 v1（app-boots 断言 + 截图存档），连不上时明确失败 + 降级指引（不静默跳过）。
-  - [x] `.github/workflows/ci.yml` 上 main：`test` job（typecheck + lint + test:e2e + build）+ `reader-e2e` job（chromium 真 Worker + failure artifact）。
-  - [x] `.claude/skills/` symlink 补 `verification-gate` + `cross-agent-coordination`；AGENTS.md 触发表加 verification-gate 行。
-  - [x] AGENTS.md 自测纪律 / 验证体系两节命令表改为真实存在命令，标注 `verify:ui-layout` 已移除。
-  - [x] legal-skills `spawn-worker-deps.sh` 默认 verify 注入加 `test:e2e`（`grep -qx` 守卫）+ SKILL.md 同步；`test-spawn-worker-deps.sh` 7/7 PASS。
-- **残留（后续，不阻塞推进）**：
-  - [x] CI 首跑验证（2026-08-14 完成：第 1 跑抓出 ocr-e2e 硬编码 `/opt/homebrew/bin/node` 的环境假设 bug，`05ea72e` 修复后第 2 跑 run 31806377855 双 job 全绿）。
-  - [x] 全量 vitest 退出悬挂修复（2026-08-14 DEC-199：harness effect↔dispatch 无限循环，补查重守卫；3 条被掩盖的过期断言同步修复），CI 已从 `test:e2e` 子集扩回全量 `pnpm test`。
-  - [ ] etv WKWebView 链路依赖 wry 修复 `WEBKIT_INSPECTOR_SERVER`（DEC-196）；期间 etv 作可选层，真机以 `tauri build` 产物手测 + `verify:reader-e2e` 证据链为准。
-- **验证证据**：`verify:reader-e2e` PASS / `lint` 0 error / `typecheck` 过 / `test:e2e` 7/7（2026-08-14 实跑）。详见 DEC-198。
-
----
-
-## 当前唯一推进序列（PDF Expert 功能框架对应）
-
-2026-07-30 用户明确调整验收目标：不要求像素级或一比一视觉复刻；PDF Expert 只作为信息架构和功能映射参考。P0 改为“入口与真实模块一一对应、写入结果可验证、未实现能力 fail-closed”。accepted-golden、截图补采和视觉 diff 保留为非阻塞质量项，不再阻塞 M3～M5 的功能推进。
-
-| 顺序 | 阶段 | 状态 | 进入条件 | 交付 |
-| --- | --- | --- | --- | --- |
-| M0 | 上下文纠偏 | 已完成 | 无 | raw capture 重新分类；DESIGN/ARCH/TASKS/DEC 统一；实现映射和门禁 |
-| M1 | 规范化重采集与量测 | 可选/暂缓 | 用户不要求像素一致 | 固定 fixture/主题/窗口；窗口 crop；bbox；accepted-golden |
-| M2 | 视觉验证器 | **73 项 measured 几何/密度/语义门禁已完成（2026-07-28）**；accepted-golden 图像回归待 M1 | measured reference 可用 | 分层/横向/页面/G05 编辑大纲与中央画布/页卡/搜索双栏几何 JSON + surface 语义断言 + 非零失败码 |
-| M2.1 | 状态机与验证器纠偏 | **已完成（2026-07-28，Codex；独立 S4 PASS）** | G01–G05 measured 证据和失败基线可用 | `T 编辑`/页面管理已拆分；批注默认 panel、L2/L3/L4 与 surface 语义已校准 |
-| M2.2 | Shell 层级、密度与画布几何纠偏 | **已完成（2026-07-28，Codex；独立 S4 PASS）** | G01/G02/G03/G05 measured + 当前 actual 肉眼复核 | 重建 L3 分组；校准中性深色壳层、按钮间距、单页与编辑大纲几何；页面管理接真实缩略图；验证器新增横向/页面/页卡/搜索门禁 |
-| M3 | 页面管理纵向闭环 | **核心行为 + 页面剪贴板已闭环；剩余为视觉优化** | 功能契约和真实 PDF fixture | 真实缩略图、选择/多选、拖拽、删除、旋转、撤销、导出与重开、**复制/粘贴（DEC-195）** 已通过；剩余为真实页面尺寸标签、响应式断点和 EditModeGridView 历史清理 |
-| M4 | Shell / Sidebar / RightPanel 分域接线 | **shape-style、页面书签已 behavior-complete；其余 surface 继续推进** | 不依赖 accepted-golden | 每个可见入口接真实 state/controller；planned 入口显式禁用 |
-| M5 | forms/export/OCR/异常态补齐 | 进行中 | 不依赖 capture | forms/export/OCR 逐项以真实产物、round-trip 和错误态验收 |
-
-### 待补齐清单（2026-07-24 盘点）
-
-以下是本会话推进过程中发现的所有未完成项，按类型集中标注。任何 worker/agent 接手前先读本清单确认自己领的不是已完成或被阻塞的项。
-
-**A. 补采集（缺图，需桌面 GUI）**
-
-| id | surface | 阻塞谁 | 入口 | 备注 |
-| --- | --- | --- | --- | --- |
-| ISS-NEW-N-THUMB | 左栏 Sidebar 缩略图列表 + 当前页高亮 | P05/M4 thumbnails | `docs/TASKS.md` ISS-NEW-N-THUMB 子卡 | G02 是整页页面管理网格，不是左栏缩略图，不能替代 |
-| ISS-NEW-N-SEL | text selection 浮动工具条 | TextSelectionToolbar 实现 | `docs/TASKS.md` ISS-NEW-N-SEL 子卡 | R07 与 2026-07-24 真实文字层拖选均无浮条，仍缺可复现触发路径 |
-| ISS-NEW-N-CROP（L3 全展开） | L3 工具栏全展开 + 菜单栏 window crop | L3 自适应断点精确值 | `docs/TASKS.md` ISS-NEW-N-CROP 子卡 | `N-CROP-L3-SEARCH` 已补完整 L3 + 搜索双栏 measured crop；菜单栏仅在含桌面背景的 raw 中可见，仍待 M1 统一 |
-| M1 全量重采 | read/thumbnails/annotate/edit 的 accepted-golden | M2 容差收紧、visually-verified 验收 | `docs/TASKS.md` ISS-NEW-M M1 | 当前 accepted-golden 为 0；M2 用 measured 暂代 |
-| OCR 专属采集 | OCR 右面板真实状态（非 R10 modal） | P03 OCR 5 段规格定义 | `docs/TASKS.md` ISS-NEW-N-P03 | G01-G05 未覆盖 OCR surface |
-
-**B. 补规格（目标态定义不清，不能直接写代码）**
-
-| id | 问题 | 阻塞谁 | 入口 | 备注 |
-| --- | --- | --- | --- | --- |
-| P03 OCR 5 段 | "5 段"具体哪 5 段、次级工具条挂哪个 L3 段都没定 | P03 实现 | `docs/TASKS.md` ISS-NEW-N-P03 | 代码库无对应交互（ModeSecondaryToolbar 是扁平按钮非 popover） |
-| P05 状态机拆分 | "编辑"（单页文本编辑画布）vs"页面管理"（页面网格）是两个独立状态，但代码曾合成一个 `pages` mode | P05/M3 实现 | `docs/TASKS.md` ISS-NEW-N-P05 + `measurements.json` state_machine_note | **2026-07-28 已落地：`edit` 保持单页 ReaderCanvas 并显示编辑 L4；`pages` 单独挂载 PageOrganizerWorkspace；P05 错误规格已关闭。** |
-
-**C. 补代码（证据已足够，待实现）**
-
-| id | 问题 | 入口 | 备注 |
-| --- | --- | --- | --- |
-| M3 页面管理闭环 | 页面剪贴板复制/粘贴、真实页面尺寸标签和更多异常态 | `docs/TASKS.md` ISS-NEW-M M3 | 核心重排/旋转/删除/撤销/导出已闭环，剩余入口已 disabled，不再被截图门禁阻塞 |
-| M4 剩余 surface | thumbnails / outline / annotations 与 signatures / stamps 等仍需逐项行为复核；shape-style、bookmarks 已完成行为闭环 | `docs/TASKS.md` ISS-NEW-M M4 | 用真实 state/controller 验收；视觉只作非阻塞优化 |
-| M5 功能闭环 | 表单真实 fixture round-trip、Tauri GUI 错误态 | `docs/TASKS.md` ISS-NEW-M M5 | OCR 本地真实 pipeline 与导出产物已验证；继续补表单和异常态 |
-
-**D. 补验证/复核（已有产出但需人工或独立审计）**
-
-| id | 问题 | 入口 | 备注 |
-| --- | --- | --- | --- |
-| measurements.json 3 处分歧 | 左栏 211 vs ~272、右栏 x800/w480 vs x900/w380、card.x 51 vs ~69 | `measurements.json` 各 surface 的 `measurement_review_2026_07_24` | **2026-07-28 已将复核值 272、900/380、69/175/66 写入 canonical 字段，并把原值保存在 `disputed_original`；M1 仍需独立复核** |
-| M2 accepted-golden 扩展 | measured 层已按 L2/L3/L4 + surface 语义通过；尚无图像级 golden diff | `scripts/verify-pdf-expert-visual.mjs` | 2026-07-28 两套 Playwright 门禁 exit 0；M1 准入 golden 后再加入图像回归，不跨 surface 借宽度 |
-| P01/P02/P04/P06 实机确认 | active 蓝/modal/网格视觉未做实机截图确认 | `npm run dev` 手动 | M2 当前覆盖 L2/L3/L4 几何 + read/annotate/edit/pages 语义，不覆盖这些面板的像素/交互 |
-| readerReducer.test.ts | 用户未提交修改（可选链 `?.`），lint 报 prefer-const | `src/modules/reader/readerReducer.test.ts` | 非本会话工作，ISS-NEW-M 明确不触碰；留用户处理 |
-| Vitest 全量退出悬挂 | `npm test -- --run --reporter=dot` 大量用例继续输出、未见失败，但随后超过 90 秒无新输出且不退出 | 测试基础设施 / open handles | **已修复 2026-08-14（DEC-199）**：根因非 open handles，是 `AppShell.test.tsx`「L2 tab 上移」测试 harness 的 `useEffect(openTab, [store])` 无查重守卫 → OPEN_TAB 每次生成新 tab + 新 state → effect↔dispatch 无限循环（React act 队列微任务死循环，worker CPU ~85% 永不退出）。补查重守卫后全量 136 文件 / 1495 用例 ~70s 正常退出；同时暴露并修复 3 条被悬挂掩盖的过期断言（QA-12 launcher 去重后未更新）。CI 已扩回全量 `pnpm test` |
-
-### PDF Expert 阶段并发权
-
-文档整理完成只表示 worker 能获得一致上下文，不表示 UI 已具备并行实现条件。并发必须同时满足“前置阶段完成、证据准入、验证器可失败、文件范围不重叠”四项条件。
-
-| 阶段 | 并发权 | 约束 |
+| 任务 | 状态 | 依赖 / 解冻条件 |
 | --- | --- | --- |
-| M1 | 单一证据 owner | 只采集、量测和准入 golden；不得修改或并行实现 `src/**` |
-| M2 | 单一 foundation owner | 先建立统一视觉验证器，避免各 surface 自建不同阈值 |
-| M3 | 单一纵向闭环 owner | 页面状态、拖拽重排、PDF 写回和重开验证由同一 owner 收口 |
-| M4 | 条件式并行 | 仅目标 surface 已有 accepted-golden 且 allowed files 不重叠时拆分；全局布局只允许一个 owner |
-| M5 | 条件式 Wave | forms/export/OCR/异常态按独立工作流拆分；共享契约、AppShell 和写回链路不得并行争抢 |
+| ISS-AUD-01 | DONE | 无前置（2026-08-29 PM 验收通过，合并 `8323ec7`） |
+| ISS-SEC-01 | DONE | 2026-09-04 新构建 WKWebView 实机成功打开并渲染受控 PDF；安全 factory/CSP/恶意 fixture 门禁保持通过 |
+| ISS-RDR-01 | DONE | 前置安全卡已交付（2026-08-30 PM 验收通过合并,红灯基线转绿;WKWebView 实机滚动 NOT_VERIFIED 留用户） |
+| ISS-RDR-02 | DONE | 上一张卡已关闭（2026-08-30 PM 验收通过合并 c182242,红灯 geometry 探针转绿;缩略图真实比例一项见卡内披露,WKWebView 实机 NOT_VERIFIED） |
+| ISS-RDR-03 | DONE | 上一卡已关闭（2026-08-30 PM 验收通过合并 4b19458,fixture A/B partial 聚合 e2e 实测;PM 证据块见卡内） |
+| ISS-RDR-04 | DONE | 上一卡已关闭（2026-08-30 PM 验收通过合并 86fd860,lifecycle 红灯探针转绿+PM 补跑 cargo check;三失败探针全转绿;WKWebView 实机 NOT_VERIFIED） |
+| ISS-RDR-05 | DONE | 上一卡已关闭（2026-08-30 PM 验收通过合并 559a01a;1662 用例+43 e2e 全绿;Tauri 实机入口项归 CORE-01 dogfood） |
+| ISS-CORE-01 | DELIVERED | 2026-09-04 单一 ReadingShell、严格 surface gate、真实缩放/双栏挤压及 WKWebView 文字层修复已交付；待用户实际材料持续试用后关闭 |
+| ISS-CORE-02 | DONE | 严格 lint 基线恢复；集成 `8175daa` |
+| ISS-CORE-03 | DONE | 8 场景 ETV 取证与 inspector/product/infra 分类落地；集成 `5bc2bf6`、`28844a9`、`9377054` |
+| ISS-CORE-04 | DONE | 无 updater 私钥的本地 `.app` 构建入口与 sidecar 快照归属落地；集成至 `cf6f4de` |
+| ISS-CORE-05 | DONE | Vitest/Node 测试发现边界收口；集成 `41c9e74`，总入口真实运行 1603 + 85 + 61 条测试 |
+| ISS-CORE-06 | DONE | 真实拖选 helper 改为滚动收敛后重算 bbox；集成 `e20797e`，matrix 2 隔离三遍与全量 e2e 通过 |
+| ISS-CORE-07 | REVIEW | 本地候选已按 CORE-08 采用，待可见窗口实测，CORE-01 和冻结线不变 |
+| ISS-CORE-08 | REVIEW | 恢复与首轮采用已验，增量候选通过本机验证，保留 CORE-01 试读 |
+| ISS-CORE-09 | REVIEW | 适宽、手动步进、整页和旋转通过浏览器与隐藏 WKWebView 验证 |
+| ISS-CORE-10 | REVIEW | 默认倍率输入和最近文件读回已验证 |
+| ISS-CORE-11 | REVIEW | 换卷后可取消，已复测大文件解析期间的取消 |
+| ISS-CORE-12 | REVIEW | 先完成阅读、查找、定位、回读的完整体验 |
+| ISS-CORE-13 | REVIEW | 统一桌面选择文件入口，补齐最近文档与首页体验 |
+| ISS-CORE-14 | REVIEW | 左侧本机书签与 PDF 内部页间跳转，沿同一文档导航 |
+| ISS-CORE-15 | REVIEW | 修复复搜紧接回车的时序问题，清除末页调试占位和受限存储阻断 |
+| ISS-CORE-16 | REVIEW | 单文档设置只呈现有效选项，最近记录可管理，快捷键可发现 |
+| ISS-CORE-17 | REVIEW | 放大后回读及重开回到同一段落，保留纸面位置 |
+| ISS-CORE-18 | REVIEW | 以 Suit Agent 蓝色点阵统一首页、阅读工具、设置和反馈 |
+| ISS-CORE-19 | REVIEW | 恢复依赖预定义字符映射的中文正文与全文检索 |
+| ISS-CORE-20 | REVIEW | 点阵阅读页批注、汇总与页面整理，安全另存并重开复核 |
+| ISS-OSS-01 | REVIEW | 已核本机源码与试用候选，许可未变，公开发行未授权 |
+| ISS-PERF-01 | BLOCKED | 集成交付卡关闭 + 用户反馈后单选恢复 |
+| ISS-ENG-01 | BLOCKED | 集成交付卡关闭后 |
+| ISS-OUT-01 | FROZEN | 集成交付卡关闭 + 用户反馈重排 |
+| ISS-ANN-01 | FROZEN | 集成交付卡关闭 + 用户反馈重排 |
+| ISS-DOC-02 | REVIEW | 同窗多文档、独立会话与点阵图标已在本机验收。跨窗口仍冻结 |
 
-当前优先项（2026-07-30 更新）：**M5 异常态四项全部 behavior-complete 并合并**（文件损坏 DEC-192 + 密码 PDF DEC-193 + 权限不足/OCR 失败 DEC-194，PR #70/#72/#73/#74 已 merge）。M5 主线收口，进入收尾与下一阶段规划。M1/ISS-NEW-N 截图补采仍为可选视觉优化；后续任务以 `ready / partial / planned` 功能状态和真实产物为主证据，不再因 accepted-golden 为 0 停止实现。
+### 旧代码资产判定协议（每张实现卡开工前必做）
 
-### 状态词统一
+后续 Agent 不得假设“已有文件很多，所以应继续接线”，也不得假设“曾出过问题，所以全部重写”。对受影响模块逐项写回以下四类之一：
 
-- `skeleton`：组件或静态外观存在。
-- `wired`：入口与真实 state/controller 连接，无 noop。
-- `behavior-complete`：真实 PDF 结果可保存/导出并重开验证。
-- `visually-verified`：在 behavior-complete 基础上通过 accepted-golden。
-- `geometry-verified` 只是验证标签，不代表视觉完成。
+| 分类 | 判定证据 | 处理方式 |
+| --- | --- | --- |
+| `KEEP` | 纯函数/服务边界清楚，受控 fixture 的结果或 PDF round-trip 可复现 | 保留；只补缺失集成测试，不改公共语义 |
+| `ADAPT` | 算法结果可信，但状态所有权、入口或 adapter 错误 | 保留内核，换到新的 DocumentSession/OpenCoordinator/SavePort 上 |
+| `REPLACE` | 核心不变量错误，真实行为已反证，继续打补丁会保留双重真值 | 先用 characterization test 固定失败，再替换实现 |
+| `FROZEN` | 不属于单文档第一完成线，或只有 UI/单测、没有真实行为证据 | 代码不删、入口不挂载、不得宣称完成；用户反馈后再决定恢复或淘汰 |
 
-当前 accepted-golden 为 0，因此没有任何 PDF Expert surface 可以按“高保真”关闭。
+判定必须引用代码路径和验证证据；commit 数量、历史 DEC、自报或“测试很多”都不能单独证明可复用。任何删除旧模块的动作另开任务并要求引用迁移证据，本轮不做大规模清仓。
 
-## 活跃任务
+### ISS-AUD-01　恢复任务源、文档真值与 doc-curator 机械门禁　[P0][DONE 2026-08-29]
 
-本节含少量尚未机械迁移的历史完成卡。`状态：已完成`、`✅` 或所有验收均勾选的卡片只作历史记录，不是可领取任务；Agent 只能领取明确写为“待开始 / 进行中 / 部分完成”且仍有未勾选验收项的卡片。PDF Expert UI 例外：即使旧卡写“已完成”，仍须服从上方 M0–M5 和 ISS-NEW-M 的重新验收。
+- **状态**：DONE（worker-aud 交付，PM 验收通过：scan 全量 `ok=24 hard=0` 复核、无代码越界、改动由 PM 代提交 `12b19e5`，合并 main `8323ec7`。遗留 follow-up：doc-curator 上游 3 处工具 bug 补丁待 legal-skills 仓修复——见验收证据「工具侧披露」）
+- **类型**：上下文治理 / 阻塞后续 Agent 正确领取任务。
+- **目标**：让 `docs/TASKS.md` 再次成为唯一、可机械验证、不会误导 Agent 的当前任务源；把“测试通过”“Chromium 通过”“Tauri 真机通过”分开表述。
+- **非目标**：不改任何功能代码；不重构任务体系结构；不触碰 ISS-SEC-01 的安全升级范围；不批量重编号历史决策。
+- **已确认根因 / 输入证据**：
+  - `.claude/skills/doc-curator/config/faropdf.local.yaml` 缺 `schema_version: 2`，`context_sync.enabled` 和 `markdown_link_broken.enabled` 也缺失；全量 scan exit 1，业务 checker 全部失败闭合。
+  - 旧 `ISS-T01 ~ T12` 仅有一张表，无完整合同；原 `## 活跃任务` 为空，却有大量完成卡残留。
+  - ROADMAP 仍写 2026-07-30；M3/M5、页面剪贴板、自动更新、真实尺寸、Tauri 下载、文字选择在 README/ROADMAP/TASKS/ARCHITECTURE/DESIGN 中互相冲突。
+  - DECISIONS 缺 DEC-060/122/138，重复 DEC-005/134/196，索引漏 DEC-201，且 CHANGELOG 仍引用已被 DEC-186 取代的 DEC-185。
+- **允许范围**：`.claude/skills/doc-curator/config/faropdf.local.yaml`、`README.md`、`docs/TASKS.md`、`docs/ROADMAP.md`、`docs/ARCHITECTURE.md`、`docs/DESIGN.md`、`docs/DECISIONS.md`、必要的 `CHANGELOG.md` 引用纠偏。
+- **禁止范围**：`src/**`、`src-tauri/**`、依赖与锁文件、任何功能修复；禁止为了补连续编号而凭空编造历史决策。
+- **推进步骤**：
+  1. 按 doc-curator v2 schema 修配置，显式启用 required checkers、task source contract、active zone 和 `decisions-id-unique`。
+  2. 把当前任务区固定为本节；历史完成卡迁入 DECISIONS 归档或保留最短索引，冻结卡不得混入 READY 队列。
+  3. 从 Git 历史核对缺失/重复 DEC；能恢复则恢复 canonical 标题，不能恢复则写明确 tombstone / supersede 关系，不直接批量重编号。
+  4. 以实际 Tauri/WKWebView 证据为最高行为事实，统一 README/ROADMAP/ARCHITECTURE/DESIGN/CHANGELOG 的完成口径。
+- **验收**：
+  - [x] doc-curator 全量 scan 与 `--only context-sync --working-tree` 都真实执行，无配置 hard；未启用 checker 不得伪装 PASS。（exit code 见验收证据）
+  - [x] TASKS 中每张 READY/IN_PROGRESS 卡都有目标、非目标、依赖、allowed/forbidden files、停止条件、行为验收和证据载体。（当前无 READY/IN_PROGRESS 卡；串行链各卡已按同字段补齐，解冻即受合同检查）
+  - [x] `rg '^### ISS-' docs/TASKS.md` 的当前活跃区只返回真实可领取卡；旧完成卡不再被 Agent 误领。
+  - [x] DEC 连续性、唯一性、引用同步均有可复查结果；未解决项保持 hard/blocked，不掩盖。
+- **停止条件**：如果缺失 DEC 无法从 Git 历史判定，不猜测正文；记录阻塞标记和候选来源，交用户决定。（本次 DEC-060/122/138 均已从 git 历史判定，无需触发）
+- **交付物**：
+  1. doc-curator 配置升 schema 2（`faropdf.local.yaml` + worktree 镜像 `chore-iss-aud-01.local.yaml`），启用 5 项必需 checker + 任务源合同 + 三区 residue + `decisions-id-unique` + `context_truth` 索引范围门禁。
+  2. TASKS.md 三区重组：活跃区 13 张卡（1 张待验收 + 9 张阻塞待解锁 + 3 张冻结），暂缓区保留 5 张 P2 调研卡，归档区承接全部历史批次最短索引（全文由 git 历史 `a7caf82` 版本与 DECISIONS 承载）。
+  3. DECISIONS.md：DEC-060 撤销型 tombstone、DEC-122/138 从 git 恢复最小正文、DEC-005 误编降附记、DEC-134 去重、DEC-196 两段合并、主题索引补 DEC-201、新增 DEC-204。
+  4. README 两处口径纠偏（自动更新分层表述、阅读位置恢复接线说明）；ROADMAP 三处（恢复页码改未完成、Playwright 口径、§5.1 导出下载口径注）；CHANGELOG 复核后无需改动（DEC-185→186 取代标注 83a2bdf 已落）。
+- **验收证据**（真实执行，2026-08-29，worktree `chore-iss-aud-01`）：
+  - `bash .claude/skills/doc-curator/scripts/scan.sh --repo .`（全量）：**exit 0**，summary `ok=24 hard=0 adaptive=0 soft=0`。关键 ok：config-contract（schema=2，source=skill-local-profile）、task-source-contract（识别 10 个有状态任务，检查 10 张需完整合同的任务卡）、decisions-id-unique（204 个决策标题 ID 均唯一）、decisions-dec-numbering-continuous（连续无跳号）、decisions-iss-archive-ascending、context-truth-index-sync（decisions-index-range 一致：最大编号=204）、markdown-link-broken（36 文件 / 3 本地链接 / 0 broken）、active-zone-residue（三区无同号残留）、context-sync-decision、dec-ref-sync（DEC-185 引用行已在 DEC-186 取代后同步）。
+  - `bash .claude/skills/doc-curator/scripts/scan.sh --repo . --only context-sync --working-tree`：**exit 0**，summary `ok=2 hard=0 adaptive=0 soft=0`（working-tree 5 文件 / +226 / −1811 churn 2037 → 体系性改动已同步 `docs/DECISIONS.md 已记决策`）。
+  - `rg '^### ISS-' docs/TASKS.md`：共 18 条 = 活跃区 13 张（1 张待验收 + 9 张阻塞待解锁 + 3 张冻结，全部真实排队卡）+ 暂缓区 5 张（ISS-015/025/056/057/058，标题带 [P2][暂缓]，不可领取）；归档区无 H3 卡，历史完成卡不再出现。
+  - DEC 唯一性/连续性由 scan `decisions` checker 输出背书；git 考古（`git log -S 'DEC-060'` / `-S '## DEC-122'` / `-S '## DEC-138'`、`git show 1234d39/33acd80/71f13c7/6accedb`）结论写入 DEC-204 与各恢复条目自身。
+  - Git diff 统计：`README.md 6 处变更、docs/DECISIONS.md 131 行变更、docs/ROADMAP.md 8 行变更、docs/TASKS.md 1891 行变更；合计 225 insertions / 1811 deletions（4 文件）`。CHANGELOG 复核后零改动（DEC-185→186 取代标注 83a2bdf 已存在）。
+  - **工具侧披露（上游 bug，非 FaroPDF 文档问题）**：worktree 内的 doc-curator 脚本副本打了 3 个已注释标明的补丁——① `common.sh` `cfg_list_field` 补 `_cfg_ensure_flat`（原实现经 command substitution 调用时 `_CFG_FLAT` 恒空，`fields`/`index_claims` 查找全部静默返回空，任务源合同与 context-truth 实际从未生效）；② `check-dec-ref-sync.sh` 把 `{n,m}` 间隔量词展开为字符类重复（macOS BSD awk 语法错误，该 checker 在本机必崩）；③ `check-context-sync.sh` `"**"` pattern 展开为空串时回退 `"*"`（兜底规则原本静默失效、产生 not-applicable 假绿）。三处均需在 legal-skills 仓 doc-curator 上游修复后删补丁；主仓 `.claude/skills/doc-curator` symlink 指向的上游副本未修前，主仓全量 scan 的 task-source-contract / context-truth 仍会漏检（PM follow-up）。④ 主仓 scan 的 markdown-link-broken 会遍历 `node_modules/` 产生 326 条误报（worktree 补丁版已排除）；主仓读数时忽略 node_modules 条目，上游待修。
+  - JSONL 全文摘要另存 `.claude/agent-sessions/worker-aud/RESULT.md`。
+- **证据写回**：本卡状态行 + 验收证据框 + scan JSONL 摘要（Session Context RESULT.md）+ Git diff；不另建审计报告文件。
 
-（ISS-039~055 已完成，2026-07-31 归档至 `docs/DECISIONS.md`「ISS 任务归档」区。）
+### ISS-SEC-01　封堵恶意 PDF 脚本执行并升级 PDF.js 安全基线　[P0][DONE 2026-09-04]
 
-## 暂缓任务
+- **状态**：DONE（worker-sec 交付 `2b5b48a`，PM 验收 audit 零漏洞、CSP/安全 factory、恶意 fixture 与 Chromium 门禁；2026-09-04 重新清理 release crate、构建当前源码并在打包 WKWebView 实机打开 `reference.pdf`，页面 canvas 与文字层均真实渲染，补齐唯一遗留实机入口项。）
+- **类型**：供应链与本地文档执行安全；**发布阻断**。
+- **目标**：FaroPDF 打开 PDF 时默认不执行文档携带的 JavaScript，并升级到不受 CVE-2026-16633 / GHSA-hq66-cqwq-w95j 影响的 PDF.js 版本；在 Tauri 内建立最小 CSP，避免“本地文件即可信”的错误假设。
+- **非目标**：不重写 Reader UI；不新增功能；除安全默认值外不改变产品行为语义。
+- **已确认根因 / 输入证据**：
+  - 2026-08-29 `pnpm audit --prod` 返回 HIGH：当前 `pdfjs-dist 6.0.227` 位于受影响区间 `>=5.6.83 <6.2.108`，修复版本为 `6.2.108`；公告说明默认 `enableScripting=true` 且没有限制 `script-src` 的 CSP 时，恶意 PDF 可在宿主上下文执行攻击者控制的 JavaScript。
+  - `src-tauri/tauri.conf.json` 当前 `app.security.csp` 为 `null`，现有 reader 打开链路也没有可复查的 `enableScripting: false` 安全断言。
+  - FaroPDF 面向卷宗、证据与外部来件，不能把“用户主动打开文件”当成信任边界。
+- **依赖**：ISS-AUD-01 验收关闭后领取。
+- **允许范围**：`package.json`、`pnpm-lock.yaml`、PDF.js worker/reader service 与 Vite 字体资产插件、`src-tauri/tauri.conf.json` 及最小 capability、安全 fixture/tests、README/CHANGELOG/DECISIONS 的真实安全说明。
+- **禁止范围**：借升级顺手重写 Reader UI、降低/关闭现有测试、放宽 Tauri capability、把 CSP 设成 `*`/`unsafe-eval` 以换取通过、降回仍受影响的 PDF.js 版本。
+- **推进步骤**：
+  1. 先按官方公告把所有 `getDocument` 入口梳理为单一安全 factory，显式禁用 PDF scripting；确保缩略图、表单、搜索、OCR 抽取等旁路不能绕过。
+  2. 将 `pdfjs-dist` 升到 `>=6.2.108`，核对 legacy build、module Worker、standard fonts 与目标 WKWebView 兼容性；移除 Vite 配置中写死 `.pnpm/pdfjs-dist@6.0.227` 的路径，改为从已解析包位置派生。
+  3. 为 Tauri 配置满足现有本地资产/Worker/font 的最小 CSP；任何临时例外必须逐项说明威胁模型，不允许把 `script-src` 放开。
+  4. 增加受控恶意/脚本型 PDF fixture 或官方最小复现，断言打开、搜索、缩略图等路径都不会执行 payload；测试不得联网、不得触碰用户文件。
+- **验收**（PM 2026-08-29 复跑确认）：
+  - [x] `pnpm audit --prod` 不再报告该 HIGH；锁文件仅包含已修复的 PDF.js 版本。（No known vulnerabilities found, exit 0）
+  - [x] reader 配置与测试明确断言 `enableScripting=false`，脚本型 fixture 的全局标记、DOM、Tauri command 均没有被 payload 改写/调用。（PDF_SECURITY_BASELINE 硬覆盖 + tests/e2e/pdf-script-security.test.ts 负断言,fixture 覆盖 /JavaScript /OpenAction /Names /AA /Annots 五向量）
+  - [x] CSP 非 `null`，`script-src` 不含通配符或 `unsafe-eval`；Tauri capability 仍保持最小权限。（script-src 'self'; object-src 'none'; 例外仅 worker-src blob: / connect-src ipc: / img-src data:,口径见 DEC-205）
+  - [x] 正常、损坏、加密、扫描、AcroForm fixture 全部回归；`test:e2e`（10/10）、`verify:reader-e2e`、`verify:prod-render` 通过（PM 复跑）；**打包 WKWebView 实机打开 NOT_VERIFIED（留用户）**。
+  - [x] standard fonts/worker 的 dev 与 build 路径不再绑定某个 pnpm store 版本字符串。（vite 从已解析包位置派生）
+- **停止条件**：若安全版本在目标 WKWebView 出现兼容性问题，不得降回受影响版本或关闭 CSP；保留分支证据，将 UI 暂时 fail-closed 为“不打开 PDF”，再由 PM 决定兼容方案。
+- **证据写回**：audit 输出摘要、CSP 值、脚本 fixture 负断言、各引擎测试结果和打包应用构建戳；禁止记录真实案件路径。
 
-明确不进入 v0.x 关键路径的调研 / 工具链 / 后期能力，本节保留任务卡供追溯，不算「活跃任务」。Agent 不得从本节领取任务，除非 PM 明确决策回归条件。
+### ISS-RDR-01　重建连续阅读虚拟化、当前页判定与滚动锚点　[P0][DONE 2026-08-30]（worker-rdr01 交付 a971253/899e275,PM 全量复跑+红灯基线转绿,合并 main）
 
-### ISS-015 直接编辑 PDF 原有文字、图片和链接
+- **状态**：DONE（四条验收全绿:50/100/200% 滚到末页、1→10→2 跳页、docDrift=0 无跳屏、键盘/视图模式无回归;char-reading 红灯探针转绿;1542 用例+17 e2e;WKWebView 实机滚动 NOT_VERIFIED 留用户）
+- **类型**：基础阅读阻断；**完成线**：behavior-complete。
+- **目标**：连续模式下从第 1 页稳定滚到最后一页；跳页、搜索跳转、缩放和侧栏跳转都落到正确页面，窗口增删虚拟页时不跳屏。
+- **非目标**：不修旋转几何（ISS-RDR-02）；不动 Tab / 批注 / 导出 / OCR；不做全局布局重设计。
+- **根因**：`calculateReaderRenderRange` 只返回 currentPage±2；DOM 没有上/下占位空间。`PdfPage` 又用 `intersectionRatio >= 0.5` 更新 currentPage；默认 100% 时页面约 1454px 高、reader 视口约 740px，理论最大可见比例不足 0.5，currentPage 永远停在 1，渲染窗口也永远无法推进。
+- **依赖**：ISS-SEC-01 关闭后领取。
+- **允许范围**：`src/components/layout/ReaderCanvas.tsx`、`src/modules/reader/virtualization.ts`、`readerState.ts`、`useReaderController.ts`、reader 专属 CSS/tests、`tests/fixtures/reader/**`、Reader Playwright 验证脚本。
+- **禁止范围**：`src/App.tsx`、`AppShell.tsx`、Tab、批注/导出/OCR、全局布局重设计；本卡不得顺手修旋转（ISS-RDR-02）。
+- **方案约束**：使用保留全卷滚动空间的虚拟列表（顶部/底部 spacer 或等价累计 offset）；当前页以视口中心线/leading edge 等可在高缩放下成立的规则计算，不能继续依赖固定 50% intersection ratio；程序化跳页必须有显式 scroll-to-page 合同。
+- **验收**：
+  - [ ] 5 页与至少 20 页 fixture 在 50%/100%/200% 下均能滚到最后一页，状态栏页码与视口主页面一致。
+  - [ ] 从 1→10→2 程序化跳页后目标页 bbox 在 reader 视口内；搜索/缩略图调用同一入口。
+  - [ ] 渲染窗口跨边界时 scroll anchor 偏移不产生肉眼跳变；快速滚动不在相邻页之间振荡。
+  - [ ] 单页/双页/fit-width 与 PageUp/PageDown/Home/End 无回归。
+- **验证命令**：`pnpm run typecheck`、`pnpm exec eslint . --config config/eslint.config.js --max-warnings=0`、reader 单测、`pnpm run test:e2e`、新增 production preview Playwright 连续滚动 spec、`pnpm run verify:prod-render`。
+- **停止条件**：若需要改变 `PdfDocumentState` 或 `AppShell` 公共契约，先写提案回本卡，交 PM 串行收口；不得越界直接改。
+- **证据写回**：记录 fixture、每档缩放到达页码、scroll anchor DOM 测量和失败截图路径。
+
+### ISS-RDR-02　统一逐页几何、混合页面尺寸与旋转渲染管线　[P0][DONE 2026-08-30]（worker-rdr02 交付 c182242,PM 复跑全绿+char-geometry 红灯基线独立转绿）
+
+- **状态**：DONE（四验收全绿:混合 fixture 逐页 bbox≤1px、四档旋转无越界+360°往返不累积、旋转后拖选/搜索正确、DPR2 backing 正确;1570 用例+26 e2e;缩略图真实比例经披露项处理）
+- **验收证据**（PM 2026-08-30 复跑确认）：typecheck exit 0；严格 eslint 0/0；`pnpm test` 144 文件/1570 用例全过；`test:e2e` 26 用例全过（含 mixed-geometry 8 绿）；`build` exit 0；`verify:prod-render` PASS；**char-geometry 红灯探针独立转绿**（`FAROPDF_CHAR_PROBES=1` vitest exit 0，1 passed——旋转 90° 后 bbox.left≥0 断言成立）；逐页 bbox 对照表（6 页 A4P/A4L/Letter/A3，偏差≤1px）与四档旋转 DOM 测量见 worker RESULT.md。合并 `c182242`，main 终验 26 e2e 全绿。
+- **目标**：canvas、page container、TextLayer、搜索高亮、批注 overlay 在每一页、每一种 rotation 下共享同一个 viewport 几何真值。
+- **非目标**：不做页面管理“写入式旋转”、涂黑写回（ISS-ANN-01）、视觉主题、Toolbar 重构。
+- **根因**：ReaderCanvas 只使用 `pageViewports[0]` 计算全部页面尺寸；90/270° 通过 CSS rotate 整个 section，同时 PDF.js canvas 仍按未旋转 viewport 渲染，造成容器宽高、canvas、文字层和点击坐标分裂。
+- **依赖**：ISS-RDR-01 关闭后领取。
+- **允许范围**：reader service/controller/state/ReaderCanvas、相关共享 PDF viewport 类型、reader CSS/tests、混合尺寸/横竖页 fixture 与 Playwright spec。
+- **禁止范围**：页面管理“写入式旋转”、涂黑写回（ISS-ANN-01）、视觉主题、Toolbar 重构。
+- **推进步骤**：
+  1. 建立按 pageIndex 缓存/按需读取的 viewport registry，不再把第一页尺寸复制给全卷。
+  2. 明确“阅读视图旋转”进入 PDF.js `getViewport({ scale, rotation })` 或等价单一变换，移除 section/canvas 双重几何。
+  3. 让容器、canvas CSS/backing store、TextLayer、search rect 读取同一 rotated viewport。
+- **验收**：
+  - [ ] A4 portrait + landscape + 非 A4 混合 fixture 的每页容器 bbox 与 canvas CSS bbox 宽高误差 ≤2px。
+  - [ ] 0/90/180/270 四档旋转均完全落在 reader 可滚动区域内，不出现负向横移、裁切或额外空白；Retina DPR=2 backing store 仍正确。
+  - [ ] 旋转后文字拖选与搜索矩形仍覆盖正确文字；来回旋转不累积误差。
+  - [ ] 缩略图、单页、双页、连续模式都使用真实逐页比例。
+- **验证命令**：reader service/Canvas 单测 + 新 Playwright mixed-geometry/rotation spec + `verify:reader-e2e` + `verify:prod-render`。
+- **停止条件**：若 PDF.js viewport 与现有 annotation 坐标合同冲突，冻结写入类功能并把转换矩阵交 ISS-ANN-01，不在本卡猜写回坐标。
+
+### ISS-RDR-03　逐页文字层状态、混合扫描件与可靠检索　[P0][DONE 2026-08-30]（worker-rdr03 交付 `4b19458`,PM 验收 fixture A/B 行为通过,合并 main `28ae6ad`）
+
+- **状态**：DONE（四验收交付:fixture A/B 均实测 `partial` 聚合+页级 badge 分化、文字页真实拖选/扫描页无假文字层、每页失败可见可重试且不落卷、搜索自动索引全卷(20 页命中页 20,旧实现止步首批 8)+进度/停止/继续、跨 item 词组 `page PAGE` 产出多矩形+字符级宽度证据、跳未渲染页走 scroll-to-page 合同;7 项验证命令 exit 0,1609 单测+31 e2e 全绿;证据与精度披露见 session-context/worker-rdr03/RESULT.md;PM 2026-08-30 验收合并,WKWebView 实机项归 CORE-01 dogfood）
+- **验收证据**：PM 复跑 1609 单测、31 e2e 与 7 项验证命令均通过；fixture A/B 的逐页状态、拖选、全卷搜索和字符级矩形记录见 `session-context/worker-rdr03/RESULT.md`。
+- **目标**：不再用第一页代表全卷；文字型、扫描型和混合型 PDF 都能逐页选择/搜索，并给出准确 OCR 提示。
+- **非目标**：不启动 OCR 任务、不做 OCR provider、不做批注写入、不动全局工具栏。
+- **根因**：打开时只读第一页 `textLayerStatus`，ReaderCanvas 按文档级状态决定所有页是否渲染 TextLayer。第一页扫描、后页有文字时，后页选择会被错误禁用；第一页有文字、后页扫描时，又不会准确提示部分缺失。搜索矩形仍是 text item 级，跨 item 命中无法正确高亮。
+- **依赖**：ISS-RDR-02 关闭后领取。
+- **允许范围**：reader text APIs/state/controller、search service/controller/panel、ReaderCanvas 文字层与搜索层、OCR hint 聚合、相关 fixtures/tests。
+- **禁止范围**：启动 OCR 任务、OCR provider、批注写入、全局工具栏。
+- **验收**：
+  - [ ] fixture A（第 1 页扫描、第 2 页文字）和 fixture B（第 1 页文字、第 2 页扫描）都得到 `partial` 文档聚合，文字页可选择，扫描页无假文字层。
+  - [ ] 每页状态失败可见且可重试；单页异常不把整份 PDF 标成 unknown。
+  - [ ] 搜索能继续索引到全卷并展示明确进度/取消；跨 text item 的词组命中有正确字符级/合并矩形。
+  - [ ] 搜索跳到未渲染页时由 ISS-RDR-01 的 scroll-to-page 合同稳定定位。
+- **验证命令**：search/reader 单测、mixed-text e2e、真实拖选/搜索 Playwright、`verify:reader-e2e`、`verify:prod-render`。
+- **停止条件**：不要用“第一页可用”或“存在 span”作为完成证据；没有混合文档 fixture 就不得关闭。
+
+### ISS-RDR-04　建立单文档 DocumentSession，并从第一版隐藏假 Tab　[P0][DONE 2026-08-30]（worker-rdr04 交付 86fd860,PM 复跑全绿+补验 cargo/lifecycle 探针）
+
+- **状态**：DONE（DocumentSession 唯一所有者:fingerprint 身份修根因、load generation stale 守卫、dispose 全链;假 Tab/detach/多窗口 surface 隐藏且冻结不删;A→B/B 失败/关闭三场景+20 次足迹平坦实测）
+- **验收证据**（PM 2026-08-30 复跑确认）：typecheck exit 0;eslint 0/0;`pnpm test` 1626 用例全过;`test:e2e` 37 用例全过;`build` exit 0（主 chunk 3430→3023kB,冻结面摘除）;`verify:prod-render` PASS;**PM 补跑 `cargo check` exit 0**（23 warning 为既有非本卡引入）与 **char-document-lifecycle 探针 2/2 转绿**——2026-08-29 审计三失败探针（reading/geometry/lifecycle）全部转绿。合并 `86fd860`,main 终验 37 e2e 全绿。
+- **目标**：生产 App 在第一阶段只持有一个明确的 `DocumentSession`；打开新文件按“取消旧加载 → 释放旧 PDF.js 资源 → 建新 session”替换当前文档。L2 Tab bar、detach、多窗口文档同步与所有假多文档入口从第一版 UI 隐藏。
+- **非目标**：不实现或修补真实多 Tab、跨窗口同步（留 ISS-DOC-02）；不动 ReaderCanvas 几何、导出、OCR、页面管理。
+- **根因**：当前 App 实际只有一个 `useReaderController`，但 UI/TabStore 声称多文档；`activateTab` 不切换 reader，空 filePath 又会把不同 File 误判成同一 Tab。这是产品模型和运行模型不一致，不适合在基础 Reader 未稳定时继续补多 Tab。
+- **依赖**：ISS-RDR-03 关闭后领取。
+- **允许范围**：`src/App.tsx`、`AppShell.tsx`、`TitlebarTabs.tsx`、`src/state/tabStore.tsx`、reader session/lifecycle、文件打开服务、原生菜单中与 Tab/detach 相关的可见性、专属 tests/e2e。
+- **禁止范围**：实现或修补真实多 Tab、跨窗口同步、ReaderCanvas 几何、导出、OCR、页面管理；不得删除 TabStore/窗口代码，以便后续 ISS-DOC-02 重新评估。
+- **方案要求**：DocumentSession 是唯一文档所有者，至少包含 source identity、load generation、PDF.js document/loadingTask、bytes access、page state 和 dispose；App/Toolbar/Recent/Search 不得各自缓存另一份“当前文档”。浏览器 File path 为空时用 fingerprint/临时 source id，不得把空字符串当身份。
+- **验收**：
+  - [ ] 第一版没有可见 Tab bar、Tab `+`、detach 或多窗口文档同步入口；原生菜单对应动作也不制造假会话。
+  - [ ] 连续打开 A→B 时，A 的 render/text/search/loading task 均取消并 dispose，B 不继承 A 的页码、搜索结果、错误或密码 challenge。
+  - [ ] 打开 B 失败时行为有明确合同：保持 A 可读，或进入可恢复错误态；不得同时存在半个 A 与半个 B。
+  - [ ] 关闭当前文档后释放 PDF.js document/worker、清搜索/选择状态并回 Welcome；重复 20 次替换无监听器/DOM/canvas 单调增长。
+- **验证命令**：DocumentSession reducer/controller tests + production Playwright single-document replace/close lifecycle spec + Tauri 打包端菜单打开实测。
+- **停止条件**：若某模块必须依赖 TabStore 才能工作，先将它分类为 ADAPT 或 FROZEN；不得为了兼容旧 UI 把 Tab 概念重新塞回 DocumentSession。
+
+### ISS-RDR-05　统一打开链路、加载反馈、最近文件与设置持久化　[P0][DONE 2026-08-30]（worker-rdr05 交付 `559a01a`,PM 验收 1662 用例+43 e2e 全绿,合并 main `fad1136`）
+
+- **状态**：DONE（五入口收敛单一 OpenDocumentCoordinator(经 DocumentSession);loading 屏文件名/阶段/取消/替换+abort 真实销毁 loadingTask;recentFiles 去重/置顶/上限/位置回写+失效可恢复可移除;SettingsService 接生产 App(Tauri settings.json / 浏览器 localStorage 后端)+resumeLastPage 真值生效;顺带修 PDFWorker 共享 workerPort `_pendingDestroy` 竞态——loading 中替换打开曾致新文档加载失败。1662 单测+43 e2e(新增 open-pipeline 6 条)+verify:prod-render 全绿;PM 2026-08-30 验收合并,原生菜单/拖入与打包 WKWebView settings.json 实机项归 CORE-01 dogfood。证据:session-context/worker-rdr05/RESULT.md）
+- **目标**：选择文件、原生菜单、Finder 拖入、最近文件和“替换当前文档”复用同一 open-document 命令；大 PDF 打开有 loading/cancel/error；阅读相关设置在重启后真实保留。
+- **非目标**：设置页视觉重做、文件关联、OCR provider 新功能、PDF 写回。
+- **根因**：App 初始化总是 `createDefaultAppSettings()`；已有 `SettingsService` 未接生产 App，`handleSettingsChange` 只 setState；recentFiles 没有生产写入，最近文件点击只显示“等待真实打开链路”；`reader.status=loading` 在 ReaderCanvas 中仍渲染 Welcome，无进度或取消。
+- **依赖**：ISS-RDR-04 关闭后领取。
+- **允许范围**：App、AppShell、Welcome/ReaderError/loading UI、settings service/backend/defaults、reader open coordinator、recent file model/tests；全局文件打开命令契约由本卡单 owner。
+- **禁止范围**：设置页视觉重做、文件关联、OCR provider 新功能、PDF 写回。
+- **验收**：
+  - [x] 五种入口打开同一 PDF 得到相同 document identity、错误归一化和单 DocumentSession 替换行为。（浏览器可达三入口 e2e 实测同身份同归一化；native-menu/tauri-drop 单测 stub 验证收敛,实机 NOT_VERIFIED）
+  - [x] 大文件加载期间显示文件名、阶段、取消/替换入口；新打开请求能取消旧 request 且销毁过期 loadingTask。（1200 页 fixture e2e+controller 单测 signal aborted/晚到自毁）
+  - [x] 打开成功写 recentFiles（去重、排序、上限、lastPage/zoom）；点击最近文件真实打开，失效路径显示可恢复错误并可移除。（模型/协调器单测+e2e 失效链路;有效路径实机 NOT_VERIFIED）
+  - [x] theme/defaultZoom/defaultViewMode/resumeLastPage/pageNumberIndicator 经 SettingsService 重启持久化；`resumeLastPage=false` 时不恢复会话。OCR provider 配置保留数据兼容但第一版不显示、不作为本卡完成线。（production reload/localStorage spec;打包 WKWebView 复验留 PM——停止条件项,见 RESULT.md §7）
+- **验证命令**：SettingsService integration + open coordinator tests + production Playwright reload/localStorage spec；Tauri menu/drop/recent path 走 etv 或打包实机。
+
+### ISS-CORE-01　交付可供用户长期试用的单文档阅读版　[P0][DELIVERED 2026-09-04]（机器侧复验通过，待用户持续试用）
+
+- **状态**：DELIVERED（2026-09-03 用户手感复测未通过后重开；2026-09-04 已用单一 `ReadingShell` 替换生产 `AppShell`，严格隐藏冻结 surface，恢复真实 100%=PDF.js scale 1、左 272px/右 240px 双栏挤压和 Portal 设置；修复 macOS 15 WKWebView 不支持 `ReadableStream` async iterator 导致的逐页文字层 `unknown`/搜索 0 命中。自动化与新构建实机代表性交互通过；尚未完成用户实际材料 30 分钟持续试用，因此不标 `DONE`。）
+- **类型**：第一阶段纵向集成 / dogfood 交付门禁；**不是新增功能卡**。
+- **背景**：2026-08-29 审计 + DEC-203 用户确认的单文档第一完成线；把 AUD/SEC/RDR 的结果组成一个正常运转的软件，而不是一组分别通过测试的模块。用户能够安装并持续使用它阅读真实 PDF，再以实际反馈决定下一阶段。
+- **目标**：纵向集成单文档阅读版全部保留 surface，并完成打包 WKWebView dogfood。
+- **非目标**：恢复高级工具、重新追求 PDF Expert 布局、重写所有旧服务、做多 Tab、发布新营销清单。
+- **依赖**：ISS-RDR-05 关闭后领取。
+- **第一版保留 surface**：打开/替换/关闭文件；连续/单页/双页/适合宽度；页码跳转；缩放与 0/90/180/270 旋转；缩略图/大纲导航；文字选择复制；全文搜索；最近文件；阅读位置恢复；主题与阅读设置；loading/password/corrupt/permission 等错误恢复。
+- **第一版隐藏 surface**：L2 多 Tab/新建 Tab/拖离窗口；批注；页面管理；OCR；表单；内容编辑；签名；水印/Bates/压缩/密码写入/其它高级导出。相关模块保留为 `FROZEN`，生产 bundle 不应因隐藏入口而在首屏 eager import。
+- **允许范围**：单 owner 可调整 `App.tsx`、AppShell/Toolbar/Welcome/Reader/Sidebar/Search/Settings、命令 availability、原生菜单可见性、第一版专属样式和集成测试；读取被冻结模块，禁止顺手修其内部实现。
+- **集成不变量**：
+  1. 只有一个 DocumentSession 和一个 OpenDocumentCoordinator；所有入口共享它们。
+  2. 页面几何只有逐页 rotated viewport 一个真值；Reader、TextLayer、Search 共用。
+  3. 当前页、搜索跳转、缩略图和恢复位置共用一个 navigation contract。
+  4. 不可信 PDF 默认不执行脚本；错误必须可见、可取消、可替换。
+  5. 隐藏功能不能注册快捷键、菜单副作用、后台任务或首屏依赖。
+- **行为验收**：
+  - [ ] 5 页、20 页、混合横竖页、扫描/文字混合、加密、损坏 fixture 覆盖打开→阅读→搜索/选择→替换→关闭全链路。
+  - [ ] 50%/100%/200% 均可到最后一页；四档旋转无裁切；搜索跳转和状态栏页码一致。
+  - [ ] 真实鼠标可选中并复制文字；搜索跨页有结果、可取消；纯扫描页提示准确但不启动 OCR。
+  - [ ] production Chromium 门禁通过后，必须在打包 WKWebView 中完成至少 30 分钟代表性阅读，记录构建戳、打开/滚动/搜索/旋转/替换/重启恢复结果与截图。
+  - [ ] 第一版 UI 中不存在可点击但无结果的入口；被冻结模块不在首屏 bundle 中 eager 执行。
+  - [ ] 用户拿到明确的试用版本和反馈入口；任务关闭只代表“可开始使用”，不代表高级功能完成。
+- **2026-09-03 重开验收增量**：
+  - [x] 生产 Shell 只有文件、导航、阅读、搜索、设置五区；页面管理/批注/OCR/表单/导出/转换/更多工具在 Toolbar、Welcome 与原生菜单均不出现，不能用 disabled 代替隐藏。
+  - [x] 删除显示百分比之外的固定缩放倍率；100% 对应 PDF.js scale=1，左右栏只压缩 Reader 可用宽度，不通过额外偏移或模式残留改变页面几何。
+  - [x] 阅读、导航、搜索和设置由单一 reading shell 管理；搜索右栏可独立关闭，设置走 Portal，不继承或触发冻结 mode。
+  - [x] 第一版 surface gate 默认严格执行，冻结入口或 eager 冻结依赖出现时直接失败，不再依赖人工设置环境变量才变红。
+- **2026-09-04 修复证据**：单元/组件 141 文件、1603 用例通过；e2e 14 文件通过/3 文件按环境跳过（61 通过、5 跳过）；`verify:reader-e2e`、`verify:prod-render`、surface/连续阅读/混合几何与生命周期探针通过。新构建 `FaroPDF.app` 在 macOS WKWebView 实测 5 页 canvas、逐页文字层、`MUTUAL` 搜索 1 命中、左右栏同时挤压与关闭回收、设置四 section、页码跳转、缩放、双向旋转、四种阅读模式及关闭回 Welcome。打包最后仅因本机缺 `TAURI_SIGNING_PRIVATE_KEY` 无法生成 updater 签名，`.app` 与 DMG 已生成；这不影响本地 dogfood，但发布签名前仍不可作为正式发行包。
+- **验证命令**：typecheck、严格 lint、全量 test、`test:e2e`、`verify:reader-e2e`、扩展后的 `verify:prod-render`、cargo check/test、Tauri build + WKWebView 实机 dogfood。
+- **停止条件**：任何核心路径只在 jsdom/Chromium 通过、WKWebView 未验证时，保持 NOT_READY；不得用“模块此前已完成”豁免重新集成验证。
+- **证据写回**：资产分类表、最终可见 surface、构建戳、fixture 矩阵、实机记录、已知限制和用户反馈入口。
+
+### ISS-CORE-02　修复严格 lint 基线阻断　[P0][DONE 2026-09-05]
+
+- **状态**：DONE（2026-09-05 集成 `8175daa`；只清理三份脚本的 8 个 ESLint error，不解冻 ISS-ENG-01）
+- **目标**：消除当前 `pnpm run lint` 在三份 fixture/perf 脚本中的 8 个确定性错误，使严格 lint 再次成为可直接运行的机器门禁。
+- **非目标**：不优化性能、不改 fixture 内容/尺寸、不重写采集流程、不处理 Rust warning 或 exhaustive-deps 存量。
+- **依赖**：ISS-CORE-01 已 DELIVERED；与 CORE-03/04 文件所有权正交。
+- **允许范围**：`scripts/fixtures-gen/gen-legal-corpus.mjs`、`scripts/perf/build-perf-fixtures.mjs`、`scripts/perf/collect-baseline.mjs`。
+- **禁止范围**：`src/**`、`src-tauri/**`、`package.json`、锁文件、fixture 二进制、共享文档、其他脚本。
+- **验收**：三文件定向 ESLint 零 error/zero warning；`pnpm run lint` 零 error；生成器/采集器的 CLI 语义与输出合同不变。
+- **验证命令**：`pnpm exec eslint scripts/fixtures-gen/gen-legal-corpus.mjs scripts/perf/build-perf-fixtures.mjs scripts/perf/collect-baseline.mjs --config config/eslint.config.js --max-warnings=0`、`pnpm run lint`、三文件分别执行 `node --check`；本卡不运行会覆盖已入库 fixture 的生成命令。
+- **停止条件**：若修 lint 必须改变 fixture 或性能指标语义，停止并写提案，不在本卡扩大范围。
+- **证据写回**：错误规则/行位、修复方式、生成器输出摘要、完整 lint 退出码。
+- **完成证据**：独立 Reviewer ACCEPT；三文件 `node --check`、定向 ESLint 与全量 `pnpm run lint` 均 exit 0，fixture/性能指标/CLI 语义未改。
+
+### ISS-CORE-03　扩展真实 Tauri/WKWebView dogfood 自动取证　[P0][DONE 2026-09-05]
+
+- **状态**：DONE（实现与错误分类合同完成；主体 `5bc2bf6` + reviewer 修复 `28844a9` / `9377054` 已集成；自动化不能替代用户材料试用）
+- **目标**：让 `etv-faropdf` 不只证明空壳启动，而能对受控 PDF 执行打开、canvas/文字层、搜索、栏位挤压和恢复等代表性交互，并输出结构化报告/截图。
+- **非目标**：不修改产品 UI/Reader 行为、不绕过 macOS WKWebView inspector 限制、不把 Chromium 结果冒充 Tauri。
+- **依赖**：ISS-CORE-01 已 DELIVERED；读取受控 fixture，文件所有权与 CORE-02/04 正交。
+- **允许范围**：`scripts/etv-faropdf.mjs`、新建 `scripts/etv/**` 下纯辅助/测试模块。
+- **禁止范围**：`src/**`、`src-tauri/**`、`package.json`、锁文件、fixture 内容、共享文档、其他验证脚本。
+- **验收**：受控 fixture 可经真实 WKWebView 输入链打开；断言 canvas 非空、文字层结束 `unknown`、搜索有结果、左右栏改变中央 Reader bbox 且关闭后回收；失败报告明确区分 inspector 不可达与产品断言失败；辅助逻辑有无外部依赖的 Node 自测。
+- **验证命令**：`node --check scripts/etv-faropdf.mjs`、`node --test scripts/etv/*.test.mjs`、`pnpm exec eslint scripts/etv-faropdf.mjs scripts/etv --config config/eslint.config.js --max-warnings=0`；若本机 inspector 可达，再跑 `pnpm run etv:run`。
+- **停止条件**：若必须改产品代码或放宽 CSP 才能注入 fixture，停止并保留 NOT_VERIFIED；禁止为自动化修改安全边界。
+- **证据写回**：真实/模拟层分别记录，含 target URL、fixture、断言、截图/报告路径和 inspector 限制。
+- **完成证据**：`node --check`、ETV Node 测试 60/60、严格 ESLint 全绿；本机 9222 仅有无关网页 target 时正确 exit 2、报告 `inspector-unreachable` 且 8 场景均 skipped，没有误连错误页面。受 DEC-196 的 wry inspector 限制，真实 FaroPDF WKWebView target 仍未暴露，因此 8 场景在真实 Tauri 上标 `NOT_VERIFIED`，不把 Chromium 结果冒充真机结果。
+
+### ISS-CORE-04　建立无 updater 私钥的本地体验包构建入口　[P0][DONE 2026-09-05]
+
+- **状态**：DONE（集成 `2c94f2c`、`7043a4f`、`1bdd7bd`、`cf6f4de`；不改变正式 release 签名）
+- **目标**：提供一个确定性的本地 dogfood 构建脚本，仅为本机体验构建关闭 updater artifact 生成，使没有 `TAURI_SIGNING_PRIVATE_KEY` 时仍能以退出码 0 得到新的 `.app`，并校验产物与构建戳。
+- **非目标**：不修改正式 `tauri.conf.json` 的 updater/release 语义、不生成或读取私钥、不发布、不覆盖现有 release workflow。
+- **依赖**：ISS-CORE-01 已 DELIVERED；文件所有权与 CORE-02/03 正交。
+- **允许范围**：新建 `scripts/build-dogfood-app.mjs`、新建 `scripts/build-dogfood-app.test.mjs`。
+- **禁止范围**：`src/**`、`src-tauri/**`、`package.json`、`pnpm-lock.yaml`、`.github/**`、共享文档、签名密钥与 release 配置。
+- **验收**：脚本以 Tauri CLI 临时 config overlay 关闭 `createUpdaterArtifacts`，不改工作树配置；支持 dry-run/self-test；真实运行后 `.app` 存在、mtime/构建戳属于本次构建，退出码 0；子进程/PID 由脚本拥有并有界清理。
+- **验证命令**：`node --test scripts/build-dogfood-app.test.mjs`、`pnpm exec eslint scripts/build-dogfood-app.mjs scripts/build-dogfood-app.test.mjs --config config/eslint.config.js --max-warnings=0`、`node scripts/build-dogfood-app.mjs --dry-run`、资源允许时 `node scripts/build-dogfood-app.mjs`。
+- **停止条件**：Tauri CLI 若无法用临时 overlay 保持正式配置不变，停止并写提案；不得编辑 release 配置或伪造签名成功。
+- **证据写回**：实际命令、overlay、产物绝对路径、mtime/构建戳、退出码、签名/发布未执行说明。
+- **完成证据**：Node 测试 25/25、严格 ESLint、dry-run JSON 全绿；PM 实跑 `node scripts/build-dogfood-app.mjs --json` exit 0，生成新 `FaroPDF.app`（可执行文件 15,798,864 bytes），`fresh=true`、`freshUpdaterArtifacts=[]`、`tauriConfUnchanged=true`。目录内旧 `FaroPDF.app.tar.gz` 前后 mtime 未变，只作为历史事实披露，不再误报为本次产物；独立 Reviewer ACCEPT。
+
+### ISS-CORE-05　隔离 Node 原生脚本测试与 Vitest 收集边界　[P0][DONE 2026-09-05]
+
+- **状态**：DONE（2026-09-05 集成 `41c9e74`；Vitest 不再误收集 `scripts/**/*.test.mjs`，总测试入口显式执行 Node runner）
+- **目标**：让 Vitest 只收集其负责的前端/集成测试，并让全量测试命令显式运行 `scripts/**` 下的 Node 原生测试，避免“排除后漏跑”或双重收集。
+- **非目标**：不改 ETV 断言语义、不改产品代码、不把 Node 测试迁写为 Vitest、不恢复任何冻结 surface。
+- **依赖**：ISS-CORE-03 的 Node 原生测试已集成；同时预留 ISS-CORE-04 根级 `scripts/build-dogfood-app.test.mjs` 进入同一 Node 测试入口。
+- **允许范围**：`config/vitest.config.ts`、`package.json`；如确有必要，仅可新增一个测试发现边界的轻量验证文件。
+- **禁止范围**：`src/**`、`src-tauri/**`、锁文件、ETV/构建脚本实现、fixture、冻结功能、其他共享文档。
+- **验收**：`pnpm test` 退出码 0；Vitest 不再收集 `scripts/**/*.test.mjs`；Node 原生入口实际运行并通过 ETV 60 条及 dogfood 构建脚本测试（集成后）；lint/typecheck 不回归。
+- **验证命令**：`pnpm test`、`node --test scripts/etv/*.test.mjs`；CORE-04 集成后追加 `node --test scripts/build-dogfood-app.test.mjs scripts/etv/*.test.mjs`，并确认 package script 覆盖二者。
+- **停止条件**：若需改变现有测试语义或安装依赖，停止并写提案；不得用静默跳过 Node 测试换取全量命令转绿。
+- **证据写回**：记录 Vitest 收集根因、显式 Node test 入口、前端与 Node 各自用例数、全量命令退出码。
+- **完成证据**：独立 Reviewer ACCEPT；`pnpm test` exit 0，依次真实运行 unit 141 文件 / 1603 用例、Node 脚本 85/85（dogfood 25 + ETV 60）、e2e 61 通过 / 5 环境跳过，没有通过排除制造假绿。
+
+### ISS-CORE-06　修复 20 页全链矩阵回首页后的文字拖选失败　[P0][DONE 2026-09-05]
+
+- **状态**：DONE（2026-09-05 集成 `e20797e`；根因是测试 helper 的恒假等待条件与滚动前陈旧坐标，不是 Reader 产品缺陷）
+- **目标**：查清 continuous-20p 从末页/中页/搜索返回第 1 页后，真实鼠标拖选为空的原因；若为测试坐标陈旧或等待条件错误，修正 helper 并保留真实拖选强断言；若为产品文字层/滚动同步回归，提交最小产品修复。
+- **非目标**：不删除或软化非空选区断言、不改 fixture、不跳过矩阵、不扩大到高级批注/编辑能力。
+- **依赖**：ISS-CORE-01 ReadingShell 与文字层合同；可与 CORE-04/05 正交诊断，但若触及 Reader 产品源码须单 owner。
+- **允许范围**：优先仅 `tests/e2e/full-chain-matrix.test.ts`；只有证据证明产品缺陷时，停止并由 PM 重新授予精确 `src/**` 范围。
+- **禁止范围**：fixture、锁文件、Tauri 后端、冻结 surface、无证据的等待时间放大或 `test.skip`。
+- **验收**：matrix 2 连续运行至少 3 次均通过；`pnpm run test:e2e` 全量通过；选区来自真实 Playwright mouse drag，非直接调用 Selection API 伪造。
+- **验证命令**：`pnpm exec vitest run --config config/vitest.config.ts tests/e2e/full-chain-matrix.test.ts -t 'matrix 2' --maxWorkers=1 --no-file-parallelism`（连续 3 次）、`pnpm run test:e2e`。
+- **停止条件**：若必须修改产品代码，先输出 DOM/bbox/scroll/selection 证据并回 PM 扩权；不得越过 scope guard。
+- **证据写回**：失败与修复前后的目标 span bbox、滚动位置、拖动坐标、选区文本长度、隔离/全量命令退出码。
+- **完成证据**：修前取证中 20 轮 `allIn` 始终 false，而两个目标均已在视口；一次第二目标中心从 x=669.0 漂到 x=384.7、`scrollTop` 71→0，旧 helper 仍用旧坐标。修复后只等待两个目标 bbox 连续收敛、拖前重算并清空旧选区，再由 `page.mouse` 真实拖动；正确过滤的 matrix 2 连续三遍均 1/1 通过，`pnpm run test:e2e` 61 通过 / 5 跳过。
+
+### ISS-CORE-07　单文档阅读版审计与纠偏　[P0]
+
+- **状态**：REVIEW（2026-12-29，Codex 单一负责人，分支 `fix/reader/core-audit`。候选已提交并按 CORE-08 采用，保留独立树待试读）
+- **目标**：核实当前可用版本、阅读和检索链路，优先复现并修复影响日用的正确性与无效工作问题。
+- **依赖**：沿 CORE-01 试用线 `5d924364198d4b35ca96b68ff75f6ae017328157`，保留原目录未提交现场。与主干及远端的差异分别核对。
+- **现场核对**：审计时该基线比本地 main 领先 14 个提交，比已核远端 main 领先 107 个提交。原目录有 39 个桌面端源码及配置文件处于未暂存删除状态，一份历史统计样本已改，pnpm 虚拟仓库缺失。保留现场，使用独立工作树内的跟踪版本和冻结锁文件验证。
+- **非目标 / 禁止范围**：不恢复冻结功能，不开展第二阶段性能工程，不改发行配置、依赖、原始材料或其他工作树，不代替用户验收 CORE-01。
+- **允许范围**：现有单文档入口、阅读与搜索控制器、对应组件、状态与测试，以及直接相关的任务、决策、架构和变更记录。
+- **行为验收**：先在受控 PDF 上复现，再回归打开、阅读、检索、替换及关闭。检查实际结果与资源调用，运行构建、类型、严格 lint、全量测试、真实 Worker 和生产渲染门禁。
+- **停止条件 / 证据载体**：范围外问题只登记。分层实测与未验项写回本卡，缺本轮打包 WKWebView 证据时保留待验证状态。
+- **处置范围**：沿用 PDF.js 安全工厂、逐页几何与受控 PDF。修复打开、搜索和结果定位。高级工具、CI 改造与大卷宗性能工程仍冻结。后续工程风险见 ISS-ENG-01。
+- **缘由与证据**：旧版在 `scan-then-text.pdf` 中查 `lazy dog`，计数 1、结果行 0，清空后失去响应，文件读取 2 次。修正续批和失败页处理，混合提示与结果并列。原生路径读盘与解析按请求归属交付，过期成功与报错均丢弃。释放异常不再向界面抛出原始路径。见 DEC-208。
+- **定位**：旧版 1280×820 下输入框仅 32px，300 页判决书末页页眉高亮上沿为 39px，阅读区始于 40px。右栏当前行在悬停时被白底覆盖。回归覆盖窄窗、远页异步挂载、重选同一项和鼠标停留时的实际选中色。
+- **检索核验**：1,000 页合成文本，每页一个命中，每批 8 页。修前后均 125 批、1,000 次源页读取、1,000 个命中。逐页转小写匹配从 63,000 页次减至 1,000 页次，不能换算成同等耗时降幅。另用固定种子 20261229 组合换词、暂停与失败重试 300 轮，逐项比对 16,251 页、8,231 个命中位置。暂停后读完的成功页可复用，失败页可以重试，旧请求不发布结果。
+- **回归环境**：首轮 63 条端到端用例通过，4 组在关闭浏览器时超时并遗留一项本轮预览服务，已核实归属并回收。10 个测试文件改为同时关闭浏览器与预览进程组并等待二者退出。只调整清理钩子的时限。20 次替换的 10 份样本改存 `.playwright-mcp/`，均为 117 个 DOM 节点、1 张 PDF 页和 2 个画布，已跟踪的历史记录无变化。
+- **行为验收证据**：在独立树的生产预览中，扫描与文字混排示例可同时显示扫描提示、1 个命中和 1 行结果，清空后可继续输入。960～1920px 五档窗口上工具栏高 40px，搜索框宽 141～247px。300 页判决书末页、100 页混合卷第 50 个命中（第 80 页）、40 页证据目录末页，滚动停稳后高亮上沿均为 56px。60 页纯扫描卷提示文字层缺失，0 个命中。
+- **生命周期验证**：用隔离的 Chromium 和弱引用追踪浏览器文件缓存，6 次打开与替换后各只保留当前一份。输入错误密码后再输入正确密码，浏览器仍只读取一次测试文件。关闭、取消密码和损坏文件报错后，垃圾回收不再保留对应缓存。此项只检查被追踪的源字节，不推断进程总内存。
+- **桌面证据**：前端构建时间 `2026-12-29T06:08:40.843Z`，入口 `index-CmLyre7L.js`。隐藏 Tauri 测试宿主通过定制协议加载相同产物，在系统 WKWebView、DPR 2 下通过 8 组操作，含原生拖入事件、换卷、密码、损坏恢复、关闭和第 300 页可见性。8 次检查均隐藏且未获焦点。测试宿主为不可见窗口补发 28 帧，正式代码没有此改动。
+- **交付物**：独立树中的候选改动及配套回归、同基线补丁和本机 Apple 芯片体验包。运行 `node scripts/build-dogfood-app.mjs --timeout-minutes 70 --json` 退出 0，产物为 `src-tauri/target/release/bundle/macos/FaroPDF.app`。正式配置未变，未生成更新包。仅对交付副本使用临时签名，压缩、解压后通过 `codesign --verify --deep --strict`。未使用开发者证书或公证。
+- **编译和结构验证**：类型检查、零警告 ESLint、生产构建、Cargo 检查与 109 条 Rust 测试通过。193 个非测试 TypeScript 源文件共 288 条本地静态运行时依赖，未发现循环。保留原有 Rust 26 条警告和 Vite 大块提示。4 项脚本 `verify:reader-e2e`、`verify:prod-render`、`verify:continuous-scroll`、`verify:frozen-surface` 均退出 0，最后一项另有模块归属误判，见 ISS-ENG-01。
+- **执行证据**：最终 `FAROPDF_CHAR_PROBES=1 pnpm test` 通过 1,622 条单元及组件测试、85 条脚本测试、69 条端到端测试，无跳过。测试前后 29 个构建资源的 SHA-256 不变，未发现本轮预览进程残留。jsdom 有未实现 canvas 的提示，像素、选区和滚动另由真实浏览器核验。完整补丁在隔离目录正向应用后 36 个文件逐字节匹配，反向应用恢复原基线。
+- **文档核对**：缺少项目历史 `faropdf.local.yaml`，默认 doc-curator 未通过配置检查。用独立临时配置核任务卡、决策编号、归档和链接，0 项硬错误、5 项缺历史行数基准的提示。生产工程审计缺项目配置与 CI 检查约定，本地验证不代替远端验收。
+- **NOT_VERIFIED**：正式应用可见窗口、原生系统面板、实际 Finder 拖放、用户材料持续试读与远端 CI。遵守后台测试限制，未启动正式应用，未使用客户文件，未推送。CORE-01 仍待用户试用。
+
+### ISS-CORE-08　恢复本机项目、采用阅读优化并回看交互差距　[P0]
+
+- **状态**：REVIEW（2026-12-29，Codex 为单一集成者，复用 `fix/reader/core-audit` 独立树，验收前保留）
+- **来源**：用户反馈原目录出现 39 个删除项，要求查清缺失、保留现场，并复盘历次界面工作。
+- **目标**：恢复原目录并采用 CORE-07，对照本地参考和开发记录，区分交互问题与底层能力限制。
+- **输入与依赖**：原目录 `core-reading-baseline-20260905` 与候选基线均为 `5d924364198d4b35ca96b68ff75f6ae017328157`。两份仓外快照已复验，原树 40 项、候选 36 项，无跳过。保留原 index、历史样本及忽略文件。
+- **允许范围**：按清单恢复缺失的桌面源码及可再生依赖，按候选差异串行采用原阅读优化及直接相关记录。回看以历史代码、设计材料和后台实测为依据。
+- **非目标及停止条件**：不切换主目录分支，不覆盖并发改动，不推送或发布，不解冻多文档与高级工具。目标路径、原 HEAD 或 index 漂移时停止本次采用并重新核对。
+- **行为验收**：核 39 个 blob、原有修改与依赖入口；比对候选全量路径、构建与真实阅读证据；区分已证事实、历史解释及尚待确认的设计取舍。
+- **交付物**：本机恢复的桌面与依赖目录、独立分支上的审计修复、原目录工作文件、可复查差异和仓外阅读对照稿。
+- **采用记录**：Codex 从独立树 `fix/reader/core-audit` 的 `38a55b40b44127985fae30f7f17630ad82501c86` 按 36 项清单采用。原目录仍在原分支与原 HEAD，暂存区字节不变，历史样本保留。独立树已跟踪新增的测试辅助文件。原目录全部 36 项与提交相同，29 项打包文件校验通过。
+- **阅读对照**：同一受控文件、同一视口对照默认排版、当前可选的深色单页与历史参考。仅在离线测试页面试验一个检索输入、文件身份和按钮分组，检查命中、回读、关闭以及收栏后的实际可读宽度。试验不进入产品，不以此确定新默认值。
+- **缺失取证**：原目录无稀疏检出，39 项均为未暂存删除。9 月 21 日的回执可访问该目录内打包产物。11 月 17 日 13:47 至 12 月 29 日恢复前，158 份完整目录清单均无该目录。11 月 23 日的清理回执仅涉及本项目依赖缓存，时间晚于首次确认缺失。未找到能证明桌面文件删除人、命令或精确时刻的记录。
+- **恢复复核**：39 项均与原提交、原索引及三份副本一致。原有生成目录已保全，按冻结锁文件补回 pnpm 虚拟仓库后，27 个直接链接和 633 个内部链接均可解析，离线 Cargo 元数据可读。历史样本保持原字节。
+- **界面与路径**：参考 DEC-173、DEC-186、DEC-187、DEC-203、DEC-206。参考窗口和浏览器内容区均取 1280 × 832，不直接比较原生标题栏。双栏分区 272 / 768 / 240 与参考相差最多 1 个逻辑像素。首页默认只见 87.7% 页高，现有单页 85% 可见整页。窄窗适宽时手动收起左栏，纸宽从 376 变为 648。离线单输入试验保留两处命中、关闭后页码和回跳。临时视觉方案未采用，下一步应从生产 ReadingShell 验证完整阅读流程。
+- **验收证据**：构建时间 `2026-12-29T08:42:46.008Z`，入口 `index-BXCa7c2j.js`。Chromium 打开 8 页中文复盘，8 项大纲可见，点第 5 项跳转再检索第 7 页，1 个命中、1 个选中结果，跨 3 个文本片段的 4 个字逐字落入可见高亮。单一命中可产生多个高亮矩形。用同一组前端文件在隐藏的系统 WKWebView 测试宿主通过 14 项操作。原生读取接口的观察见 ISS-PERF-01。
+- **验证边界**：测试宿主启用隔离设置、原生事件与自定义协议，禁止显示和激活。13 次检查均隐藏且未得焦点，为隐藏页面补发 57 帧。正式应用可见窗口、系统面板、实际 Finder 拖放、30 分钟业务试读和远端 CI 均为 NOT_VERIFIED。系统中旧应用未动，新旧均标记 0.2.0。
+- **回归证据**：类型检查、严格 ESLint、构建及真实 Worker、生产渲染、连续滚动、冻结入口四项门禁通过。前端单测 1,634 条、脚本 85 条、端到端 72 条全部通过，未改动的 Rust 代码已通过 109 条测试。保留 Rust 既有警告和前端体积提示。文档临时配置复查无硬错误，5 条提示缺少历史行数基准。
+- **本机交付**：增量涉及 20 项，连同首轮共 45 个路径。完整候选提交、采用路径和原索引复核以仓外采用回执为准。arm64 体验包解压后本机临时签名验证通过，未公证。内嵌 29 项资源中 28 项解压后逐字节相同，入口 HTML 重新序列化后 DOM 和资源引用一致。
+
+### ISS-CORE-09　适合宽度时的缩放读数与按键　[P0]
+
+- **状态**：REVIEW（2026-12-29，Codex 已在独立树完成针对性实测，整体验收及未覆盖范围见 CORE-08）
+- **来源**：CORE-08 读回本机预览的 29 个构建文件，在 960 × 640 的双栏阅读中，纸张宽度从 595 降至 376，工具栏与状态栏仍显示 100%。对应 DESIGN §Reader 的实际倍率约束。
+- **目标**：工具栏、状态栏和手动缩放均反映纸张实际尺寸。
+- **输入与依赖**：单文档入口及菜单事件、五页文字样张和混合尺寸测试文件。
+- **允许范围和交付物**：阅读状态、控制器、画布和倍率显示修复，附组件与混合页端到端回归。
+- **非目标与停止条件**：不改默认模式、原生接口或原 PDF。若需要新增自动阅读模式或更改会话格式，停止并重新评估。
+- **行为验收**：先用真实 PDF 量出变化。适宽时显示正确模式或有效倍率，按加减能看见对应方向的变化；普通缩放、侧栏开合、搜索和重新打开不回归。保留自动化断言及产物验证。
+- **复现与关联入口**：适宽 376 px 时点放大后显示从 100% 到 110%，页面及画布仍为 376 / 752 px；宽窗 1208 px 时缩小也未改变纸张。同步核查原生菜单已有的放大、缩小、实际大小、适合页面命令是否走通同一缩放链。若整页命令仅改变模式，按当前页旋转后的尺寸与可用空间修正该命令。
+- **首轮回归**：菜单命令只切换到单页，未拟合整页。补测量后首轮混合尺寸用例仍失败。透明占位在画布下方占 77 px，产生 41 px 额外滚动，纸张上缘位于 16 而阅读区从 40 开始。仅清除占位对布局的影响后上缘回到 57。同步检查单页是否按本页居中、适宽点击空白是否意外翻页、页内重试是否可见且不触发翻页。
+- **验证结果**：Chromium 在 960 × 640、DPR 2 下双栏适宽 63% / 376 px，放大后 73% / 436 px，缩小 53% / 317 px。实际大小 100% / 595 px。单页整页命令使竖页、横页和检索跳入的第二页完全可见。WKWebView 中从 Rust 发送原生命令事件，双栏适宽 696 px，放大 756 px，缩小 637 px。整页纵横向均完整。细节见 DEC-209。
+
+### ISS-CORE-10　默认缩放输入与实际阅读不一致　[P0]
+
+- **状态**：REVIEW（2026-12-29，Codex 已在独立树完成针对性实测，整体验收及未覆盖范围见 CORE-08）
+- **来源**：CORE-08 的离线对照中误将 85% 填成倍率 85。设置面板把越界值先交给当前会话，服务之后拒绝保存。再开 5 页样张，纸张宽 2380 px（400%），工具栏和状态栏却显示 8500%。清空数字框也会把 0 交给会话。最近文件和设置共用整份写入路径。
+- **目标**：越界输入不得影响当前会话、最近文件或后续合法设置。
+- **输入与依赖**：倍率设置、浏览器存储及隔离的桌面设置后端。
+- **允许范围和交付物**：阅读设置输入和读回修复，保留写入校验，补组件和重载回归。
+- **非目标与停止条件**：不改倍率单位、全局布局或存储格式。合法旧值若被重写则停止采用。
+- **行为验收**：输入越界、清空、逐字符小数、切换分类和关窗，检查有效设置、最近文件、重载及画布倍率。历史异常值只在读回时回退，直接传入的非法更新仍须拒绝。
+- **验证结果**：浏览器实际输入 85 后，移除最近记录看似成功，重载后原条目回来。消费同一 0.85 设置和虚构记录，修正后纸宽 506，重载后记录为 0，两次写入错误归零。新增检查在原实现上有 8 条失败，修正后 3 个设置测试文件共 31 条通过。
+- **桌面复核**：首次把同内容文件改名当作新文件，因相同指纹恢复旧 80% 横页而未命中预期。再次用两份文件分别验证，原文件改名可恢复先前视图，另一份新文档按 85% 打开，纸宽 506 px。移除最近记录后从隔离的 Rust 设置文件读回 5 条变 4 条，默认倍率仍为 0.85。
+
+### ISS-CORE-11　加载期间换卷后继续取消　[P0]
+
+- **状态**：REVIEW（2026-12-29，Codex 已在独立树完成针对性实测，整体验收及未覆盖范围见 CORE-08）
+- **来源**：全量回归中首次打开 1200 页测试文件的取消场景出现一次失败。检查相邻的换卷入口，发现加载页在替换时设置本地 busy，未见随新请求释放的逻辑。两者分开复查。
+- **目标**：换卷后仍能取消最新请求，取消后旧文件不能抢回阅读区。
+- **输入与依赖**：两次可控的真实文件读取和 1200 页 PDF.js 解析过程。
+- **允许范围和交付物**：现有单文档加载页的按钮可用性修复、换卷及取消回归。
+- **非目标与停止条件**：不改变文件读取协议。无法复现真实加载状态或发现迟到结果重开时停止采用。
+- **行为验收**：用可控读盘时序核对换卷后按钮可用、取消返回欢迎页和两次旧请求迟到不会重新打开。另核大文件正常解析中的取消与替换。
+- **复现与区分**：真实浏览器读取第二个文件时取消按钮可见但被禁用。删除加载页本地 busy 状态后，按钮仍可操作，取消后按相反顺序交回两次读取结果，均不会重新打开。此前 1200 页测试在多次跨进程读取四个控件后等不到取消按钮，30 秒超时。改为在实际解析帧检查按钮尺寸和点位、文件名、阶段、替换及欢迎页互斥并点击。换卷用例另用 Playwright 指针点击。
+- **验证结果**：最终前端隐藏 WKWebView 验证换卷取消及迟到结果处理。离线 Chromium 对 1200 页受控文件在解析阶段连续 6 次取消后均返回欢迎页。随后完整打开同一文件，读到 1200 页与首页文字，替换为 5 页样张并关闭。
+
+### ISS-CORE-12　通用阅读版的工具栏、检索和回读　[P0]
+
+- **状态**：REVIEW（2026-12-29，Codex 单一负责人，沿用独立工作树 `fix/reader/core-audit`）
+- **来源**：用户确认沿上轮复盘推进，先做对标 PDF Expert 的通用阅读体验，再加入自有工作流。
+- **目标**：用户能识别当前文档，看到合适的首屏，快速检索、定位、缩放与回读。窄窗、深浅主题、键盘和原生菜单均要可用。
+- **输入与依赖**：CORE-08 至 11 的本机采用回执，基线 `5238590d2a0d7ed0066905050adc7b1fc6fc2f2e`。上一轮实测双栏和单输入试验用作对照，历史参考仅本地读取。
+- **旧资产判定**：KEEP 逐页几何、会话、检索内核（CORE-07、09 的真实 Worker 与缩放实测）。ADAPT `ReadingShell`、`Toolbar`、`ReaderNavigationPanel` 和 `SearchResultsPanel`（CORE-08 中两处输入、文件名在底部、适宽后可用宽度变化）。FROZEN 旧工作台、多文档和写入工具。
+- **允许范围**：应用及阅读组件、导航与搜索状态、设置、命令与样式，必要的本地菜单、测试与项目现有文档。交付独立候选、可运行体验包及本地采用回执。
+- **非目标与停止条件**：不复制第三方图标和品牌，不打入参考截图，不写入原 PDF，不发布。不覆盖并发编辑，原目录索引或目标漂移时暂停采用并核对。
+- **行为验收**：生产构建在标准、紧凑和高分辨率窗口实测完整阅读流程。核对文档替换、搜索唯一输入、侧栏复位、回读位置与缩放、首屏纸张、混合旋转、文字层、真实命中与无命中。记录 Chromium 和系统 WKWebView 各自的证据及未验证边界。
+
+- **回归补项**：复核发现桌面探针仍依赖旧工具栏命中数，且两处渲染检查会接受纯白页或误取缩略图。同步修正 `scripts/etv*`、`verify-prod-render` 及对应测试，要求正文可见墨迹、单个检索框和右栏命中数。
+- **交付物**：`ReadingShell`、`Toolbar`、导航与搜索侧栏，以及同一生产入口的实测脚本。
+- **验证结果**：候选 19a，前端构建戳 `2026-12-29T13:31:56.045Z`。`typecheck`、零告警 lint、build、真实 Worker、生产渲染、连续滚动和冻结入口四项验证通过。启用 `FAROPDF_CHAR_PROBES=1` 全量复跑通过 1,647 项单元、87 项脚本和 81 项端到端测试。原生源码摘要不变，离线 `cargo check` 通过，库编译仍有 26 条既有告警。`cargo test` 通过 109 项。
+- **行为证据**　Chromium 实测打开、换卷、缩放、单框查找、无命中、双栏和回读。隐藏 Tauri WKWebView 同构建通过 23 组检查，另测高倍率落点。日志为独立树 `tmp/audit/19a-{gates,full-bounded,wk-core-repeat,wk-points}.log` 与 `18d-rust.log`。系统文件面板、Finder 实拖、前台原生菜单和焦点、实际业务 PDF 持续试读、远程 CI 均为 `NOT_VERIFIED`。用户试读仍归 CORE-01。
+
+### ISS-CORE-13　统一文件选择与最近阅读　[P0]
+
+- **状态**：REVIEW（2026-12-29，Codex，和 CORE-12 在同一独立树串行工作）
+- **来源与目标**：回看 `App` 和 `openDocumentCoordinator` 发现桌面菜单有路径，欢迎页和工具栏只传浏览器 File，不能从最近记录重新打开。在桌面统一使用原生选择器并给出真实最近位置。空态移除虚假页码。
+- **旧资产与范围**：KEEP 已验证的原生读取和协调器打开路径。ADAPT 欢迎页、工具栏、加载与失败页、快捷键、设置说明与测试。浏览器保留原有输入和拖放。
+- **行为验收**：用隔离选取回执覆盖选定、取消、错误、重复按键、旧选择迟到和重开。实测恢复页码和移除记录，不打开可见系统面板。
+- **停止条件**：不扩大原生权限、不探测最近文件内容、不通过调试日志记录路径。真实系统面板单列验证。
+- **交付物**：`openDocumentCoordinator` 的桌面选择入口、欢迎页和最近阅读操作。
+- **验证结果**：协调器测试和生产界面模拟原生选取回执，覆盖取消、错误、重复触发、旧回执迟到和新文档替换。核对最近记录与恢复页码。系统对话框未弹出。
+
+### ISS-CORE-14　书签与页内导航　[P1]
+
+- **状态**：REVIEW（2026-12-29，Codex，依赖 CORE-12 生产导航入口）
+- **目标与来源**：对齐参考左侧导航，提供可重开的本机书签和文档内部页间链接。分开呈现个人书签与内置大纲。
+- **旧资产与范围**：ADAPT `src/modules/bookmarks/` 现有按页存储和 `pdfReaderService` 的内部目标解析。沿用单一页码与回读历史，调整阅读区、导航、键盘及测试。
+- **行为验收**：添加、去重、移除、重开和换文档隔离，跨页跳转及回读，缩放和旋转后落点可用。核原 PDF 字节不变。
+- **兼容性复核**：冻结的 AppShell 自带书签面板。全量测试发现工具栏额外渲染一个同名禁用按钮，两项旧用例失败。工具栏仅在宿主提供书签状态时呈现本机书签动作，保留原面板和验收断言。
+- **非目标与停止条件**：不写入 PDF，不开放外部 URL、附件、脚本或文件动作。没有稳定身份时不持久化。未通过真实交互的能力不进入生产。
+- **交付物**：书签导航、内部链接覆盖层与受控的三页交互样本。
+- **验证结果**：`first-version-surface` 使用合成 PDF 逐项验证大纲、书签切换、重开、跨文档隔离、旋转后的内部链接和返回。外链不生成跳转按钮，原件内容不变。旧工作台的书签回归同步通过。
+
+### ISS-CORE-15　快速检索和阅读边界　[P0]
+
+- **状态**：REVIEW（2026-12-29，Codex，CORE-12 的实测修正）
+- **来源**：隐藏 WKWebView 复搜时两次回车仍在第一项，延迟输入后可到第二项。末页读完还存在独立的“当前渲染”调试卡，浏览器存储 getter 抛错也可能阻断主页。
+- **范围与旧资产**：KEEP 搜索会话与真实页面节点。ADAPT 搜索状态和快捷键、阅读区及相关验证、设置存储兜底。只处理本轮发现的可复现边界。
+- **验收**：缓存命中后立刻选择结果不被先前读取覆盖，重新测试连续回车。以实际页面与 canvas 验证页尾，不保留额外的调试页。限制本地存储时应用仍能打开和阅读。
+- **扩展复现**：1280×832 的 5 页样张切到 25% 后，首尾跳转分别回摆到 2 和 4，末页额外出现 120px 的调试卡。300 页受控样张搜索 PAGE 出现 300 行结果、4,293 个页面节点。按真实首尾高度留出滚动空间，限制当前渲染结果行数并验证所有结果可达。
+- **交付物**：检索时序修正、结果列表虚拟化、首尾页居中和受限存储回退。
+- **验证结果**：复搜后立即回车可连续选中不同结果。25% 下首页、末页保持正确。300 页搜索仍有 300 个命中，实测首屏只挂载 10 行，整页 DOM 从 4,293 降到 790 个节点，首尾命中均可到达。受限存储环境能打开、检索和阅读。
+
+### ISS-CORE-16　单文档阅读设置　[P1]
+
+- **状态**：REVIEW（2026-12-29，Codex）
+- **来源**：生产设置仍显示保存策略、保存目录、作者、默认查看器、外部打开方式等未生效选项。页码指示符变更未传到阅读器。最近文件列表只能查看，旧记录不在欢迎页前四条时无法直接重开。
+- **旧资产与范围**：KEEP 原有设置数据与冻结组件。ADAPT 生产设置的显示范围、页码显示、最近文件操作和焦点管理。不上新权限、不更改系统默认应用。
+- **验收**：生产入口只显示生效的阅读设置。检验页码、最近文件选择与移除，关闭设置返回之前面板。隐藏设置只保留旧值，不静默重置。
+- **界面复核**：欢迎页仍显示灰色翻页、100% 和检索框，容易让人把默认占位当作已保存的倍率。无文档时只展示打开和设置动作，有文档时恢复五区。在明暗主题上按可见控件验收。
+- **交付物**：单文档设置面板、有效快捷键说明和最近记录管理。
+- **验证结果**：生产界面实测设置键盘操作、面板恢复、页码样式和最近记录上限。780 × 600 下首页四条最近记录完整显示。空态只显示有效操作。
+
+### ISS-CORE-17　核对高倍率下的阅读落点　[P1]
+
+- **状态**：REVIEW（2026-12-29，Codex，接续 CORE-12）
+- **来源**：阅读会话只持久化页码、倍率、模式和旋转。高倍下同一页可能相隔多个视口。用可量化的纸面位置检查搜索后返回以及重开是否真正读到原段。
+- **范围与旧资产**：KEEP 已有页面布局、缩放、旋转、会话和指纹身份。ADAPT 连续阅读定位、页面历史、设置与测试，只修已复现的偏差。不保存正文、选区、检索词或原始文件路径。
+- **验收**：在相同视口下检验放大后离开页中心的位置、跳页与回读、关闭重开、旧格式回退、禁止恢复、文档切换隔离、侧栏宽度变化。兼顾首尾页、单页与混合尺寸。不得破坏真实命中定位。
+- **交付物**：`readingPositions` 与 `usePagePosition`，记录页内位置并处理旧会话。
+- **验证结果**：原 300% 下离开及重开偏移达数百像素。按归一化纸面坐标记录后，隐藏 WKWebView 验证 9 个落点，单轴最大偏差 1.40 CSS px。另测旋转、单页、混合尺寸、侧栏切换及旧记录回退。
+
+### ISS-CORE-18　Suit Agent 同系的蓝色点阵阅读界面　[P0]
+
+- **状态**：REVIEW（2026-12-29，Codex 单一负责人，接续 CORE-12 至 17）
+- **用户指令**：阅读器沿用 Suit Agent 的像素点阵风格。阅读工作流继续对照 PDF Expert，界面身份按用户本次偏好调整。以本机现用「蓝色点阵」为视觉参考。
+- **范围与旧资产**：KEEP 阅读、选择、检索与回读行为和布局预算。ADAPT 欢迎页、工具栏、侧栏、状态栏、设置和反馈。自行绘制图形与点阵图标，不引入其他产品的代码、图片或许可依赖。不绘制在正文纸面和文字层上。
+- **验收**：核对浅色、深色、紧凑窗口与高分辨率下的打开、最近记录、缩略图、书签、双栏检索、设置和焦点。实测可读性、命中区域和真实文档像素不受装饰影响，继续验证长卷回读和导出候选构建。
+
+- **测试边界**：全量 Vitest 会递归收集受忽略的 `.playwright-mcp/` 预览副本，重复运行旧版本。对齐 ESLint 的临时目录排除项，并逐一比对仓内真实测试文件的收集清单。
+- **交付物**：`MatrixBook`、`MatrixIcons`、明暗主题、按键反馈与点阵视觉回归。
+- **验证结果**：按 DEC-210 自绘点阵图标和翻页图。生产界面 25 个场景无异常，覆盖日夜、窄窗、侧栏、检索、焦点、减少动态与高分屏。相同倍率与 DPR 2 下，样张第一页的 PDF 画布像素摘要与换肤前一致。本机 `点阵阅读版/界面/19a-visual.json` 和同期截图保留供对照，不随仓库分发。
+- **回归说明**　首次全量测试收集到 7 个历史预览副本，结果废弃。排除临时目录后，仓内 160 个 Vitest 文件与收集清单相符，全部执行，另有 8 个脚本测试文件。
+
+### ISS-CORE-19　中文阅读的本地字符映射　[P0]
+
+- **状态**：REVIEW（2026-12-29，Codex，同一独立树）
+- **来源与目标**：点阵版 18d 实测三页中英混排样张。Poppler 能提取正确中文，PDF.js 只读到英文页脚并报告缺少 `cMapUrl`。状态栏仍显示文字层可用，中文“检索”应命中三页，实测为零。
+- **范围和交付物**：KEEP 现有 PDF.js 版本和禁用脚本基线。ADAPT 同包标准字体加载、Vite 资源和文档工厂，加入本地按需字符映射、授权材料、受控混排用例。复核非默认输出目录，关联 ISS-PERF-01 的既有构建记录。另在本机交付目录提供带大纲和页内链接的中文试读样张，不将试读文件写入源码或应用包。
+- **验收**：真实 Worker 下验证中文正文像素、文字层、检索和跨页回读。未打开此类文档时不预取映射，离线 Web 和 macOS 隐藏窗口核对同一候选。
+- **停止条件**：不联网回退、不引入系统字库文件、不改变原件，不承诺所有缺字或扫描件均可直接检索。
+- **验证结果**：同一份三页样张在开发入口、离线产物与隐藏 WKWebView 均命中三页。选中标题、确认上半页有墨迹、定位第三页后回读第一页。普通英文样张未请求 CMap，中文仅取两张。非默认输出目录包含 199 个资源，默认目录摘要不变。`19a-cid-e2e`、`19a-cid-dev`、`19a-wk-cid`、`19a-other-output` 日志留在独立树。
+- **复跑记录**：首次验收探针仍绑定旧入口，正确拒绝。更新绑定后有一次大纲跳转等待超时，失败记录中页码已为第 2 页。同一构建、同一脚本和超时阈值重新执行，23 组全部通过，保留初次超时记录。
+- **试读交付**：本机《北岬灯塔值班簿》为五页虚构样张，独立于源码及应用。经 Poppler 逐页查看、PyMuPDF 文字提取和 pypdf 目标检查后，在同一构建中实测 12 个页间链接及返回、5 个大纲目标、“备用灯”命中 5 页。截图和交互记录存于本机 `点阵阅读版/界面/`。
+
+### ISS-CORE-20　点阵批注、汇总与页面整理　[P0]
+
+- **状态**：REVIEW（2026-12-30，Codex，沿用 `fix/reader/core-audit` 单一写入者。本机候选已验，待用户试读）
+- **来源与目标**：用户继续推进点阵阅读器，明确恢复高亮、批注、批注汇总与页面整理，交互参照 PDF Expert。按选文、标记、复核、回跳、重组、另存和重开这一条路径验收。
+- **边界与依赖**：以 ISS-CORE-12 至 19 的单文档会话、页面 viewport 和导航为基线。本卡独立验收 ISS-ANN-01 的批注几何子集、ISS-OUT-01 的本卡保存子集。保留其余冻结线及 CORE-01 用户试读。非目标含涂黑、编辑原文、表单、OCR、覆盖保存、多文档 Tab、云同步及对外发布。
+- **旧资产**：KEEP `shared/pdf/annotation` 的 PDF 用户空间模型。ADAPT `modules/annotation`、`annotation-summary`、`pages` 的几何、分组和页面操作及 `ReadingShell` 读写边界，先做真实样本验证。FROZEN 旧 `AppShell` 及其按单页外框定位的全局 overlay，滚动容器错配已有 ISS-ANN-01 记录。旧代码保留。
+- **允许范围**：`src` 内生产阅读壳、页面与选区、图标样式、批注和摘要、整理与按需输出、单文档状态，`src-tauri` 最小新文件保存能力，关联构建配置、测试和门禁、已有协作文档。禁止恢复旧全局壳或扩大文件系统权限、记录材料正文和真实路径、纳入内部参考图、动用户样本或其他在途文件。
+- **行为验收**：真实 PDF 选文可快速标记、加注、改色、撤销重做并跨重开恢复。旋转、缩放、滚动、切栏和换文档不漂移或串卷。批注按页分组、筛选、定位、导出摘要。独立网格多选、拖动与键盘重排、旋转、删除、恢复、插入及提取，预览与输出一致。重开副本核对页序、角度、实际批注与文字，源文件摘要不变。取消、权限不足、冲突和不支持的 PDF 明确提示且不误报成功。
+- **验证中发现**：旧文字层未消费 PDF.js 的字号和行内缩放变量。20a 中文 13 字选区实际 208 px，正确投影约 278 px，标题更明显。纳入本卡的 `src/styles/app.css` 和选区回归，验收包含字形宽度、页框偏差和落盘 QuadPoints。窄双栏下缩略图页签换行同修。
+- **性能回归**：20b 产物静态检查通过，离线浏览器的请求清单却含写入包。阅读壳与写入包共享纯函数，自动分块将其归到写入包，入口带绑定静态导入。沿本卡更正分块与 `verify-frozen-surface`，并用请求断言首屏、打开、批注均不拉写入包，首次写出再加载。
+- **兼容性**：20d 的七条批注与汇总通过重开计数，但 Chromium 字体检查报告 CFF offSize 为 29，Poppler 同时报告不合法的嵌入字体。修正范围仅限本次新生成的思源字体子集，复验字形与提取、原 PDF 不变。20a 旧阅读回归还暴露 960 px 搜索框只有 87 px、命中定位与页码输入框一帧差，保留原断言。
+- **边界复核**：纳入文本框长行在页面及导出时截断、橡皮误选空心图形内部、未另存时的原生换稿与窗口关闭入口及预览焦点。用受控样本测原生写入、冲突、取消，检查受保护文档和整理副本不携带的文档级数据。
+- **整理稿导航**：20h 页面复制能重接显式页链接，但未带入页树外的目录和命名目的地。与本卡的整理、提取同验，按输入分别映射保留页，删除的页不得因目录或链接被带回。数字签名、加密和交互表单的允许范围随 PDF 往返复核。
+- **交互负载**：20i 的 300 页样本首屏只挂载 15 张缩略图。长中文汇总导出期间主线程观测到 60、91 ms 长任务。将新 PDF 生成移至独立本机 Worker，分开生成与系统另存，验证取消不出文件、再次生成及应用实包可回读。
+- **回归复核**：20k 首轮全量单测发现换卷用例复用已卸载控件、页码用例未回传控制器状态、扫描页仍断言旧文案。同步验证当前文件入口、换卷不串搜索结果、页码上下界与取消、扫描页标记提示和 OCR 入口冻结。
+- **旋转复核**：20k 混合尺寸文档在旋转 90° 后的连续拖选与搜索回归报错。保留真实拖动、选区非空、命中矩形与对应文字至少交叠一半的要求，另核实选文浮层和各角度的坐标。
+- **选色操作**：20l 实测六个颜色按钮的可点击区域仅 16 × 16。在不放大色点的前提下调整命中区域，复核窄窗、选文浮层和形状属性。
+- **Mac 标题区域**：20l 隔离 AppKit 测得系统按钮右缘 68、中心高度 15，需与 40pt 标题区域对齐。该轮欢迎页刚挂载就派发的原生拖入未打开文件，需区分监听时机与加载问题，保留失败记录并复测。
+- **窄窗扫描件与选择器**：20m 新标题行使扫描页初始适配到 55%，1px 左右的细线边缘用鼠标拖动可能落空。提高屏幕上选中和擦除轮廓的容错，保持中心通透、打印线宽不变。桌面探针的源码检查也应在文档栏核对关闭按钮，并断言功能栏不再包含它。
+- **试用包复核**：上次源码候选的导出名单排除了 `verify:reader-e2e` 直接调用的 `scripts/qa02-verify.mjs`。在本次源码包补入现有脚本，从解压目录执行独立安装、构建及真实 Worker 验证。沿用现有许可，ISS-OSS-01 的公开授权与发布仍待确认。
+- **干净目录复测**：独立运行界面套件时，窄窗拖动用例依赖 OCR 套件提前写入被忽略的扫描件，导致 17/18 通过。改为复用同一生成器在内存中创建 PDF，保持既有命令行生成入口。以无预生成样张的独立解压目录复测。
+- **文档标签位置**（2026-12-30 用户截图反馈）：20k 把文件名、替换和关闭塞入阅读功能栏，挤压正文导航和批注入口。按本地 N-CROP-READ-DEFAULT、N-ANNOTATE-TOOLBAR 和页面整理状态复核标题、阅读、上下文的顺序。单文档身份和关闭独立于功能栏，文件名不触发替换，不解冻多标签。验收含 960、1280 和更宽窗口、长中文名、点阵明暗、Mac 系统窗口控件留位、欢迎页、换卷保护和整理返回。允许改动当前工作树的标题与阅读壳层、批注和整理工具栏、对应 Tauri 窗口配置、测试与文档。目标为真实功能及分层几何验证，内部参考材料不随源码分发。
+- **验证与停止条件**：单测、编译、真实 Worker 和生产交互、PDF 往返、Rust 保存边界和隐藏 WKWebView 分层记录于本卡。发现错误写入、跨文档污染、阅读退化或无法证明的导出时停止对应交付并留证。原生系统面板不得抢占用户前台，未验证部分独列。
+- **交付物**：批注整理版 20n，单文档标题行、阅读功能栏、按需批注和整理工具、筛选汇总、原生另存和输出线程。参见 DEC-212。附本机 Apple 芯片应用、源码候选、虚构试读样张与界面截图。保留 0.2.0 版本号及既有许可。
+- **标签复验**：以本地参考的行序和分区为准。文档名与关闭在 40px 标题行，阅读栏独占第二行 40px，批注行高 42px。960 和 1280 宽的打开按钮仅占 25 和 30px，搜索框分别有 192 和 256px。11 档宽度 × 明暗共 22 场景通过，覆盖长中文名与整理返回。隔离 AppKit 记录系统按钮右缘 68pt、中心高度 20pt、文档标签起点 86pt。证据见 `20n-title.json`、`20n-wk.log` 和 `20n-annotated.png`。
+- **行为验证**：真实选文、跨行和旋转、便笺和改色、汇总筛选回跳、同内容重开、冲突提示、扫描件轮廓和多选重排通过。55% 下矩形按 37 × 35px 位移，中心不误删。300 页首次只挂载 15 个缩略图，取消生成后可重试。单次抽测三次写出时主线程最长帧间隔 10ms。见 `20n-{complete-20,edges-20,cancel-20,board-v20}.mjs.json`。这些数值只对应合成样张。
+- **往返验证**：原件摘要不变。qpdf 检查原件和九份输出，PyMuPDF 核页序、链接和标记，Poppler 渲染并提取汇总中文。5 页副本含 7 个标准批注、12 个链接；11 页整理件含 8 个批注、8 个链接；前两页提取件含 6 个批注、2 个链接。目录目标分别为 1/2/3/4/5、2/1/4/11 与 2/1。扫描件印入后无新增批注对象，三处图像内容实际改变。见 `20n-pdfchecks.json`。
+- **验证结果**：typecheck、lint、build、单元 1649、脚本 87、端到端 91、真实 Worker、生产 DPR=2、连续滚动、冻结模块、cargo check 与 Rust 测试 112 全过。隔离 Tauri/WKWebView 隐藏不聚焦运行，19 个检查点通过，覆盖拖入事件、关闭保护、取消、同名拒写和另存重开。20l 的早期拖入已用挂载阶段监听修正，连续三次复测通过。最终应用解包验签并逐项核对 205 份嵌入资源。独立解压源码离线安装、构建、lint、真实 Worker 与生产检查、界面 18/18、扫描件命令行生成和 Rust 112/112 均过。日志位于独立工作树 `tmp/audit/20n-*.log`，其余证据在本机交付目录的「证据」与「界面」下。
+- **NOT_VERIFIED**：系统保存面板真人选址（隔离宿主替换为受控结果）、真实 Finder 拖入、前台拖动窗口及全屏、真实客户材料、其他平台与远端 CI。签名为本机临时签名，未公证、未对外发布。编译器仍提示既有未用项；用户长期试读和正式授权分别沿 CORE-01、OSS-01 跟进。
+
+### ISS-OSS-01　通用阅读版源码和分发边界　[P0]
+
+- **状态**：REVIEW（2026-12-29，Codex，随通用阅读候选核对）
+- **目标与输入**：依据用户开源方向，核对现存 `LICENSE`、锁文件、实际制品与素材，区分现行授权、候选许可和对外发行。
+- **范围及交付物**：在当前仓内完善真实使用说明、第三方材料和构建核对，审查候选清单。保留权利归属与未核项。
+- **验收与停止条件**：源码和制品可溯源，文档与真实入口一致，排除私有参考与无关会话材料。涉及变更使用授权时以用户决定为准，不提交外部服务。
+- **构建复核**：现有 CI 的 test 作业在安装浏览器、生成 dist 前调用默认进入 Playwright 的全量测试，另一个作业的浏览器不可共享。补齐本作业前置条件，验证构建产物与滚动路径。只改候选配置，不触发远程运行。
+- **隐私复核**：控制样本的原生二进制含 Cargo 注册表缓存绝对路径，能带出本机账户名。只在本次试用包的编译进程映射目录前缀，重新核对输出路径、已嵌入的资源、签名和解包结果。保留原始构建证据，仓内原生源文件不变。
+- **复核补项**：提交预检发现旧工作台中英文保存目录占位符沿用虚拟账户名。仅改为与操作系统无关的输入提示，保留原默认值、用户设置及审查规则。重建两份候选，比较界面和正文。README 的当前阅读版说明归入当前状态小节。
+- **验证结果**：源码候选含 521 份文件和 549 份第三方材料，独立目录离线安装、构建、14 项真实界面用例与生产渲染通过。仅在导出副本替换两处测试示例路径。Apple 芯片试用包内 199 项前端资源逐一核对，编译路径复检无本机主目录，解压后复验签名和文件摘要。两包清单均已复核，本机保留《许可核查-源码包》和《许可核查-试用包》。
+- **交付边界**　保留当前 `LICENSE`。未获授权更换许可或公开发行。上游附加通知、SDK 衍生内容与素材权利仍需复核。试用包采用本机临时签名，未经 Apple 公证，未替换已安装应用。
+
+### ISS-PERF-01　大卷宗性能预算、按需加载与列表虚拟化　[P1][BLOCKED: 集成交付卡]
+
+- **状态**：BLOCKED（集成交付卡关闭且用户反馈选中后，与其他第二阶段候选单选恢复）
+- **来源映射**：合并旧 ISS-T04/T05/T11 的性能部分。
+- **目标**：在基础正确后，使 300/1000 页文档打开、滚动、缩略图和搜索有明确预算，不再靠主 chunk 与全量 DOM 硬扛。
+- **非目标**：不改变产品行为语义；不做功能恢复（只防性能回归）。
+- **原生读入对照（2026-12-29，CORE-08）**：`read_pdf_file_from_path` 整份读取并返回 `Vec<u8>`，在隐藏 WKWebView 内调用该命令，四份样张的返回值均为数字数组，前端再构造 `Uint8Array`。5 页文字、300 页判决、60 页扫描、100 页混合样张的数组重新序列化为紧凑 JSON 后，字符数分别为源字节的 3.39、3.44、3.45、3.45 倍。此项只说明表示成本，未测真实 IPC 字节数、时延或峰值内存。解冻后分段量读盘、传输、首屏和可检索时间，再判断是否需要改接口。
+- **历史基线**：旧构建主 chunk 约 3.0 MB（gzip 1.08 MB），SourceHanSans 资产 16.5 MB。此前还记录了 Sidebar 缩略图与搜索大列表未虚拟化、auto-toc 串行全页读取。解冻后对实际入口复核。standard_fonts 版本路径由 ISS-SEC-01 负责。
+- **审计补记（2026-12-29）**：CORE-07 候选入口 `index-CmLyre7L.js` 共 1,590,309 字节（gzip 495.32 kB）。解析构建产物的 JS 语法树，含 `WorkerMessageHandler` 的 PDF.js Worker 内联字符串占 1,263,311 字节（79.4%）。`pdfReaderService.ts` 静态引入 `pdfjsWorker.ts`，后者依赖 `?worker&inline`。体积占比不能推断为启动耗时占比。若选中此项，先对比延迟导入前后的欢迎页与首次打开耗时，并复验 WKWebView 下的 legacy Worker 和文字层。当前保留现有加载方式与冻结状态。
+- **依赖**：ISS-CORE-01 关闭 + 用户反馈重排。
+- **允许范围**：Vite chunk/asset 配置、按需 import 边界、字体 loader、Sidebar/SearchResults/auto-toc、性能脚本与 fixture；不得改变产品行为语义。
+- **禁止范围**：以隐藏功能或降低渲染清晰度换性能；无 before/after 指标宣称“更快”。
+- **验收**：
+  - [ ] 建立 20/300/1000 页性能 fixture 与可重复采集脚本，记录打开首屏、连续滚动、缩略图、搜索批次的时间/DOM/canvas/内存指标。
+  - [ ] 首屏不加载 pdf-lib/fontkit/16.5 MB 中文字体/页面整理/OCR；进入对应写入功能才加载。
+  - [ ] 缩略图与搜索列表 DOM 数量受窗口上限控制；auto-toc 可取消、有进度并分批 yield。
+  - [ ] ISS-SEC-01 建立的 standard_fonts 动态解析在 dev/build 中没有产生额外首屏拷贝或重复加载。
+- **停止条件**：没有 before/after 指标不得声称“更快”；不以隐藏功能或降低渲染清晰度换性能。
+
+### ISS-ENG-01　重建严格工程门禁、安全基线与发布前总验收　[P1][BLOCKED: 集成交付卡]
+
+- **状态**：BLOCKED（集成交付卡关闭后领取）
+- **来源映射**：合并旧 ISS-T03/T06/T09/T10/T11/T12 的工程部分。
+- **目标**：让自动化能机械拦住本次已经发生的“1504 单测全绿但基础阅读不可达”类回归，并完成 Tauri 发行加固。
+- **构建复核（2026-12-29）**：旧字体插件固定写入 `dist/standard_fonts`，隔离构建曾漏掉 16 份文件。由 ISS-CORE-19 一并修正，非默认输出目录完整性实测见该卡。性能任务的其他范围保持冻结。
+- **非目标**：不新增业务功能；多 Tab / native save 分别由冻结的 ISS-DOC-02 / ISS-OUT-01 承担，不混入本卡。
+- **依赖**：ISS-CORE-01 关闭后领取。
+- **允许范围**：单文档 Reader/Open/Replace/Close 的 production Playwright 矩阵、CI scripts、严格 lint/Rust warnings、ISS-SEC-01 安全基线回归、包管理器统一、release workflow。
+- **审计补记（2026-12-29）**：`.github/workflows/ci.yml` 的 `test` 作业执行含 Chromium 的 `pnpm test`，仅另一个隔离的 `reader-e2e` 作业显式安装浏览器。复核全新 runner 的依赖及 `verify:prod-render` 覆盖。项目历史使用的 doc-curator 本地配置在本次入口缺失，另核生产审计配置与实际 CI 的对应关系。上述门禁未在远端验证，保持冻结。
+- **产物时效（2026-12-29）**：9 个生产预览测试以 `existsSync(DIST_DIR)` 判断是否跳过构建。源码变化后本地可能继续验证旧资源。当前复验先重新构建再跑浏览器用例。解冻后统一校验产物与源码版本，并用一次受控改动验证旧包不能误过。
+- **首屏检查误判（2026-12-29）**：`verify:frozen-surface` 返回 0，但用 `PDFDocument` 字面量把 `pdf-Db4OFiBi.js` 误列为 pdf-lib，又因只匹配 `pdfjs-dist` 与 `pdf.worker` 而漏报入口内联 Worker。用本次构建的时间参数在内存中重建，8 个 JS 文件的名称和字节均一致，Rollup 模块清单确认该分包只有 PDF.js 渲染模块，写入引擎与 fontkit 均未打入。解冻后按模块标识和静态依赖图判断，区分内联 Worker 与延迟加载的渲染代码。
+- **本地体验包（2026-12-29）**：无签名密钥构建成功，原始 arm64 应用仅有链接器临时签名，`codesign --verify --deep --strict` 报告未包含资源封装。复核交付副本的本地临时签名及解压后校验。本轮不调整发布、签名身份、自动更新或脚本。
+- **禁止范围**：新增业务功能；为了绿 CI 跳过/降级断言；放宽安全基线。
+- **验收**：
+  - [ ] CI 增加连续滚到末页、旋转 bbox、混合尺寸/文字层、A→B 文档替换、关闭释放与最近文件的结果断言；只查元素存在不算。
+  - [ ] `pnpm run lint` 自身就是零 warning 严格命令，不需要调用者猜参数；开启 `react-hooks/exhaustive-deps` 后存量清零。
+  - [ ] `cargo check` 23 条 warning 分类处理或显式 allow+理由；构建大 chunk/Node externalized warning 有预算或清零。
+  - [ ] 复验 ISS-SEC-01 的 Tauri CSP、`enableScripting=false`、修复版 PDF.js、blob worker、standard fonts 与 OCR allowlist；CI/发行流程不能把安全基线回退。
+  - [ ] `npm`/`pnpm` 命令合同统一；release job cache/重复 install 优化不改变签名与 updater 语义。
+  - [ ] verification-gate 1–8 阶段出具最终报告；阶段 6 必须是实际 WKWebView/打包应用，不能用 Chromium 类推。
+- **停止条件**：任一核心 e2e 或真机路径失败，Overall 必须是 NOT READY；不得为了绿 CI 跳过/降级断言。
+
+### ISS-OUT-01　Tauri 原生另存链路与所有 PDF 写操作 round-trip　[P1][FROZEN: ISS-CORE-01 + 用户反馈重排]
+
+- **状态**：FROZEN（冻结，不可领取；解冻条件 = ISS-CORE-01 关闭 + 用户反馈重排选中）
+- **来源映射**：取代旧 ISS-T02；**安全级别**：高。
+- **目标**：所有“另存/导出”在 Tauri 打包端都通过可验证的新文件路径落盘，不依赖 WKWebView `<a download>`，且默认绝不覆盖源 PDF。
+- **非目标**：不新增导出工具；不做直接覆盖原 PDF 的路径。
+- **根因**：`saveUpdatedBytes` 统一创建 Blob + `<a download>`；这只在 Chromium preview 被验证，Tauri WKWebView 可能静默无响应。README 却把水印、Bates、表单、页面整理等写成已交付。
+- **允许范围**：reader save port、Tauri dialog / 新建文件 command、所有 saveUpdatedBytes 调用方的适配、错误模型、round-trip tests、capability 最小权限。
+- **禁止范围**：新增导出工具、直接覆盖原 PDF、宽泛 fs 权限、在日志打印真实案件路径。
+- **方案要求**：Web adapter 可保留 download；Tauri adapter 必须“save dialog → 明确目标 → Rust 安全写新文件/原子写 → 返回脱敏结果”。目标已存在时默认拒绝或进入明确二次确认，不能静默覆盖。
+- **验收**：
+  - [ ] `另存副本 / 页面整理 / 涂黑 / 批注扁平 / 表单填写与扁平 / 水印 / Bates / 页眉页脚 / 密码 / 文档属性` 使用同一 save port。
+  - [ ] 每类至少一份 fixture 在打包应用保存后，重新读取并断言页数/字段/批注或操作结果；取消对话框不写文件、不报成功。
+  - [ ] 权限不足、路径存在、磁盘写失败均显示错误且不破坏原文件；临时文件不残留。
+- **验证命令**：前端 adapter tests、Rust command tests、`cargo check/test`、production web fallback e2e、Tauri etv/打包真机 round-trip。
+- **停止条件**：拿不到打包端真实输出文件就保持 NOT_VERIFIED，不得用 Blob 下载单测代替。
+
+### ISS-ANN-01　批注/涂黑 overlay 的滚动、旋转与 PDF 坐标闭环　[P1][FROZEN: ISS-CORE-01 + 用户反馈重排]
+
+- **状态**：FROZEN（冻结，不可领取；解冻条件 = ISS-CORE-01 关闭 + 用户反馈重排选中）
+- **来源映射**：合并旧 ISS-T01 与本次审计发现的 scroll listener 错位。
+- **目标**：任何缩放、滚动、侧栏变化和旋转下，用户看到/画到的位置与 sidecar、扁平化及涂黑输出位置一致。
+- **非目标**：不改 ReaderCanvas 旋转实现、不增加批注类型、不重做批注面板。
+- **根因**：AppShell 以 `.page-container` bbox 放置 overlay，却把 scroll listener 绑到不滚动的 `.reader__viewport`；真实滚动容器是 `.reader`。涂黑 `regionsScreenToPdf` 也未处理 rotation；RDR-02 前的双几何进一步放大偏差。
+- **依赖**：ISS-CORE-01 关闭 + 用户反馈重排；几何真值只读依赖 ISS-RDR-02 的 viewport contract。
+- **允许范围**：AppShell overlay placement、annotation/redaction coordinate modules、overlay UI、相关 tests/fixtures；只读 RDR-02 viewport contract。
+- **禁止范围**：改 ReaderCanvas 旋转实现、增加批注类型、重做批注面板。
+- **验收**：
+  - [ ] 连续模式滚动跨页、缩放、展开左右栏后 overlay bbox 始终与当前页 canvas bbox ≤2px。
+  - [ ] 0/90/180/270 矩形四角、箭头端点、ink 点列和涂黑区域 round-trip 坐标矩阵通过。
+  - [ ] 涂黑输出重开后遮蔽区域覆盖目标内容；不得只用 DOM 截图证明证据安全。
+  - [ ] 快速滚动/缩放时旧 overlay 取消，不捕获错误页面 pointer 事件。
+- **验证命令**：坐标纯函数矩阵单测 + Playwright DOM bbox + Tauri 输出 PDF 重开/渲染像素断言。
+- **停止条件**：涂黑（redaction）类证据安全功能在打包端 round-trip 未复验前不得解冻宣称可用。
+
+### ISS-DOC-02　同窗多文档与点阵应用图标　[P0]
+
+- **状态**：REVIEW（2026-12-30，Codex，`fix/reader/core-audit` 单人接续，本机候选已验，待真实材料试读）
+- **交付物**：支持多标签的阅读器源码与回归用例、点阵灯塔图标和生成脚本、项目内的 macOS 应用包。本机「多标签版」目录另存 Apple 芯片安装压缩包、配套源码、界面截图与验证记录。
+- **本机核验**：21f 构建，DEC-213。类型检查、零警告 lint、构建、1,655 项单元、87 项脚本、18 个文件的 92 项端到端、112 项 Rust 测试通过。原关闭文案和单文档预期已按下方场景更新。重跑真实 Worker、Retina、连续滚动和延迟加载通过，含上次超时的 20 页 25% 缩放场景。
+- **交互与产物**：在 960px 宽度打开 9 个标签，切换和拖排后活动标签可见，文档栏与工具栏在 40px 交界。300% 倍率下页内定位误差小于 2px，两个副本各自保留批注和筛选，删空再开不会复活旧稿。隐藏 WKWebView 同名同内容不同路径分别停留第 1、3 页，批注、提取与整理副本重开，原件字节不变。Apple 芯片包解压后验证临时签名、205 个嵌入资源和图标。19 项图标文件已核对各尺寸与容器。
+- **复核入口**：本机独立工作树的验证日志（不随公开源码分发），以 `final-e2e`、`verified-gates`、`wk`、`legacy`、`ui`、`mac` 和 `recheck` 为准。早期失败日志仍保留。本机交付目录的「多标签版/证据」保存截图测量、校验和采用记录。NOT_VERIFIED 项为 Finder 手拖、系统面板、当前前台窗口和实际业务文件。无跨窗口同步、发布或公证。
+- **跨平台发版回归**：PR #99 首次 Ubuntu Chromium 全量回归发现关闭后的画布异步释放与旋转缩放完整文字 run 的高亮边缘偏差。PDF.js 文字测量缓存清理遇到待取消任务会提前返回，补做销毁后清理。保留画布归零与原 2px 几何阈值，并让完整选区使用文字层实际边界。后续云端实测批注宽度 143.9 PDF 点正常，放大旋转时文字层因 Canvas 与 DOM 字体度量差异变窄 2.97px；按单次文字流中的 PDF advance 归一化水平文字 run 的实际宽度，并在字体与坐标校正完成前禁止选取，取消渲染时及时结束等待。待云端复跑。
+- **发版审查补充**：独立复核发现最后一条批注删除时若存储失败，空列表会漏掉关闭保护。将保护条件绑定尚未持久化的编辑状态，两项生产浏览器回归已通过，涵盖存储写入失败、并发冲突、保护关闭、空列表另存及副本重开。
+- **接续验收**：按用户指定范围清理四组旧编译缓存，重跑回归后将多标签与图标精确采用到原目录。脚本回归发现旧关闭按钮断言只识别固定文案，改为同时核对活动标签与后台文件的关闭名称及工具栏边界。
+- **全链回归**：原矩阵 7 条和加载取消 1 条沿用单文档关闭即回欢迎的假设。增加关闭第二份后回读首份的身份、页码、搜索词和分次取消断言，最后一份关闭仍须释放画布并回到欢迎页。
+- **取消密码**：原错误恢复用例等待已取消文件的错误卡。多标签沿用本轮取消打开行为，取消密码只关闭待解锁的标签。分别覆盖单份回欢迎及多份回到原文档，两种情况都不能残留密码输入或错误，损坏文件仍从错误页重选。
+- **目标**：只在单文档内核稳定且用户确认多文档是下一优先级后，基于多个独立 DocumentSession 恢复真正的 Tab；不能复活旧“TabStore 改视觉、Reader 仍单例”的模型。
+- **非目标**：不启用跨窗拖出、跨窗口同步、自动重开所有文件或外发。保持另存安全边界。
+- **前置输入**：ISS-CORE-01 的 DocumentSession/OpenCoordinator/dispose 合同与真实使用反馈。
+- **补充验收**：多份文件解析完成后按请求顺序写最近记录，避免较慢的旧写入覆盖新列表。后台标签关闭或退出时不能用空视口覆盖页内位置。切回保留批注筛选，标签排序兼容桌面拖入，同名文档编号随文件移动。
+- **允许范围**：App、阅读壳与独立会话、文件入口和原生菜单、页面位置和批注隔离、点阵图标源与各平台图标、相关测试及协作文档。
+- **验收底线**：每 Tab 独立文档、页码、缩放、搜索、密码态和资源生命周期；同名不同路径不串；切换与关闭经过 production e2e 和 WKWebView 实机；未实现 detach 时入口继续隐藏。
+- **本轮补充验收**：从文件选择、拖入、最近记录追加，长名称和窄窗可达。用户切换后阅读点、批注和撤销栈随文档恢复；关闭后台不抢前台，关闭最后一页返回欢迎。工具栏不挪位。核实 favicon、说明页、Mac 实包及小尺寸图标。发生串卷、误关或原件改变时停止交付。
+
+## 暂缓区
+
+明确不进入第一阶段关键路径的调研 / 工具链 / 后期能力。本区任务不算活跃任务，Agent 不得领取；需要恢复时，必须在 ISS-CORE-01 dogfood 后根据用户反馈形成新决策并迁入活跃区，不能只由 PM 口头解除。
+
+### ISS-015 直接编辑 PDF 原有文字、图片和链接　[P2][暂缓]
 
 - 优先级：P2
 - 类型：高级编辑
 - 状态：暂缓
 - 建议分支：`research/pdf-direct-editing`
-- 建议 worktree：`.claude/worktrees/tmux-pdf-direct-editing`
 - 依赖：ISS-005
 - 范围：`docs/ARCHITECTURE.md`、`docs/DECISIONS.md`、技术调研材料
 - 目标：调研 PDF Expert 类直接编辑文字、图片、链接和对象的实现成本，以及是否需要商业 SDK、Rust 后端或其他 PDF 引擎。
 - 验收：形成技术取舍记录；不在 v0.1 阻塞阅读、批注、OCR、页面整理和导出工具。
 
-### ISS-025 Agent 集成（Q&A 抽屉 + OCR 后处理 + 跨卷宗分析）
+### ISS-025 Agent 集成（Q&A 抽屉 + OCR 后处理 + 跨卷宗分析）　[P2][暂缓]
 
 - 优先级：P2
 - 类型：Agent / 工程
 - 状态：暂缓（v0.3 不进入关键路径；设计已归档到 `docs/plans/2026-06-03-agent-integration-design.md`）
 - 建议分支：`feat/agent-integration`
-- 建议 worktree：`.claude/worktrees/tmux-agent-integration`
 - 依赖：ISS-007、ISS-009、ISS-021、ISS-022
 - 范围（预留）：`src/modules/agent/`、`src/shared/agent/`、`src-tauri/src/agent/`、`src/components/agent/AgentDrawer.tsx`、设置页 Agent section
 - 目标：把本机 Claude Code CLI 作为 sidecar 一次性 spawn，提供 PDF 问答 / 摘要、OCR 后处理 / 文字层修正、跨文档案卷分析 / 证据链整理三类能力；批注在左、agent 抽屉在右，遵循 PDF Expert 风格无常驻 Inspector；走全局开关 consent。
-- 回归条件：ISS-007 真实双层 PDF 落地、ISS-013 真实压缩落地、ISS-022 设置浮层合并，或 v0.3 整体收口。
-- 不在 v0.3 实施；后续回到这个方向时从设计文档 §6 / §7 / §8 切入。
+- 回归条件：v0.3 整体收口或用户在第二阶段反馈选中；后续回到这个方向时从设计文档 §6 / §7 / §8 切入。
 
-### ISS-056 computer-use skill 路径 A：AXPress 优先 + 真实光标存/恢复
+### ISS-056 computer-use skill 路径 A：AXPress 优先 + 真实光标存/恢复　[P2][暂缓]
 
 - 优先级：P2
 - 类型：工具链调研 / skill 内部升级
 - 状态：暂缓（待综合评估后选定一条或多条并行）
-- 来源：2026-06-15 `computer-use` skill 调研。背景：当前 SKILL.md 走 `osascript` + `System Events`，底层是 `CGEventPost` 全局路径，会动真实鼠标光标；想达到 Codex / Operator 的"独立光标 + 不抢焦点"体验，最低成本是先在 skill 内部改造。
+- 来源：2026-06-15 `computer-use` skill 调研。背景：当前 SKILL.md 走 `osascript` + `System Events`，底层是 `CGEventPost` 全局路径，会动真实鼠标光标；想达到 Codex / Operator 的“独立光标 + 不抢焦点”体验，最低成本是先在 skill 内部改造。
 - 目标：
-  1. 在 `computer-use` skill 的"阶段 2：循环操作"前置一个 AX tree 解析层（`osascript` 拉 AX 元素，匹配描述/标题），命中时优先用 `AXPress` 触发，失败再降级到现有 click button / keystroke。
-  2. 阶段 0.5 用 `cliclick p` 缓存真实光标位置，阶段 2.3 之后用 `cliclick m:原x,原y` 移回去，减少"光标跳"感。
-  3. 阶段 2.4 之后比对新旧 AX tree，触发态变化才算"操作成功"，未变化回退一次 keystroke。
+  1. 在 `computer-use` skill 的“阶段 2：循环操作”前置一个 AX tree 解析层（`osascript` 拉 AX 元素，匹配描述/标题），命中时优先用 `AXPress` 触发，失败再降级到现有 click button / keystroke。
+  2. 阶段 0.5 用 `cliclick p` 缓存真实光标位置，阶段 2.3 之后用 `cliclick m:原x,原y` 移回去，减少“光标跳”感。
+  3. 阶段 2.4 之后比对新旧 AX tree，触发态变化才算“操作成功”，未变化回退一次 keystroke。
   4. 输出不变，仍是截图 + README 索引表 + DESIGN.md 对照。
-- 关键文件：
-  - `.claude/skills/computer-use/SKILL.md`
+- 关键文件：`.claude/skills/computer-use/SKILL.md`
 - 验收：
   - [ ] 复测 `research/pdf-expert/` 13 张截图，AXPress 路径覆盖至少 5 个原 keystroke 步骤。
   - [ ] 操作前后真实光标位置一致（`cliclick p` 对比）。
-  - [ ] README 索引表新增"操作方式"列（AXPress / click / keystroke）。
+  - [ ] README 索引表新增“操作方式”列（AXPress / click / keystroke）。
   - [ ] 失败回退有明确日志（哪个 AX 解析失败 → 降级到哪条路径）。
 
-### ISS-057 computer-use skill 路径 B：装 `minghinmatthewlam/computer-use-mcp` 验证 Codex 体验
+### ISS-057 computer-use skill 路径 B：装 `minghinmatthewlam/computer-use-mcp` 验证 Codex 体验　[P2][暂缓]
 
 - 优先级：P2
 - 类型：工具链调研 / MCP 集成
 - 状态：暂缓（待综合评估）
-- 来源：2026-06-15 调研。该项目是 macOS 14+ Swift 原生 Computer Use MCP，2026-06-10 创建、Stars 少，但实现路径（AXPress → per-window event → per-pid event → opt-in global cursor + 自绘 agent cursor 覆盖层）正是 Codex 那种"独立光标 + 不抢焦点"机制。
+- 来源：2026-06-15 调研。该项目是 macOS 14+ Swift 原生 Computer Use MCP，实现路径（AXPress → per-window event → per-pid event → opt-in global cursor + 自绘 agent cursor 覆盖层）正是 Codex 那种“独立光标 + 不抢焦点”机制。
 - 目标：
   1. 在**专用空 macOS 账户**或 VM 内（不要在生产账户）安装 `computer-use-mcp`，授权 Accessibility + Screen Recording。
   2. 在 Claude Code 注册为 stdio MCP，复用 `computer-use` skill 的 operation 配置跑一次 PDF Expert 截图任务。
   3. 验证：(a) 真实光标不动 / 不抢焦点 / 用户可并行操作；(b) 自绘 agent cursor 显示在正确位置；(c) AXPress 解析速度与纯 osascript 路径对比。
-  4. 记录权限授权的"宿主进程绑定"问题（TCC 把权限绑到启动 server 的 terminal/agent app，签名 / notarize 需评估）。
-- 关键文件：
-  - `.claude/settings.local.json` 或 `.mcp.json`（MCP 注册）
-  - `.claude/skills/computer-use/SKILL.md`（新增"v2 路径"小节）
+  4. 记录权限授权的“宿主进程绑定”问题（TCC 把权限绑到启动 server 的 terminal/agent app，签名 / notarize 需评估）。
+- 关键文件：`.claude/settings.local.json` 或 `.mcp.json`（MCP 注册）、`.claude/skills/computer-use/SKILL.md`
 - 验收：
   - [ ] 在隔离账户 / VM 内 `computer-use-mcp serve` 跑通，`doctor --prompt` 授权成功。
   - [ ] 同样 13 张截图任务在 MCP 路径下产出截图 + AX tree dump。
-  - [ ] 主观评估"独立光标体验"是否达到 Codex 水平（不是 / 一般 / 接近 / 超过）。
+  - [ ] 主观评估“独立光标体验”是否达到 Codex 水平（不是 / 一般 / 接近 / 超过）。
   - [ ] 安全评估：是否需要 Developer ID 签名 + notarytool 公证，签名前后对权限绑定的影响。
 - 风险：项目新、Stars 少、Swift 原生二进制需要 Accessibility 权限，不要在生产/含敏感数据的 macOS 账户跑。
 
-### ISS-058 computer-use skill 路径 C：clone `anthropic-quickstarts/computer-use-best-practices` 学架构
+### ISS-058 computer-use skill 路径 C：clone `anthropic-quickstarts/computer-use-best-practices` 学架构　[P2][暂缓]
 
 - 优先级：P2
 - 类型：工具链调研 / 架构学习
 - 状态：暂缓（待综合评估）
-- 来源：2026-06-15 调研。Anthropic 官方 quickstart 是 macOS 原生 Computer Use 参考实现，强调 "run it in a VM!"，展示 explicit tool definitions / image sizing & pruning / prompt caching / server-side compaction / batched tool calls / sandboxed shell / trajectory recording。我们的 `computer-use` skill 离生产可用差的就是这三件事的明确分层。
+- 来源：2026-06-15 调研。Anthropic 官方 quickstart 是 macOS 原生 Computer Use 参考实现，强调 “run it in a VM!”，展示 explicit tool definitions / image sizing & pruning / prompt caching / server-side compaction / batched tool calls / sandboxed shell / trajectory recording。我们的 `computer-use` skill 离生产可用差的就是这三件事的明确分层。
 - 目标：
   1. `git clone --depth 1 https://github.com/anthropics/anthropic-quickstarts`，只读 `computer-use-best-practices/` 源码。
-  2. 提炼**不抄代码、只抄心智模型**的三件事：
-     - explicit tool definitions（operation schema 化）
-     - trajectory recording（截图 + 命令 + 时间戳的 JSON 记录，而非纯 README 表格）
-     - verification 闭环（多模态 prompt 模板，让模型自己填"预期 vs 实际"列）
-  3. 把这三件并到 `computer-use` skill SKILL.md，不重复造 quickstart 已经做好的事。
-- 关键文件：
-  - `.claude/skills/computer-use/SKILL.md`
-  - `research/pdf-expert/README.md`（现成的 13 张图做 case study）
+  2. 提炼**不抄代码、只抄心智模型**的三件事：explicit tool definitions（operation schema 化）、trajectory recording（截图 + 命令 + 时间戳的 JSON 记录）、verification 闭环（多模态 prompt 模板）。
+  3. 把这三件事并到 `computer-use` skill SKILL.md，不重复造 quickstart 已经做好的事。
+- 关键文件：`.claude/skills/computer-use/SKILL.md`、`research/pdf-expert/README.md`（现成的 13 张图做 case study）
 - 验收：
-  - [ ] 一份 **1-2 页的笔记**（`docs/notes/computer-use-quickstart-mental-model.md`），说明 quickstart 怎么把"显式工具 + 轨迹 + 验证"组织成一个 skill，我们怎么学。
+  - [ ] 一份 **1-2 页的笔记**（`docs/notes/computer-use-quickstart-mental-model.md`），说明 quickstart 怎么把“显式工具 + 轨迹 + 验证”组织成一个 skill，我们怎么学。
   - [ ] SKILL.md 决定保留 operations 配置 + 加 trajectory.json 输出 + 加多模态验收 prompt 模板。
   - [ ] 至少在一个新截图任务里跑通 trajectory.json → contact sheet → 多模态 prompt 闭环。
 
@@ -616,698 +774,11 @@ FaroPDF 特定的额外约束（不在 skill 里、必须保留）：
 
 - **当前阶段**（v0.1.x）：用哪条 / 哪几条？轻量改进先上 ISS-056，重型验证后做。
 - **下一阶段**（v0.2）：是否把 `computer-use` skill 升级到 v2（封装 MCP + trajectory + verification）？
-- **绝对不要**：在 v0.1.x 内把 ISS-057 装到生产账户；ISS-058 不要阻塞 v0.1.x 收口。
+- **绝对不要**：在 v0.1.x 内把 ISS-057 装到生产账户；ISS-058 不得拖慢 v0.1.x 收口。
 
-## 历史冻结卡：ISS-059..065 PDF Expert 视觉与功能对照复检
+## 归档区
 
-> **不可领取。** 本区保留 2026-06 的实现和拆解历史，其中的“进行中”“待启动”、截图编号、百分比、宽度和 Wave 顺序均不是现行需求。未完成内容已由 ISS-NEW-M 的 M1～M5 接管；任何 Agent 不得从本区直接开工，也不得把 `research/pdf-expert/FEATURE_CATALOG.md` 当规范源。
-
-> 触发：2026-06-15 大批次 PDF Expert 截图复检（v0.1.2 封箱期间 30 张 + 6 月 15 日新增 39 张），目标是把 PDF Expert 界面语言、画面语义和交互行为系统化记录到仓内，供后续 v0.2 设计 / 实现对照参考。
-> 详细图片索引：见 `research/pdf-expert/FEATURE_CATALOG.md`（按 chrome / 视图与导航 / 侧边栏 / 批注 / 对话框 5 大块罗列 69 张截图要点）。
-> 详细架构对照与落地建议：见 `docs/ARCHITECTURE.md` 中新增的「PDF Expert 视觉与架构对照（v0.2 起点）」节。
-> 详细设计语言对照：见 `docs/DESIGN.md` §18 已扩展的分层与交互对照表。
-
-### ISS-059 多 Tab 与 inline rename
-
-- 优先级：P0
-- 类型：UI 信息架构 / 窗口
-- 来源：PDF Expert 截图 30, 65, 83（窗口顶部文件 tab bar）
-- 状态：**需修正（2026-06-20）** — 阶段 1 (DEC-142 / adcd8f0) 已实现 tab store + UI 但**位置错误**（放在 toolbar 下面而非 toolbar 上面独立行 L2）。整个 toolbar 架构偏离 PDF Expert，需合并进 ISS-NEW-A 全量重做。Phase 2+ 验收项保留。
-- 目标：
-  1. 同一窗口内开多个 PDF tab；右上角 `+` 新建 tab；选中 tab 内编辑。
-  2. Tab 标题可 inline rename（双击进入编辑态、ESC 取消、Enter 提交）。
-  3. tab 拖拽排序、tab 关闭按钮（X）、tab 拖离窗口剥离为新窗口。
-  4. 不引入新依赖；不破坏现有 `recentFiles`/`utilityPanel` 状态。
-- 关键文件：`src/state/tabStore.tsx`、`src/components/layout/TitlebarTabs.tsx` / `TitlebarTabs.css`，与 `AppShell.tsx` + `App.tsx` 集成。
-- 验收：
-  - [x] Phase 1：tab 列表 / 单文件独立关闭 / 激活切换 / 双击 inline rename（Enter / Esc / 空字符串清除）/ HTML5 拖放重排 / `+` 新建按钮 / dirty 标记预留接口。**位置错误**，需随 ISS-NEW-A 校正为 L2 独立行。
-  - [ ] Phase 2：单窗口 ≥ 3 PDF 同时打开（per-PDF reader state，目前 AppShell 仍单 reader → 切换 tab 实际是切文档而非独立 reader）。
-  - [ ] Phase 2：tab 重命名后，主窗口标题同步（Tauri `setTitle`） + 最近文件命名同步（`recentFiles` 感知 customTitle）。
-  - [ ] Phase 3：tab 拖离窗口剥离生成独立窗口（Tauri `WebviewWindow` 新建 IPC + drag detach 手势）。
-- 备注：阶段 1 仅 tab UI + state + tab 切换，但**位置违反 PDF Expert L2 行 1 架构**（参考 §1.2）。完整位置校正见 ISS-NEW-A。
-
-### ISS-060 左 + 右 双侧栏（模式驱动侧栏内容）
-
-- 优先级：P1
-- 类型：UI 信息架构
-- 状态：阶段 1 已完成（2026-06-15）；阶段 2 进行中（2026-06-16 第一步 DEC-112：annotate+stamps 真渲染 CustomStampPanel + AppShell 接 onSelectCustomStamp → annotationArmed）；阶段 2 后续待启动：annotate+signatures 接 SignaturePad / export+export-preview 真预览 / ocr+ocr-queue 真队列 / forms+signatures 真签名列表 + Toolbar 显式切换按钮 + 左右栏宽度持久化
-- 来源：截图 50, 65, 68（右侧栏随工具切换显示签章/图章/OCR 面板）
-- 目标：
-  1. 引入右栏：与左栏对称的 200-320px 宽的 `UtilityPane` 容器。
-  2. 当选择「批注 / 签名 / 图章 / OCR」类工具时，右栏自动打开并展示对应模板/列表/选项。
-  3. 选择「阅读」或「编辑」时右栏关闭，左栏 4 tabs（书签/大纲/批注/缩略图）不受影响。
-  4. 与现有 4-tab Sidebar 同级别但独立；左右栏宽度各自持久化。
-- 关键文件：`src/components/layout/AppShell.tsx`（布局层）、`src/components/layout/RightPane.tsx`（新增）、`src/components/layout/Sidebar.tsx`。
-- 验收：切换工具模式时，右栏内容随之替换；高度 0 折叠态折叠；阴影 16% 透明不挡主内容。
-- 备注：v0.1 留有 `Tool` 入口（v0.3 follow-up）；本次仅做主路径。
-
-### ISS-061 浮动文本工具条（高亮 / 下划线 / 删除线 / 便签 / 复制 / 翻译 / 朗读）
-
-- 优先级：P1
-- 类型：批注 UI 强化
-- 状态：阶段 1 已完成（2026-06-15，`TextSelectionToolbar` + `usePdfTextSelection` hook 接入 AppShell 真选区，5 启用 + 2 disabled 占位 + Esc 关闭）；阶段 2 已完成（2026-06-16，salvage Wave 7 W2 RED + PM GREEN：选区→floating-annotation-tool draft（高亮/下划线/删除线/便签）+ 翻译 clipboard 占位 + 朗读 Web Speech + 7 动作全 enabled + commands.ts annotation-translate/annotation-tts，DEC-118）。
-- 来源：截图 23 floating annotate toolbar（PDF Expert 选区后立即出现的微型工具条）
-- 目标：
-  1. `TextSelectionOverlay` 重构：选区确定后即出现靠近选区中心的浮动工具条。
-  2. 操作 5 个：Hl（高亮）/ Ul / St / Note / Copy。
-  3. 工具条锚定到选区 bbox 中心 + 偏移，bounds 内吸附到视口边缘。
-  4. 翻译 / 朗读两个 v0.1 没能力的按钮可以 v0.2 预留位但 disabled。
-- 关键文件：`src/components/layout/TextSelectionOverlay.tsx`、`src/components/layout/TextSelectionOverlay.css`。
-- 验收：选完文本 100ms 内浮现；可逐项点击执行；Esc 关闭；不抢主选择区域焦点。
-- 备注：v0.1 已有 `TextSelectionOverlay` 简化版（仅高亮颜色条），本 ISS 升级为 PDF Expert 同位级浮动工具条。
-
-### ISS-062 图章模板可编辑（标准 + 自定义）
-
-- 优先级：P1
-- 类型：批注
-- 状态：阶段 1 已完成（2026-06-15，内置 5→9 + diagonal 形态，commit 8776461）；阶段 2 已完成（2026-06-16，customStampStore + CustomStampPanel + 19 测试，DEC-111 commit a568e9e）；阶段 3 已完成（2026-06-17，RightPanel 真渲染 CustomStampPanel + AnnotationOverlay activeStampImage + annotationPdfWriter.drawStamp image 分支 + 3 测试，DEC-112/122 commits 2c492c2 + 71f13c7，DEC-129 收口）。
-- 来源：截图 55（图章面板：标准 2×2 = 4 个 + 自定义 8 个）
-- 目标：
-  1. 现状 `stamps.ts` 已有 5 个内置模板（APPROVED / DRAFT / CONFIDENTIAL / FINAL / DRAFT COPY）。需扩展至 ≥ 8 个内置（新增 FOR REVIEW / NOT FOR DISTRIBUTION / INTERNAL ONLY / PROPRIETARY 等常用印章）。
-  2. 新增「自定义」tab，承载用户上传 PNG/JPG 印章图（≤ 4 张 / 用户，缩略图 + 名称）。
-  3. 落点：右侧 utility pane `StampPanel`，图章由「批注」二级工具条入口。
-- 关键文件：`src/modules/annotation/stamps.ts`、`src/modules/annotation/ui/StampPanel.tsx`（新增）。
-- 验收：内置 5→8 模板；可上传/删除自定义；图章拖入 PDF 落点合理；同质化标准圆框。
-
-### ISS-063 文档属性对话框
-
-- 优先级：P2
-- 类型：UI 补充
-- 来源：截图 14（设置 / 文档属性面板）
-- 目标：补一个文档属性页（标题、作者、创建时间、页数、文件大小、字体、安全属性、是否加密）。
-- 关键文件：`src/modules/document/properties.ts`（新）、`src/modules/document/ui/PropertiesDialog.tsx`（新）、`src/shared/app/commands.ts` 新增 `document-properties` 命令。
-- 验收：File > Properties 弹出 modal；可只读展示，可编辑标题/作者/页数（如果原 PDF 允许）；窗口关闭后不污染状态。
-- 备注：v0.2 候选；如不优先，可合并到 v0.3。
-
-### ISS-064 文档密码保护（设置 / 移除）
-
-- 优先级：P1
-- 类型：安全 / 导出
-- 状态：阶段 1 已完成（2026-06-15，`SecurityPanel` UI + `export-set-password / export-remove-password` 命令接入工具启动器和原生菜单 + `remove_pdfpassword` Rust 命令用 lopdf 真实解密生成 `-unsecured.pdf` 新副本）；阶段 2 已完成（2026-06-17，升级 lopdf 0.33→0.41 含完整 V4 128-bit AES 加密 API + `set_pdfpassword` 真实实现生成 `-secured.pdf` 新副本 + SecurityPanel set 模式激活 + 3 Rust + 3 前端测试，DEC-139；DEC-135 决策纠偏：实际跳到 0.41 而非 0.34，0.34 仍无 encrypt API + pom_parser 自带编译 bug）；review follow-up 已修复（2026-06-17，SecurityPanel 用户密码留空文案改为"无需密码即可打开副本"，不再暗示沿用旧密码）。
-- 来源：截图 52（设置密码 modal：密码输入 + 确认输入 + 取消/确定）
-- 目标：
-  1. 在工具启动器「导出」分组中加 `设置密码 / 移除密码` 命令。
-  2. 通过 Rust 后端封装 qpdf 1.7 类的密码设置 / 移除。
-  3. 安全策略：默认输出新副本（`* -secured.pdf` / `* -unsecured.pdf`），不覆盖原文件。
-- 关键文件：`src-tauri/src/export/password.rs`（新）、`src/modules/export/ui/ExportDeliveryPanel.tsx`。
-- 验收：选定文件路径后调出密码设置 modal；确认可重新打开 PDF 不需要密码；重新打开需要密码。
-
-### ISS-065 v0.2 起步：PDF Expert 视觉信息架构对齐
-
-- 优先级：P0（v0.2 顶层目标）
-- 类型：UI 信息架构 / 整体 polish
-- 状态：进行中（自 ISS-055 起延续至 v0.2 起点）
-- 目标（截至 v0.2）：
-  1. **多 Tab**（ISS-059 解决）：单窗口可开多个 PDF，互不干扰。
-  2. **左 + 右 双侧栏**（ISS-060 解决）：左 tabs（书签/大纲/批注/缩略图），右 pane 模式驱动（签章/图章/OCR）。
-  3. **浮动工具条**（ISS-061 解决）：选区中心弹出 Hl/Ul/St/Note/Copy。
-  4. **图章扩展**（ISS-062 解决）：内置 5→8，新增自定义上传。
-  5. **密码保护**（ISS-064 解决）：设置/移除密码的新模态对话框。
-- 跨任务约束：v0.2 阶段不再为这些特性引入新顶层按钮、不修改 `app.menu` 顶层结构、不变更导出二级工具条布局、不破坏 v0.1 顶栏克制原则（`ISS-030`/`ISS-037`）。
-- 关键参考：`docs/DESIGN.md` § 当前设计差距（"顶栏仍过密"）+ `research/pdf-expert/FEATURE_CATALOG.md`。
-- 验收：ISS-059/060/061/062/064 全部通过且互不破坏；`npm test`/`tsc -p .`/`cargo test`/lint 全绿。
-
-## ISS-066..072：基于 PDF-Guru 调研立的能力候选（v0.2 / v0.3）
-
-> 来源：DEC-103 PDF-Guru 调研结论。律师场景刚需 + 工程基础设施。**只学思路 + 独立重写**（PDF-Guru 是 AGPL-3.0，不引入代码）。
-
-### ISS-066 扫描清洁校正（拆双页 / 网格切 / 自定义断点切）
-
-- 优先级：P1
-- 类型：扫描预处理 / 页面整理 / 律师场景刚需
-- 状态：阶段 1 已完成（2026-06-16，PM 单 session TDD，splitPagesByGrid + splitPagesByBreakpoints + 11 测试）；阶段 2 PageOrganizerWorkspace 集成已完成（2026-06-16，SplitPagesDialog + 「扫描拆页」按钮 + handleConfirmSplit，DEC-115）；阶段 2 后续 部分完成（2026-06-17，trimPageMargins 裁边切算法 + 10 测试，commit 即将 ship DEC-130）；缩略图拖断点 UI 待后续（splitPagesByBreakpoints 算法已 ship，UI 拖断点留 v0.3）。
-- 来源：DEC-103 / ROADMAP §5 v0.1 缺口"扫描清洁校正"+ PDF-Guru `cut.go` + `thirdparty/cut.py:15-79`
-- 律师场景：扫描卷宗常见双页合一（A3 扫成 A4 两页粘一起）/ 多面 A4 拼图扫成单页 / 需要按断点切单页为多页
-- 目标：
-  1. 实现 3 种切页模式：
-     - **网格切**（n_row × n_col）：把每页按矩阵切成 N 个子页，常用于 2×1 拆双页
-     - **自定义断点切**：用户在缩略图上拖断点线（横/纵），按断点切成多页
-     - **裁边切**：按 margin_bbox 裁掉页边白边或扫描黑边
-  2. 反操作：**组合**（`combine_pdf_by_grid` 思路）—— 把多页按网格拼成大页（用于打印场景）
-  3. 接入页面管理工作台，作为 `extract` 类操作的扩展
-  4. 默认输出 `*-cut.pdf` 新副本
-- 关键文件：
-  - `src/modules/pages/scanSplit.ts`（新）：算法
-  - `src/components/layout/PageOrganizerWorkspace.tsx`：UI 入口
-  - `src/modules/export/pdfOperationEngine.ts`：导出引擎扩展
-- 参考思路（不复制）：PyMuPDF `page.set_cropbox(bbox)` + 多次 `show_pdf_page` 拼接
-- 验收：
-  - [ ] 网格切 2×1 可拆双页扫描件为单页流（验收用 fixture 横向 A4 双页 PDF）
-  - [ ] 用户在缩略图上拖断点可视化切页
-  - [ ] 输出 `*-cut.pdf` 新副本，不覆盖原文件
-
-### ISS-067 矩形遮罩涂黑 + 去页眉页脚
-
-- 优先级：**P0**
-- 类型：导出 / 律师证据遮蔽 / 律师场景刚需
-- 状态：阶段 1 已完成（2026-06-16，PM 单 session TDD，applyRedaction 算法 + 10 测试）；阶段 2 RedactionOverlay 拖矩形 UI + commands.ts redact-region 入口 + AppShell 集成已完成（2026-06-16，DEC-114）；阶段 2 后续 部分完成（2026-06-17，redactPageMargins 去页眉页脚算法 + 9 测试，DEC-132 即将 ship）；阶段 2 后续 UI 细化 已完成（2026-06-17，RedactionOverlay 多矩形拖拽：3 颜色芯片 / 撤销按钮 / 单 X 删除按钮 + 5 UI 测试）；review follow-up 已修复（2026-06-17，`regionsScreenToPdf` 透传 `color`，白 / 灰遮蔽可进入最终 `applyRedaction` 输出）。
-- 来源：DEC-103 / PDF-Guru `mask.go` + `thirdparty/mask.py:18-60` + `header_and_footer.go:60-83`
-- 律师场景：
-  - **证据遮蔽**：身份证号 / 隐私电话 / 商业秘密在出具材料时必须涂黑，是律师工作高频操作
-  - **去页眉页脚**：扫描卷宗多有原始页眉页脚（"机密"/"内部资料"/页码），出庭前清理
-- 目标：
-  1. **矩形遮罩**：用户在阅读区拖矩形 → 黑色 / 白色 / 自定义颜色填充覆盖 → 写入新副本（`*-redacted.pdf`）
-  2. **多矩形批量**：支持一次遮罩多个区域，同页或跨页
-  3. **去页眉页脚**：按 `margin_bbox` 自动裁掉上/下边的页眉页脚区域（不是覆盖，是真删除内容流）
-  4. 进入工具启动器「标注填写」分组（与批注体系并列，因为本质是"信息处置"）
-  5. 默认输出 `*-redacted.pdf` 不覆盖原文件
-- 关键文件：
-  - `src/modules/redaction/`（新模块）
-  - `src/components/layout/RedactionOverlay.tsx`（新）：阅读区拖矩形 UI
-  - `src/modules/export/pdfOperationEngine.ts`：加 `redact` operation
-  - `src/shared/app/commands.ts`：加 `redaction-add-rect` / `redaction-export` 命令
-- 参考思路（不复制）：PDF-Guru 用 `reportlab.canvas` 生成黑色矩形 PDF 再 `show_pdf_page(overlay=True)`，FaroPDF 用 pdf-lib `drawRectangle({color: rgb(0,0,0)})` + `flushAnnotations` 真删除批注层
-- 验收：
-  - [ ] 在阅读区拖矩形添加 1 个遮罩，预览实时显示黑色覆盖
-  - [ ] 跨页多矩形批量遮罩
-  - [ ] 去页眉页脚按 `margin_bbox` 真删除内容
-  - [ ] 输出 `*-redacted.pdf` 新副本，原文件保留
-  - [ ] 输出的遮罩区域**真不可恢复**（不是 PDF annotation，是 content stream 编辑）
-
-### ISS-068 去水印（按索引 / 按文本内容）
-
-- 优先级：**P0**
-- 类型：导出 / 律师卷宗清洁
-- 状态：阶段 1 部分完成（2026-06-17，PM 单 session TDD，watermarkDetector 检测层 + 12 测试 ship DEC-134）；"真删除"留 v0.3（DEC-123 暂缓，content stream 风险）
-- 来源：DEC-103 / PDF-Guru `watermark.go:115-138` + `thirdparty/watermark.py` remove 段
-- 律师场景：卷宗常带原始水印（"草稿"/"机密"/版权 logo），开庭前清洁
-- 目标：
-  1. **检测水印**：扫描 PDF 内容流找 watermark 候选（重复出现的文本对象 / 半透明图片 / 旋转文本）
-  2. **按索引删**：用户在检测列表里勾选要删的水印对象
-  3. **按文本内容删**：输入要删除的水印文本（如"草稿"），自动批量删除所有匹配项
-  4. 默认输出 `*-no-watermark.pdf` 新副本
-- 关键文件：
-  - `src/modules/redaction/watermarkRemover.ts`（新）
-  - `src-tauri/src/lib.rs`：可能需 Rust 后端处理内容流（lopdf 可解析 PDF 对象）
-  - `src/modules/export/ui/ExportDeliveryPanel.tsx`：增"去水印"工具
-- 参考思路（不复制）：PDF-Guru 解析 PDF object stream 找 watermark 对象，本质是 PDF 内容流 patch
-- 验收：
-  - [ ] 检测出测试 PDF（含明显"草稿"水印）的水印对象列表
-  - [ ] 按索引或文本删除水印
-  - [ ] 输出 `*-no-watermark.pdf` 验证视觉上无水印
-
-### ISS-069 OCR 后自动生成目录（字号 + 字体 + 缩进聚类）
-
-- 优先级：P0
-- 类型：OCR 后处理 / 自动出目录
-- 状态：阶段 1+2+3 全部完成（2026-06-17，PM 单 session TDD：autoToc 算法 + pdf-lib outline 写入 + AutoTocDialog UI + AppShell 集成 + OCR 衔接 fallback 路径 + 55 测试通过，DEC-125/126/127）；Playwright 端到端实操验证留 open follow-up
-- 来源：DEC-103 / PDF-Guru `thirdparty/bookmark.py:1-72` 600+ 行
-- 律师场景：扫描卷宗 OCR 后自动生成目录（章节 / 证据 / 附件），免手动编排
-- 目标：
-  1. OCR 完成后扫描文字层，按字号 + 字体 + 缩进三维度聚类识别章节
-  2. 中文章节模式正则识别：`第X章` / `1.1.1` / `\t` 缩进 / `证据X`
-  3. 自动生成 PDF bookmark（outline），写入新 PDF 副本
-  4. 用户可在 UI 预览生成的目录树，二次手工编辑
-- 关键文件：
-  - `src/modules/ocr/autoToc.ts`（新）
-  - `src-tauri/src/auto_toc.rs`（新，可能需 PyO3 子进程或独立实现）
-- 参考思路（不复制）：PDF-Guru `title_preprocess()` 80-130 行 + `bookmark.py` 主算法。FaroPDF 应纯 Rust / TypeScript 重写，不引入 PyMuPDF（AGPL 风险）
-- 验收：
-  - [ ] 测试卷宗（5 章 + 10 证据 + 3 附件）自动识别 ≥ 90% 的章节标题
-  - [ ] 用户在 UI 二次编辑目录
-  - [ ] 输出含 outline 的新 PDF 副本
-
-### ISS-070 签名手写板（v-perfect-signature 等价 React）
-
-- 优先级：P1
-- 类型：表单签名 / 律师材料签字
-- 状态：阶段 1 已完成（2026-06-16，SignaturePad 组件 + 8 测试）；阶段 2 已完成（2026-06-16，signatureStore localStorage 持久化 + SignaturePanel 缩略图列表 + RightPanel 接入 + 18 测试，DEC-113）；阶段 3 部分完成（2026-06-16，PM 全 TDD 接管 Wave 7 W1：SignatureLibraryPicker + FormsPanel 签名库选择 + commands.ts forms-sign-handwrite + AppShell openPanel("sign")，DEC-119）+ 阶段 3 落点 ship（2026-06-17，DEC-121 signature as stamp 落点路径，AppShell onSelectSignature annotate 模式把 signature.image 当 stamp 落点与 customStamp 同套路）。拖动 resize UI 留 v0.3。
-- 来源：DEC-103 / PDF-Guru `sign.go` + `sign.py:8-38` + `v-perfect-signature` Vue 库
-- 律师场景：律师在客户文件、和解协议、授权委托书上签字，弥补 v0.1 表单签名只支持上传 PNG/JPG 的缺口
-- 目标：
-  1. 引入手写签名 React 库（如 `react-signature-canvas` MIT）
-  2. 用户在 modal 内画签名 → 自动把白底变透明 + bbox 裁剪 → 保存为 PNG
-  3. 接入表单签名流程：用户在表单签名字段 / 文档任意位置拖入签名
-  4. 签名持久化（用户的"我的签名"列表，可保存多个）
-  5. 默认输出 `*-signed.pdf` 新副本
-- 关键文件：
-  - `src/modules/forms/ui/SignaturePad.tsx`（新）
-  - `src/modules/forms/signatureStore.ts`（新）：签名持久化
-  - `src/shared/app/commands.ts`：加 `forms-sign-handwrite` 命令
-- 参考思路（不复制）：PDF-Guru `sign_img()` 用 PIL 像素级遍历转透明（O(w×h) 慢）。FaroPDF 用 Canvas `getImageData` + 阈值算法，更快
-- 验收：
-  - [ ] 用户可在 modal 内画手写签名
-  - [ ] 签名背景透明，签字部分清晰
-  - [ ] 签名持久化，下次打开仍在
-  - [ ] 接入表单签名字段，可拖入 / 单击落点
-
-### ISS-071 工程基础设施抽象（页码 DSL / 单元转换 / 文件命名 / 错误 schema）
-
-- 优先级：P1
-- 类型：工程基础设施 / 重构 / 复用
-- 状态：阶段 1 已完成（2026-06-15，4 个抽象 + 双侧测试 + AppShell 迁移示范 1 处）；阶段 2 已完成（2026-06-17，3 模块迁移：AppShell naming inline / OCR bridge pageRange 校验 / formatBytes 共享，DEC-128）；阶段 3 已完成（2026-06-17，set/remove_pdfpassword Rust 改返 AppError + SecurityPanel friendlyMessageForCode + 6 Rust + 4 前端测试，DEC-138）。
-- 来源：DEC-103 §架构亮点借鉴 / DEC-104 Wave 1 失败后 PM 直推
-- 目标：一次性受益所有 ISS 的 4 个基础抽象
-  1. **页码范围 DSL**（`src/modules/pages/pageRange.ts`）
-     - 支持 `all` / `even` / `odd` / `1,4-5` / `!1-3`（反向）/ `N`（最后一页）
-     - 解析为 `number[]` 给所有页码输入复用（OCR 范围 / 导出范围 / 提取范围 / 删除范围）
-  2. **单元转换工具**（`src-tauri/src/util/units.rs` + `src/shared/units.ts`）
-     - pt ↔ cm ↔ mm ↔ in 互转
-     - 当前各模块（导出 / 页面整理 / 水印）重复 hardcode
-  3. **统一文件命名约定**（`src-tauri/src/export/naming.rs` + `src/shared/naming.ts`）
-     - 集中管理 `{stem}-加密.pdf` / `-双层.pdf` / `-加页眉页脚.pdf` 等后缀
-     - 当前 AppShell / ExportDeliveryPanel / PageOrganizerWorkspace 各自硬编码
-  4. **统一错误 schema**（`src-tauri/src/error.rs` + `src/shared/error.ts`）
-     - `pub struct AppError { code: ErrCode, message: String, context: HashMap<String, String> }`
-     - Rust 命令返回 `Result<T, AppError>`，前端按 `code` 触发 i18n + UI 分支
-     - 当前 Rust 命令返回 `Result<T, String>` 字符串化错误，前端难按类型处理
-- 关键文件：见目标各项
-- 验收：
-  - [ ] 4 个抽象都有单测
-  - [ ] 至少 3 个现有模块迁移到新抽象（页码 DSL → OCR 范围 / 单元 → 导出 / 错误 → SecurityPanel）
-  - [ ] 文档化 API + 迁移指南
-
-### ISS-072 文档属性写回（扩展 ISS-063 从只读到读写）
-
-- 优先级：P2
-- 类型：文档属性 / 元数据
-- 状态：阶段 1 已完成（2026-06-16，PM 单 session TDD，readPdfMetadata + writePdfMetadata + 10 测试，Producer 字段 pdf-lib 限制 → DEC-109 阶段 2 用 Rust lopdf 解决）；阶段 2 PropertiesDialog UI + commands.ts document-properties 入口 + AppShell 集成已完成（2026-06-16，DEC-116）；阶段 2 后续 Producer 真覆盖已完成（2026-06-17，Rust `set_pdf_producer` Tauri command 用 lopdf 直接编辑 InfoDict 绕过 pdf-lib force override + 5 测试，DEC-136）；阶段 2 后续 阶段 3 前端 PropertiesDialog 集成已完成（2026-06-17，PropertiesDialog 只读 fieldset 新增「用 FaroPDF 真覆盖 Producer」按钮 + AppShell handleProducerOverride invoke set_pdf_producer + 6 UI 测试，DEC-137）。
-- 来源：DEC-103 / PDF-Guru `MetaForm.vue` + `thirdparty/metadata.py`
-- 律师场景：律师整理客户文件，需要修改 Title / Author / Subject / Keywords，避免泄露原作者
-- 目标：
-  1. ISS-063 文档属性对话框基础上加"编辑模式"
-  2. 用户可修改 Title / Author / Subject / Keywords / Producer（可选）
-  3. CreationDate / ModDate 可保留或重置为当前时间
-  4. 默认输出 `*-metadata.pdf` 新副本（不覆盖原文件，遵守 v0.1 安全策略）
-- 关键文件：
-  - `src/modules/document/ui/PropertiesDialog.tsx`（ISS-063 + 编辑模式）
-  - `src/modules/document/properties.ts`：metadata 读 + 写
-  - `src-tauri/src/lib.rs`：加 `write_pdf_metadata` Tauri command
-- 参考思路（不复制）：PDF-Guru `doc.set_metadata({producer, creator, modDate, creationDate})`，FaroPDF 用 pdf-lib `pdfDoc.setTitle()` / `setAuthor()` 等
-- 验收：
-  - [ ] 用户可编辑 Title / Author / Subject / Keywords
-  - [ ] 输出 `*-metadata.pdf` 新副本验证 metadata 已更新
-  - [ ] Producer 字段默认写"FaroPDF"，不写底层库名（避免实现细节泄露）
-
-### ISS-073【历史冻结，不可领取】v0.2 阶段 2 “PDF Expert 页面布局”旧差距追踪
-
-- 优先级：P0（v0.2 顶层目标，wrap ISS-059/060 阶段 2 + ISS-065 持续）
-- 类型：UI 信息架构 / 整体 polish / 路线图
-- 状态：**历史冻结，已被 ISS-NEW-M / DEC-173 接管。** 下列百分比、分桶和 Wave 只记录当时判断，不是当前完成度、任务入口或执行顺序。
-- 来源：2026-06-15 PDF Expert audit 揭露剩余差距 + DEC-103 PDF-Guru 调研 + DEC-105 ISS-071 阶段 1 落地后的下一波
-
-### 当前 "页面布局" 完成度（vs PDF Expert）
-
-| PDF Expert 分节 | 完成度 | 缺什么 |
-|---|---|---|
-| §18.1 总体结构 6 区 | 85% | 右栏 skeleton（真实内容缺） |
-| §18.2 工具栏 5 区 | 100% | — |
-| §18.3 右侧模式驱动栏 | 40% | 真图章网格 / 真签名列表 / 真导出预览 / 真 OCR 队列 |
-| §18.4 浮动文本工具条 | 70% | 选区→直接 draft（不再 armed mode）/ 翻译 / 朗读 |
-| §18.5 图章 | 60% | 自定义上传 tab + 缩略图 |
-| §18.6 签名面板 | 0% | 手写板（v0.1 仅 PNG/JPG 静态） |
-| §18.7 对话框：合并 100% / 密码 50% / 拆分 0% / 属性 0% | 35% | 拆分 + 属性 + set 密码真实加密 |
-| §18.8 搜索 | 100% | — |
-| §18.9 多 Tab + 拖离剥离 | 0% | 整个 multi-tab + window 体系（v0.1 一窗一 PDF） |
-| §18.10 视觉细节 | 95% | — |
-
-整体加权：**~70%** 视觉信息架构对齐；**~75%** "页面布局"；**~50%** PDF 处理能力（vs PDF-Guru 全集）。
-
-### 差距分桶（优先级 + 工作量 + 关联 ISS）
-
-#### 桶 1：P0 / "页面布局"最显眼缺口
-
-| 项 | 工作量 | ISS |
-|---|---|---|
-| 多 Tab + inline rename + 拖离剥离窗口 | **high**（需 Pinia 类状态管理 + Tauri 多窗口 IPC） | **ISS-059** |
-| 右栏真实内容 stage 2（图章网格 / 签名列表 / OCR 队列 / 导出预览 4 个） | medium-high | **ISS-060 阶段 2** |
-
-#### 桶 2：P0 / 律师场景刚需（PDF 处理）
-
-| 项 | 工作量 | ISS |
-|---|---|---|
-| 矩形遮罩涂黑 + 去页眉页脚 | low-medium（pdf-lib drawRectangle） | **ISS-067** |
-| 去水印（按索引 / 按文本） | medium（lopdf 内容流编辑） | **ISS-068** |
-| OCR 自动出目录（PaddleOCR + 字号聚类） | high（独立算法重写） | **ISS-069** |
-| `set_pdfpassword` 真实加密（v0.2 阶段 2） | medium（lopdf 升级 0.34 或 qpdf） | **ISS-064 阶段 2** |
-
-#### 桶 3：P1 / 表单 + 扫描 + 视觉补全
-
-| 项 | 工作量 | ISS |
-|---|---|---|
-| 浮动工具条选区直接转 draft + 翻译 / 朗读 | medium | **ISS-061 阶段 2** |
-| 自定义图章上传 tab + 缩略图 | low-medium | **ISS-062 阶段 2** |
-| 手写签名板 | low（react-signature-canvas） | **ISS-070** |
-| 扫描拆双页 / 网格切 / 自定义断点切 | medium | **ISS-066** |
-| 左右栏宽度持久化 | low | **ISS-065 polish** |
-
-#### 桶 4：P1 / 工程基础设施 stage 2
-
-| 项 | 工作量 | ISS |
-|---|---|---|
-| OCR pageRange / SecurityPanel error / 导出 units / lib.rs Result<T,String> → AppError 全面迁移 | medium | **ISS-071 阶段 2** |
-
-#### 桶 5：P2 / 元数据 + 文档属性
-
-| 项 | 工作量 | ISS |
-|---|---|---|
-| 文档属性对话框（只读） | low | **ISS-063** |
-| 文档属性写回（编辑 + `*-metadata.pdf`） | low | **ISS-072** |
-
-### 推进策略（按依赖 + 风险排序）
-
-**Wave A**（互不冲突 + 文件范围窄 + 适合 multi-agent）：
-- ISS-067 阶段 1（redaction 模块新建：`src/modules/redaction/` + RedactionEngine + 测试，不接 AppShell）
-- ISS-070 阶段 1（SignaturePad 组件：`src/modules/forms/ui/SignaturePad.tsx` + 测试，PM 先 commit react-signature-canvas dep）
-- ISS-062 阶段 2（自定义图章上传 tab：`src/modules/annotation/ui/CustomStampTab.tsx` + 测试）
-- ISS-066 阶段 1（拆双页算法：`src/modules/pages/scanSplit.ts` + 测试，不接 UI）
-- ISS-072 阶段 1（properties.ts 读取层 + 测试，不接 UI）
-
-5 个候选都是**纯新建模块 + 测试**，不动 shared / commands / AppShell / package.json（ISS-070 例外），适合并行。
-
-**Wave B**（需 PM 收口 + 集成）：
-- 各 Wave A 模块接 AppShell / commands.ts 入口
-- ISS-071 阶段 2 全面迁移
-- ISS-060 阶段 2 右栏真实内容（依赖图章 / OCR / 导出模块）
-
-**Wave C**（高风险 / 大依赖）：
-- ISS-059 多 Tab（架构级，Pinia/Zustand 状态管理 + Tauri 多窗口 IPC）
-- ISS-064 阶段 2 set_pdfpassword（需 lopdf 升级或 qpdf 引入）
-- ISS-068 去水印（需 lopdf 内容流编辑）
-- ISS-069 OCR 自动出目录（高 high 工作量 + 算法独立实现）
-
-### 阶段成功标准
-
-- Wave A 全部 ship → 整体 "页面布局" 70% → **80%**
-- Wave B ship → 90%
-- Wave C ship → 95% → v0.2 收尾
-
-### 关联
-
-- DEC-101（v0.2 第一波 ISS-060/061/064 阶段 1 集成）
-- DEC-102（v0.2 第一波 code review 修复）
-- DEC-103（PDF-Guru 调研引出 ISS-066~072）
-- DEC-104（Wave 1 multi-agent 失败教训 + 单 session 替代路径）
-- DEC-105（ISS-071 阶段 1 工程基础设施落地）
-- skill 侧 v1.16.2（multi-agent 启动注意事项警示）
-
-## 历史冻结卡：ISS-NEW-A～J PDF Expert UI 旧拆解
-
-> **不可领取。** 本区只记录已提交组件、路由和测试的历史。所有未完成项由 ISS-NEW-M 接管；“M1 是唯一下一项”是 DEC-173 时点的历史门禁，已被 DEC-187 的功能优先决策取代。
-
-> 立项依据：研究 `research/pdf-expert/FEATURE_CATALOG.md`（含 §0 顶层架构 5 层分层 + §1.2 tab 位置 + §1.3 toolbar 5 段 + §2 L4 二级工具条 + §3 L5b 右栏 + §4 菜单栏 + §7.1/7.2 批注工具 + §9 多 tab）后，发现 ISS-059 (DEC-142 / adcd8f0) 的 tab bar 位置错误 + 整个 Toolbar 偏离 PDF Expert 5 段布局，需要从 PDF Expert 视角重新拆分 v0.2 收口工作。
-
-### ISS-NEW-A Toolbar 5 段布局重构（L2 + L3 一票否决）
-
-- 优先级：P0（v0.2 阻塞）
-- 类型：UI 信息架构 / Toolbar
-- 来源：FEATURE_CATALOG §0 / §1.2 / §1.3；截图 01 / 20 / 30 / 61 / 63 / 80
-- 状态：**结构与几何已接线，视觉重新验收中**。历史阶段 1/2 只证明组件和 DOM；DEC-173 撤销“整体已完成”含义。
-- 范围：
-  1. **L2 行 1**：`<TitlebarTabs>` 上移到 `<Toolbar>` **上方**作为独立行（修复 ISS-059 位置错误）— ✅ 阶段 1
-  2. **L3 行 2**：`<Toolbar>` 重构为 5 段（sidebar toggles / file / reading / mode / right）— ✅ 阶段 1
-  3. **左区**：4 个 sidebar toggle 图标（缩略图 / 大纲 / 批注 / 书签）已存在；书签仍是 placeholder，顺序和视觉缺 accepted-golden
-  4. **文件区**：打开按钮保持（已是 icon-only）— ✅ 阶段 1
-  5. **阅读区**：当前为页码跳转 + 视图模式 4-icon toggle + 缩放% + -/+；“旋转/适合页面下移 read L4”的旧结论已撤销，read L4 为空
-  6. **模式切换区**：恢复「A 批注」「T 编辑」按钮 — ✅ 阶段 1
-  7. **右区**：搜索 / 工具 / 设置保持 — ✅ 阶段 1
-  8. **视图模式呈现**：combobox → 4-icon toggle — ✅ 阶段 1
-  9. **`工具` 启动器仍保留** — ✅ 阶段 1
-- 关键文件：
-  - `src/components/layout/Toolbar.tsx` — ✅ 阶段 1 + 阶段 2
-  - `src/components/layout/TitlebarTabs.tsx` — ✅ 阶段 1
-  - `src/components/layout/AppShell.tsx` — ✅ 阶段 1 + 阶段 2（加 `<BookmarkPanelPlaceholder>` + `<ReadModeToolbar>`）
-  - `src/components/layout/types.ts`（新增 `AppToolbarSectionId` + `UtilityPanelId` "bookmark"）— ✅ 阶段 1 + 阶段 2
-  - `src/components/layout/Toolbar.css` — ✅ 阶段 1
-  - `src/components/layout/Toolbar.test.tsx` — ✅ 阶段 1 + 阶段 2（+5 新测）
-  - `src/components/layout/AppShell.test.tsx` — ✅ 阶段 1 + 阶段 2（+7 新测）
-- 验收（`[x]` 只代表结构/历史测试，不代表 visually-verified）：
-  - [x] L2 tab bar 在 toolbar 上方独立行 — 阶段 1 验证
-  - [x] L3 toolbar 严格 5 段（DOM 结构 / data-section 属性）— 阶段 1 验证
-  - [x] 阅读区只有 4 元素（页码 + 视图模式 4 图标 + 缩放% + -/+）— 阶段 2 + ISS-NEW-B
-  - [x] 视图模式 4 图标 toggle（不是 combobox）— 阶段 1 验证
-  - [x] 「A 批注」「T 编辑」按钮在 L3 第 4 段（点击切换 activeMode）— 阶段 1 验证
-  - [x] `工具` 启动器仍然存在（ISS-055 不动）— 阶段 1 验证
-  - [ ] 侧栏 4 toggle 的顺序、图标、密度和真实 panel 均通过 accepted-golden
-  - [x] read 模式不显示 L4；旋转/适合页面由视图菜单承载 — geometry-verified，视觉待 M1/M2
-  - [x] typecheck pass — 阶段 1 + 阶段 2
-  - [x] Toolbar 24/24 ✅ + AppShell 7/7（ISS-NEW-A 子集）✅ + readerModeTools 7/7 ✅
-
-- 阶段 1 收口（2026-06-21 / DEC-144）：
-  - 6 files / +664 / -36 / 1 commit
-  - Wave 1 W1 worker ship（独立 worktree `feat/iss-new-a-l2-tabbar`）→ rebase onto `e296211` → FF merge 到 main
-  - W2 worker（ISS-NEW-G）按 memory contingency graceful kill 释放 MiniMax 配额
-  - 已知限制：`npm test -- --run` / `npm run lint` / `npm run build` / `cargo check` 未运行（pre-existing vitest 4.x + `html-encoding-sniffer`/`@exodus/bytes` ESM 冲突，main 仓库根也复现，与本次改动无关）
-- 阶段 2 收口（2026-06-22 / DEC-155）：
-  - 4 files / 5 new tests
-  - PM 单 session 推进（Wave 4 multi-agent GLM provider 配额耗尽降级）
-  - 历史限制：BookmarkPanelPlaceholder / 旧 ReadModeToolbar / ModeSecondaryToolbar / macOS 视图菜单 submenu。现行处理见 ISS-NEW-B/E/M。
-
-### ISS-NEW-B 阅读辅助按钮下移 L4 二级工具条
-
-- 优先级：P1
-- 类型：UI 信息架构 / Toolbar
-- 来源：FEATURE_CATALOG §1.3 + §2；截图 04 / 05 / 06
-- 状态：**旧任务标题已作废，现行结论见 ISS-NEW-M / DEC-173**。当前代码和 raw R02 均未显示 read L4；视觉结论待 accepted-golden。
-- 范围：
-  1. L3 阅读区保持页码、视图模式、缩放百分比、缩小 / 放大。
-  2. read 模式不渲染 L4。
-  3. 旋转、适合页面、实际大小进入 macOS 视图菜单，不在 read L4 常驻。
-- 验收：
-  - [x] L3 阅读区不常驻旋转 / 适合页面按钮（代码与几何验证）
-  - [x] read 模式 L4 为空（geometry-verified；不是视觉完成）
-  - [ ] macOS 视图菜单「实际大小」「适合页面」可用
-  - [ ] read accepted-golden 建立并通过视觉 diff
-
-### ISS-NEW-C 右侧 mode-driven panel 体系（L5b）
-
-- 优先级：P0（v0.2 阻塞）
-- 类型：UI 信息架构 / 侧栏
-- 来源：FEATURE_CATALOG §3；截图 20 / 36 / 50 / 53 / 55 / 57-60 / 61-multi-tab-opened-2nd
-- 状态：**混合 skeleton/wired，尚未完成**。RightPanel 容器已落地且 L5b 几何位置通过；各 panel 必须独立验收，不能沿用旧表的统一 `✅`。
-- 当前分项：
-  | 触发 | 目标内容 | 当前等级 / 阻塞 |
-  | --- | --- | --- |
-  | 阅读默认 | 折叠 | `wired + geometry-verified`；视觉待 read golden |
-  | 批注 / 形状 | 形状/样式设置 | `behavior-complete`（DEC-189）；统一 state、sidecar、overlay 与 12 类 PDF writer，视觉 accepted-golden 为可选优化 |
-  | 签名 | 手写签名缩略图列表 | `wired`，部分真实行为；选择→落点→保存重开未统一验收 |
-  | 图章 | 标准 + 自定义 tab | `wired`，部分真实行为；参考结构和落点链路未视觉验收 |
-  | OCR status | 状态、范围、开始 | `skeleton`；AppShell 仍传 noop |
-  | OCR queue | 任务列表和取消 | 组件/部分 controller 存在；完整行为与视觉未验收 |
-  | 搜索 | 命中列表和导航 | `wired`，部分真实行为；零结果/关闭/状态保持缺证据 |
-  | 文档摘要 | 文件信息和元数据 | `skeleton`；AppShell 仍传 `docSummary=null` |
-  | 导出预览 | active tool 和参数摘要 | 组件/部分行为存在；export reference 缺失 |
-- 验收：
-  - [x] L5b 在 L5c 右侧，双栏 DOM 顺序正确 — geometry-verified
-  - [ ] shape 语义重采后接真实 state 和绘制
-  - [ ] signature / stamp 完成选择→页面落点→保存重开
-  - [ ] OCR status 去除 noop，接真实队列和取消
-  - [ ] document summary 接真实数据和空/加载/错误态
-  - [ ] search 完成零结果、导航、关闭和状态保持
-  - [ ] 每个 panel 有 accepted-golden 和视觉 diff
-  - [ ] 旧 popover / utilityPanel 平滑迁移
-
-### ISS-NEW-D macOS 菜单栏中文化补齐
-
-- 优先级：P2
-- 类型：菜单栏 / i18n
-- 来源：FEATURE_CATALOG §4；截图 37 / 38 / 39 / 40
-- 状态：**阶段 1+2 收口（2026-06-22 / DEC-159 / DEC-160）**；4 独立顶层菜单（批注 / 扫描 / 编辑 PDF / 前往）全部 ship，批注菜单补 9 辅助 command，共 46 command id。剩余：批注 / 扫描 / 编辑 PDF 真实功能链路 / 前往浏览历史栈 / ⌘ 快捷键 / i18n 字典扩展 — 留后续。
-- 范围（阶段 1+2 收口）：
-  - **批注菜单**（commit `0c25006`，✅）：8 工具（高亮/下划线/删除线/文本/笔/橡皮擦/便签）+ 形状 submenu（6 形状）
-  - **扫描菜单**（commit `d5bfa10`，✅）：增强扫描 submenu（4 档质量）+ 4 顶层动作（扫描至可搜索 / OCR 文字 / 调整为可搜索 / 增强所有扫描页）
-  - **编辑 PDF 菜单**（commit `3037e53`，✅）：5 动作（编辑 / 添加图像 / 添加链接 / 添加文字 / 隐藏）
-  - **前往菜单**（commit `322c7ca`，✅）：5 顶层（首页/末页/上一页/下一页/返回）+ 浏览历史 submenu（5 项：最近 1-5）
-- 验收：
-  - [x] 批注菜单 8 工具 + 形状 submenu 6 形状（commit `0c25006`）— DEC-159
-  - [x] 扫描菜单 4 档质量 submenu + 4 顶层动作（commit `d5bfa10`）— DEC-159
-  - [x] 编辑 PDF 菜单 5 动作（commit `3037e53`）— DEC-159
-  - [x] 前往菜单 5 顶层 + 5 历史 submenu（commit `322c7ca`）— DEC-159
-  - [x] 4 个菜单的中文 label — DEC-159
-  - [x] 全部命令在 `commands.ts` 注册（37 个新 AppCommandId 枚举 + APP_COMMANDS definition）— DEC-159
-  - [x] macOS 菜单 event handler match arm 加 37 个新 command id — DEC-159
-  - [x] AppShell nativeMenuBridge 路由 37 个 command — DEC-159
-  - [x] typecheck ✅ + commands.test.ts 19/19 ✅ — DEC-159
-  - [ ] 批注 8 工具真实 arm / 形状 6 项真实绘制 / 6 形状扩 PDF_ANNOTATION_TYPES — 留后续
-  - [ ] 扫描 4 档质量 + 4 顶层动作真实 OCR 入口 — 留后续
-  - [ ] 编辑 PDF 5 动作真实 PDF 内容编辑链路 — 留后续
-  - [x] 前往浏览历史栈（5 历史 + 1 返回）— DEC-171（3 块 ship：readerState history 字段 + controller goBack/goToHistory API + AppShell 路由）
-  - [ ] 批注菜单 9 辅助 command 真实功能（链接 / 内容表 / 删除 / 跳到批注 / 折叠 / 展开）— 留后续
-  - [ ] ⌘ 快捷键与 PDF Expert 对齐 — 留后续
-
-### ISS-NEW-E L4 模式二级工具条统一抽象
-
-- 优先级：P1
-- 类型：UI 信息架构 / Toolbar
-- 来源：FEATURE_CATALOG §2；截图 20 / 21 / 53 / 56 / 80 / 81
-- 状态：**结构已接线，尚未完成**。read L4 为空只达到 geometry-verified；其他 mode 的组件存在不等于行为或视觉完成。
-- 范围：`<ModeSecondaryToolbar>` 组件按 `activeMode` 切换内容（实际由 AppShell `ContextToolbar` 内 if-else 分支实现）：
-  - **阅读**：L4 为空；旋转与适合页面走视图菜单（geometry-verified）
-  - **批注**：AnnotationToolbar 组件存在，工具真实行为和视觉逐项验收
-  - **编辑**：`edit` 使用单页阅读画布 + 独立编辑 L4；内容编辑引擎尚未接入
-  - **页面管理**：`pages` 使用 `PageOrganizerWorkspace`；真实缩略图、重排写回、导出和重开仍待 M3 闭环
-  - **扫描**：OcrModeToolbar 组件存在；右栏 OCR 开始仍有 noop
-  - **导出**：exportToolGroups 和交付面板存在；参考状态缺失
-  - **填写和签名**：4 个工具入口存在；forms reference 缺失
-- 验收：
-  - [x] L4 路由结构按 activeMode 切换 — 只代表 wired 结构
-  - [x] 阅读模式 L4 为空 — geometry-verified
-  - [ ] 编辑模式 4 个 L4 工具及 5 个原生菜单命令接入真实内容编辑引擎；当前仅完成独立 mode 路由与禁用态语义
-  - [ ] 页面管理真实缩略图、重排写回、导出和重开闭环；不得再借用 `EditModeGridView` 代表编辑模式
-  - [x] OCR / annotate / export / forms 的对应组件可渲染 — 只代表 skeleton/wired
-  - [x] 历史 typecheck / Toolbar / readerModeTools 测试通过 — 不代表业务或视觉
-  - [ ] read / annotate / edit / OCR / export / forms 全状态 accepted-golden + Playwright 视觉验证
-- 历史收口 DEC-164 由 DEC-172、DEC-173 纠偏：组件存在不等于行为和视觉完成。
-
-### ISS-NEW-F tab 拖离窗口剥离 + 跨窗口状态共享
-
-- 优先级：P3（v0.2 收尾）
-- 类型：UI 信息架构 / Tauri IPC
-- 来源：FEATURE_CATALOG §9；截图 30 / 80-83
-- 状态：**✅ 第 1+2+3 步收口（2026-06-24 / DEC-162 + DEC-163 + DEC-170）**；tab drag detach 手势 + Tauri WebviewWindow IPC + 跨窗口 localStorage 状态恢复 闭环 ship。剩余：跨 tab 拖页（截图 81）+ 多窗口共享 recentFiles / annotations + Tauri 文档句柄表（多窗口共享 bytes）— 留后续。
-- 范围：
-  1. tab drag detach 手势（拖到窗口外 → 创建新窗口）— ✅ 第 1+2 步（DEC-162/163）
-  2. Tauri `WebviewWindow` 新建 IPC — ✅ 第 2 步（DEC-163）
-  3. 文档句柄表（多窗口共享同一文档状态）— ⏳ 第 3 步部分 ship（仅 filePath/fileName/lastPage，bytes 仍每次重读）
-  4. 跨 tab 拖页（截图 81）：编辑模式下从 tab A 拖页到 tab B — ⏳ 留后续
-- 验收：
-  - [x] tab 拖离窗口外 → 新窗口创建并接管该 tab — DEC-163（IPC）+ DEC-170（localStorage 状态）
-  - [x] 新窗口能继续读取文档 — DEC-170（PendingDetachRestore 调 readPdfFileFromPath + openNativeFile + setCurrentPage）
-  - [ ] 编辑模式跨 tab 拖页：拖到目标 tab 的 drop zone 触发移动/复制 — 留后续（需要 EditModeGridView 拖动 API + tab 间 IPC）
-  - [ ] 多窗口共享 recentFiles / annotations — 留后续（持久化层 + 状态广播）
-
-### ISS-NEW-G Welcome 屏 + 状态栏语言切换 + Preferences 字段对齐
-
-- 优先级：P2
-- 类型：UI 信息架构 / 空态 / i18n / 设置
-- 来源：FEATURE_CATALOG §5.3 / §5.4 / §5.5；截图 13-preferences / 50 / 53 / 61-multi-tab-opened-2nd / 63-tab-bar-zoomed
-- 状态：**部分完成（Wave 3 收口后于 2026-06-22 二次收口）** — DEC-154 完成 4 块 ship：AppShell 接线 / 全量 i18n 基础 / Preferences 4 字段 / OCR 模式状态栏。仅剩「图片转 PDF / Word 转 PDF」真实流程接通（依赖 OCR pipeline / merge engine，留 v0.2 收口后）。
-- 已 ship 范围（2026-06-22 收口）：
-  - **AppShell 接线** — DEC-154：`ReaderCanvas` 加 `onConvertFromImages / onConvertFromWord` props 透传到 `<WelcomeScreen>`；`AppShell` 提供占位 handler（`setCommandFeedback` 反馈）
-  - **全量 UI 字符串 i18n 基础** — DEC-154：`src/shared/i18n/` 新建（dictionaries + useI18n）；`StatusBar` / `WelcomeScreen` / `GeneralSection` 27 个查表点全切
-  - **OCR 模式底部状态栏** — DEC-154：`StatusBar` 加 `activeMode?` + `ocrState?` props；切「光标位置 + 5 状态枚举 + idle」布局
-  - **Preferences 字段 4/6** — DEC-154：`defaultPdfViewer` / `pdfExpertOpenMode` / `resumeLastPage` / `pageNumberIndicator`
-- 范围：
-  1. **Welcome 屏**（无 PDF 时）：3 段布局
-     - 顶部「转换」区：2 张卡片「图片转 PDF」「Word 转 PDF」
-     - 中部「打开 PDF 文档」：大蓝色「选择文件」按钮
-     - 底部「最近」区：4 张最近文件缩略图网格 + 右上「清除最近」链接
-  2. **状态栏语言切换**：底部 toggle（English / 简体中文），与 `appSettings.language` 联动
-  3. **OCR 模式底部状态**：光标位置 + 状态文字
-  4. **Preferences 字段对齐**：默认 PDF 查看应用 / PDF Expert 打开方式 / 关闭文档时的保存方式 / 作者 / 回到页面 / 页码指示符
-- 验收：
-  - [x] Welcome 屏 3 段布局（截图 63 对齐）— DEC-149
-  - [x] 「最近」网格渲染最近 4 个文件缩略图 — DEC-149
-  - [x] 「清除最近」按钮一键清空 recentFiles — DEC-149
-  - [x] 状态栏语言 toggle UI（English / 简体中文）— DEC-151
-  - [x] 状态栏语言 toggle 切换后所有 UI 文字立即更新（全量 i18n 基础）— DEC-154
-  - [x] Preferences 字段 1/6（作者）— DEC-153
-  - [x] Preferences 字段 4/6（默认 PDF 查看应用 / PDF Expert 打开方式 / 回到页面 / 页码指示符）— DEC-154
-  - [x] AppShell 接线 `onConvertFromImages / onConvertFromWord`（占位 handler）— DEC-154
-  - [x] OCR 模式底部状态栏（光标位置 + 状态文字）— DEC-154
-  - [ ] 「图片转 PDF」「Word 转 PDF」入口接通真实流程（依赖 OCR pipeline / merge engine，留 v0.2 收口后）
-
-### ISS-NEW-H 视图菜单 + 批注菜单 submenu 深度补全
-
-- 优先级：P2
-- 类型：菜单栏 / nativeMenuBridge
-- 来源：FEATURE_CATALOG §4 二审补全（2026-06-20）；截图 33 / 37 / 39
-- 状态：**阶段 1 收口（2026-06-22 / DEC-157 / Wave 4e minimax + PM 收口）**；视图菜单 submenu 补全 ship（缩放 5 + 缩略图 2 + 3 顶层占位）。剩余：独立批注 / 扫描 / 编辑 PDF / 前往 4 菜单（ISS-NEW-D 范围）+ 视图菜单 12+ 项剩余项 — 留后续。
-- 范围（阶段 1 收口）：
-  1. **视图菜单深度补全**（原 catalog 只列 9 项，实际 12+ 项）：
-     - 滚动模式（滚动 ⌘5 / 翻页 ⌘6）— 当前缺
-     - 缩放 submenu（放大 / 缩小 / 实际大小 / 适合页面 / 缩放工具）— 当前缺 submenu
-     - 适合屏幕 / 跳到当前页 / 重新载入 / 添加书签 — 当前缺
-     - 工具栏 / 隐藏工具栏 toggle — 当前缺
-     - 左侧边栏 / 隐藏左侧边栏 toggle — 当前缺
-     - 缩略图 submenu（单列 / 双列）— 当前缺 submenu
-     - 缩放工具 / 进入全屏模式（⌃⌘F）— 当前缺
-  2. **批注菜单补全**：
-     - 形状 submenu（矩形 / 椭圆 / 箭头 / 双向箭头 / 直线 / 铅笔 6 形状）— 当前缺
-     - 添加书签（⌘D）/ 链接 — 当前缺
-     - 删除 / 删除全部 — 当前缺
-     - 跳到批注 / 上一项 / 下一项 / 全部折叠 / 全部展开 — 当前缺
-  3. **扫描菜单补全**：
-     - 增强扫描 4 档质量 submenu（原始 / 标准 / 高级 / 自定义）— 当前缺 submenu
-     - 增强所有扫描页 — 当前缺
-- 验收（阶段 1 / DEC-157）：
-  - [x] 视图菜单 submenu 补全（缩放 5 + 缩略图 2 + 3 顶层占位）— DEC-157
-  - [x] 11 个 command id 在 `commands.ts` 注册 — DEC-157
-  - [x] macOS 菜单 event handler match arm 加 11 个新 command id — DEC-157
-  - [x] AppShell nativeMenuBridge 路由 11 个 command — DEC-157
-  - [x] 5 files / +396 / -0 commit（commit 8cd98b2）— DEC-157
-  - [x] FF merge 到 main — DEC-157
-  - [x] typecheck ✅（merge 后 main 状态）— DEC-157
-  - [ ] 视图菜单 12+ 项全实现，含 3 个 submenu
-  - [ ] 批注菜单 9+ 项全实现，形状 submenu 6 选项
-  - [ ] 扫描菜单 5 项，4 档质量 submenu
-  - [ ] 全菜单 ⌘ 快捷键与 PDF Expert 对齐
-
-### ISS-NEW-I【历史冻结】编辑模式、形状与搜索组件旧拆解
-
-- 优先级：P0（实现阻塞于 ISS-NEW-M M1/M2）
-- 类型：UI 信息架构 / 模式 / 右栏 / L3 toolbar
-- 来源：FEATURE_CATALOG §2.1 + §3 + §1.3.1 + §1.3.2 三审补全（2026-06-20）；截图 50 / 59 / 65 / 67 / 69 / 80 / 81 / 83
-- 状态：**历史卡，部分口径已被 2026-07-24 measured 证据推翻。** 现行状态以 ISS-NEW-M M2.1/M3 为准；本卡中“`T 编辑`=页面网格”的条款全部撤销。真实页面缩略图、重排写回、形状绘制、跨 tab IPC 和全状态视觉验收仍未完成。
-- 范围：
-  1. **页面管理网格视图（原误写为 T 编辑）**：
-     - PDF 内容区从单页流式改为响应式真实页面卡片网格；禁止固定 5 列
-     - R15 在所捕获窗口中为首行 4 页、次行 1 页；精确断点待 M1 量测
-     - 选中页：蓝边框 + 真实页码和页面尺寸；禁止硬编码所有页面为 A4
-     - 拖动重排：需补 drag start / in-progress / drop indicator 证据
-     - 跨 tab 拖页：阻塞于可靠 capture 和 tab 间 IPC
-     - 与 `PageOrganizerWorkspace` 形成单一页面操作工作流，避免两套网格/状态
-  2. **L4 工具条命令补全**：
-     - 编辑模式 L4：8 命令（插入页 5 子菜单 / 删除 / 提取 / 旋转双向 / 移动 / 复制 / 撤销 / 重做 / 页数 + 尺寸）
-     - 扫描模式 L4：5 区段（扫描切边 / 增强扫描 / 页码 - / + / 输入范围 / 页数显示）
-     - 批注模式 L4：8 工具（书签 / 高亮 / 下划线 / 删除线 / 文本 / 笔 / 橡皮擦 / 便签 / 形状）
-  3. **L5b 形状工具右栏**（ISS-NEW-C 子任务）：
-     - R12 只能证明“可能是形状工具状态”，不能证明旧 catalog 所写固定 6 段
-     - M1 先重采并量测形状选择、线型、宽度、透明度、边框和填充的真实层级
-     - 量测前只允许清理 placeholder 或接真实 state，不允许按旧 6 段猜布局
-  4. **L5b 搜索右栏**（ISS-NEW-C 子任务）：
-     - R06 只能证明搜索结果面板、命中高亮和结果列表存在
-     - 旧 catalog 的固定四段、具体按钮文案和 footer 布局均降级为 M1 待验证 hypothesis
-  5. **L3 模式附加按钮**：
-     - 旧 catalog 中的扫描附加按钮、常驻搜索框和状态栏文案均未形成 measured evidence
-     - 由 M1 重新采集对应 mode 后决定，不在本历史卡继续实现
-  6. **图章 / 形状 / 自定义 tab**：具体 tab 数量、命名与层级待 M1 重采，不沿用旧 catalog 推测
-- 验收：
-  - [x] 点击 `T 编辑` 进入 edit workspace，而不是 forms — geometry-verified
-  - [ ] 移除固定 5 列、空白渐变、硬编码 A4 和额外无证据局部工具条
-  - [ ] 真实缩略图 + 响应式断点 + 真实页尺寸
-  - [ ] 重排写回 → 导出新副本 → 重开顺序一致
-  - [ ] 编辑模式 L4 8 命令全实现
-  - [ ] 扫描模式 L4 5 区段全实现
-  - [ ] 形状状态重采量测后按真实层级实现
-  - [ ] 搜索右栏经 M1 重采后按真实层级验收
-  - [ ] L3 模式附加按钮经 M1 取证后再决定
-  - [ ] accepted-golden 建立后覆盖断点两侧的 Playwright + visual diff
-
-### ISS-NEW-J 残留 PDF Expert 细节（v0.3 候选，不阻塞 v0.2 收口）
-
-- 优先级：P3（v0.2 收口后）
-- 类型：UI 信息架构 / 表单 / 注释 / 全局拖入
-- 来源：FEATURE_CATALOG §5.6 / §5.8 / §5.9 / §5.10 四审补全（2026-06-21）
-- 状态：未启动；非 v0.2 阻塞项
-- 范围：
-  1. **表单填写 T mode 完整化**（§5.6）：
-     - 表单字段（text / checkbox / radio / listbox / combobox / button / signature）激活/输入 UI
-     - 表单字段 tooltip / 验证 / 必填提示
-     - 表单字段填充后自动保存到 PDF
-     - 表单 L4 工具条（按表单 mode）
-  2. **注释弹层**（§5.9）：
-     - 点击已存在批注弹评论 popover
-     - hover tooltip 显示批注作者 / 时间
-     - 批注 replies 列表
-  3. **全局 drop indicator**（§5.8）：
-     - 从 Finder 拖入 app 窗口时全局 drop 高亮
-     - 区别于 modal 内 drop zone 与跨 tab 拖页
-  4. **「新建指南」空 tab**（§5.10，YAGNI 不做）
-- 验收：
-  - [ ] 表单字段激活 / 输入 / 自动保存完整流程
-  - [ ] 点击批注弹评论 popover
-  - [ ] 全局 drop indicator 与现有 modal drop zone 区分清晰
-
-**不做**：
-- 撤销/重做 history 独立面板（YAGNI，L4 ↶↷ 按钮足够）
-- 「新建指南」向导（YAGNI，v0.2 律师场景 = 打开本地文件即可）
-
-
-
-## 归档任务索引
-
-已合并到 main 或第一版已发布的功能，详细任务卡归档在 `docs/DECISIONS.md` 的「ISS 任务归档」一节。索引按领域分组：
+已合并到 main 或第一版已发布的功能，详细任务卡归档在 `docs/DECISIONS.md` 的「ISS 任务归档」一节；2026-08-29 三区重组（DEC-204）移出的历史批次全文见 git 历史（重组前版本 `docs/TASKS.md`，即 commit `a7caf82` 版本）与对应 DEC。索引按领域分组：
 
 - **发布 / 工程**：ISS-021、ISS-022、ISS-027、**ISS-036**（2026-08-14 仓库公开闭环，DEC-197）
 - **工程基础**：ISS-001、ISS-011、ISS-012
@@ -1318,470 +789,33 @@ FaroPDF 特定的额外约束（不在 skill 里、必须保留）：
 - **页面管理 / 证据材料**：ISS-006、ISS-018
 - **OCR / 质量**：ISS-007（含 E2E 联调 worker）、ISS-010、ISS-017
 - **扫描预处理**：ISS-016
-- **设置 / OCR Provider**：ISS-014、ISS-022、ISS-024（doc-curator 部署）
+- **设置 / OCR Provider**：ISS-014、ISS-024（doc-curator 部署）
 - **表单 / 签署**：ISS-008
 - **设计系统 / UI 整合**：ISS-009、ISS-023
 - **批注深化**：ISS-026
-- **发布 / 工程**：ISS-021、ISS-027
 - **法律材料整理**：ISS-019
 - **品牌 / UI**：ISS-020、ISS-029
 - **UI 信息架构 / 导出面板**：ISS-039、ISS-040、ISS-041、ISS-042、ISS-048、ISS-055
-- **v0.1 UI 收口批次（2026-06-07~09，2026-07-31 批量归档）**：ISS-030~035、ISS-037~038、ISS-039~055（共 24 张已完成卡，详见 DECISIONS「ISS 任务归档」区）
+- **v0.1 UI 收口批次（2026-06-07~09，2026-07-31 批量归档）**：ISS-030~035、ISS-037~038、ISS-039~055（共 24 张已收口卡，详见 DECISIONS「ISS 任务归档」区）
+- **verification gate（2026-08-14 收口，DEC-198）**：ISS-VERIF-01——`verify:reader-e2e` / etv / CI / verification-gate skill 四件套落地。
+- **2026-08-04 实机回归批次 1（历史边界，DEC-203 后不可直接领取）**：ISS-QA-01（拖拽打开，修复见 CHANGELOG 未发版段）、ISS-QA-02（损坏文件误报，DEC-196/DEC-200 收口）、ISS-QA-03（emoji 清理）、ISS-QA-04（工作流入口展开 + stub fail-closed）、ISS-QA-05（侧栏配色）、ISS-QA-06（设置入口恢复）；排查证据归档于 git 历史版本。
+- **2026-08-15 实机回归批次 3**：ISS-QA-17（Retina 模糊）、ISS-QA-18（文字层落地）、ISS-QA-19（搜索高亮矩形）、ISS-QA-20（全局快捷键）、ISS-QA-21/22/23（批注侧栏闭环）均收口（DEC-199/DEC-201 及 CHANGELOG 未发版段）；ISS-QA-24 真机确认仍开放（代码已落，WKWebView 实拍待用户，见 CHANGELOG Known Issues）。
+- **2026-08-27 体检迭代映射（停止直接领取）**：旧 ISS-T01→ISS-ANN-01；T02→ISS-OUT-01；T03/T06/T09/T10/T12→ISS-ENG-01；T04/T05/T11 性能部分→ISS-PERF-01；T07/T08→ISS-DOC-02。未被新卡覆盖的细节写入对应卡的涌现任务，不得恢复旧表并行派工。
+- **PDF Expert 视觉复刻历史批次（全部冻结，不可领取）**：ISS-059~065（视觉对照复检）、ISS-066~072（PDF-Guru 调研能力候选）、ISS-NEW-A~J（UI 旧拆解）、ISS-NEW-K/L（feature-extract skill）、ISS-NEW-M（M0~M5 复刻门禁，DEC-187 起降级为功能框架参考）、ISS-NEW-N（raw 面板修正 + 补采）、ISS-NEW-O（doc-curator 扫描范围维护，由本卡 DEC-204 承接）。恢复任一项须走 DEC-203 用户反馈重排。
+- **ISS-022 updater 闭环启用（2026-08-14 代码合入，DEC-197）**：`tauri.conf.json` updater 四件套 + release.yml 签名 secret + keypair 脚本齐备（PR #91）；剩余验收 = 下一次 tag 发版验证三平台 `.sig` + `latest.json` + 应用内检查更新端到端。
 - **跨仓协调**：personal-site `ISS-005`（Folio 仓 PR-A / FaroPDF 仓 PR-B 联动，FaroPDF 仓侧见 DEC-058 docs-only 同步）
-- **跨仓交付**：personal-site `ISS-001~012`（仓 `cat-xierluo/cat-xierluo.github.io`，v0.1.0-alpha.8 + i18n + 微信二维码真实化 + URL 去 subpath + Legal Skills 集成已落定；FaroPDF 仓侧不重复登记，详见 `docs/TASKS.md` § 推进策略 > 跨仓任务边界 + DEC-072）
+- **跨仓交付**：personal-site `ISS-001~012`（仓 `cat-xierluo/cat-xierluo.github.io`，v0.1.0-alpha.8 + i18n + 微信二维码真实化 + URL 去 subpath + Legal Skills 集成已落定；FaroPDF 仓不重复登记，见 § 推进策略 > 跨仓任务边界 + DEC-072）
 
-需要恢复为活跃任务时，先在 `docs/DECISIONS.md` 的归档条目下加"恢复"标注，再回到本文件新增任务卡。
+需要恢复为活跃任务时，先在 `docs/DECISIONS.md` 的归档条目下加“恢复”标注，再回到本文件活跃区新增任务卡。
 
 ## 进度日志
 
-> 依照 AGENTS.md 与 doc-curator 门禁，本节只保留最近 5 条摘要；它不是任务入口。领取任务只看本文件顶部的 M0～M5 与 ISS-NEW-M，完整历史见 `docs/DECISIONS.md`。
+> 依照 AGENTS.md 与 doc-curator 门禁，本节只保留最近 5 条摘要；它不是任务入口。领取任务只看本文件顶部「活跃区」，完整历史见 `docs/DECISIONS.md`。
 
+- 2026-08-29：ISS-AUD-01 收口——doc-curator 配置升 schema 2 并启用 5 项机械门禁；TASKS 重组为活跃区/暂缓区/归档区三区；DEC-060/122/138 缺号、DEC-005/134/196 重复、索引漏 DEC-201 按 git 考古落定，新增 DEC-204。
 - 2026-07-30：DEC-195 M3 页面剪贴板——同文档复制/粘贴闭环（写剪贴板 + 克隆副本插入 + 撤销 + 导出重开页数正确），M3 纵向闭环核心行为全部完成。
 - 2026-07-30：DEC-194 M5 异常态收尾——权限不足（read_pdf_file_from_path 迁移 AppError + 前端归一化）与 OCR 失败（OcrDispatchError 7 变体单测）合并，M5 四项异常态全部 behavior-complete。
 - 2026-07-30：DEC-193 加密 PDF 密码输入闭环；密码中间态 + 提交/重试/取消 + qpdf 加密 fixture，Playwright 实机往返通过。
 - 2026-07-30：DEC-192 损坏 PDF 不再 silent failure；归一化错误码后中文错误卡片与「重新选择文件」入口闭环，新增 corrupt fixture。
-- 2026-07-30：DEC-191 按最新 AGENTS / doc-curator 门禁瘦身 TASKS，并修复历史归档排序与 DEC 索引断档。
 
 较早进度均已由 `docs/DECISIONS.md` 的对应 DEC 与工作日志承接，不再重复留在唯一任务源中。
-
-### ISS-NEW-K `feature-extract-from-screenshots` skill 落地
-
-- 优先级：P2（v0.2 工具链）
-- 类型：Skill 沉淀
-- 来源：2026-06-21 用户对话「整个功能抽取流程沉淀成 skill」+ 4 轮审漏复盘
-- 状态：**已完成**（2026-06-21，commit adcd8f0 / DEC-143）
-- 范围：
-  1. `.claude/skills/feature-extract-from-screenshots/SKILL.md` — skill manifest（4 阶段入口 + 边界 + 终止条件）
-  2. `references/s1-screenshot-analyzer.md` — S1 6-Layer Spine 自动分类 SOP
-  3. `references/state-matrix-template.md` — S2 State Machine 反向工程模板
-  4. `references/completeness-checklist.md` — S3 13 项强制 checklist
-  5. `references/rebuild-agent-prompt.md` — S4 reverse verification subagent prompt
-- 配套升级：
-  - `research/pdf-expert/FEATURE_CATALOG.md` 增 §12 mode×state 矩阵 / §13 13 项 checklist / §14 rebuild guide / §15 coverage gap
-  - 修复 §3 重复（lines 105/131）
-  - `research/pdf-expert/s4-verification-report.md` 记录 S4 pass 1+2
-- 验收：
-  - [x] 5 个文件创建完成
-  - [x] PDF Expert catalog 从 557 行扩展到 ~1100 行（新增 4 节）
-  - [x] S4 pass 1 返回 31 issues，已分流到 §14.3 / §14.4 / §15.1
-  - [x] skill 与 `computer-use` 边界明确（capture 阶段前者 / extract 阶段本 skill）
-- 备注：本 skill 是「catalog 自动化生成器」，下游 `frontend-design` skill 用 catalog 作为 spec 重建 UI。
-
-### ISS-NEW-L feature-extract-from-screenshots skill v0.2.0 修复 + v0.3.0 计划
-
-- 优先级：P2（v0.2 工具链）
-- 类型：Skill 修复
-- 来源：2026-06-21 用户对话「再简单排查一下」+ 5 个修复
-- 状态：**部分完成**（v0.2.0 修复 done，v0.3.0 重构待启动）
-- v0.2.0 修复（已落地）：
-  1. S2 加 B 类 cross-interaction 10 问（hover / drag / drop / double-click / right-click / long-press / shortcut / focus / gesture）
-  2. S2 加 C 类 cross-state-transition 5 问（时序 / 中断 / error / loading / empty）
-  3. S3 抽 meta-checklist 框架（参数化 platform_profile）
-  4. computer-use 加 state coverage matrix（capture 阶段 coverage guarantee）
-  5. PDF Expert 4 个 missing state 重判（forms mode / annotation popover 仍 missing v0.3；history panel / new-tab wizard 仍 YAGNI）
-- v0.3.0 重构（计划）：
-  - 6-layer spine → 8+3 meta-layer（M1-M8 + H1-H3）
-  - position + 职责解耦（top/left/right/bottom/floating）
-  - platform_profile TypeScript 类型
-  - Pages / Sketch / iOS 3 个 E2E 跑通
-  - 现有 PDF Expert catalog 迁移
-  - 详见 `research/pdf-expert/FEATURE_CATALOG.md` §14 + `.claude/skills/feature-extract-from-screenshots/DECISIONS.md` DEC-008
-- 验收：
-  - [x] S2 反推问题从 10 个 → 25 个（A/B/C 三类）
-  - [x] S3 checklist 抽 meta 框架
-  - [x] computer-use state coverage matrix
-  - [x] PDF Expert E2E 重判（4 个 state 维持判定）
-  - [x] Pages 通用性验证
-  - [ ] v0.3.0 8+3 meta-layer 实施
-- 备注：v0.3.0 是架构重构，会破坏现有 catalog 引用，需大版本 bump。触发时机：v0.2 收口后。
-
-### ISS-NEW-M PDF Expert 高保真复刻：证据、上下文与执行门禁
-
-- 优先级：P0
-- 类型：UI 信息架构 / 上下文治理 / 视觉与行为验收
-- 来源：2026-07-23 用户反馈「多次要求完整复刻 PDF Expert，但截图研究没有转化为最终布局和功能」
-- 状态：**M0、M2.1、M2.2 已完成；2026-07-30 起不再以像素一致为交付目标。M3 核心行为已完成真实 PDF 往返；M4/M5 按功能真实性继续推进。M1/accepted-golden 降为可选视觉优化。**
-- 当前负责人：M4 页面书签已由 Codex 于 2026-07-30 单 owner 收口；当前无进行中代码领取，下一候选为 M5 密码 / 损坏 / 权限 / OCR 失败异常态。M2.2、M3 核心、M5 表单与 M4 shape-style 也已收口。继续禁止触碰 `src/modules/reader/readerReducer.test.ts`、`.zcode/**`、`src-tauri/**`。
-- 唯一证据入口：`docs/reference/pdf-expert/README.md`
-- 实现现状入口：`docs/reference/pdf-expert/implementation-map.md`
-- 验收入口：`docs/reference/pdf-expert/acceptance-contract.md`
-- 执行方式：`docs/reference/pdf-expert/rebuild-guide.md`
-
-#### 已确认根因
-
-1. 原始研究材料长期只在被 Git 忽略的 `research/`，worker 无法稳定获得完整证据。
-2. 自动化失败、重复画面和状态不符的截图被错误命名为 golden；后续实现据此推导了错误布局。
-3. DESIGN、ARCHITECTURE、TASKS 和历史 DEC 对 L4、右栏、编辑网格与“完成”的含义互相冲突。
-4. `skeleton / noop / placeholder / toast-only` 曾被当作功能完成，缺少从行为到导出结果的闭环。
-5. `verify:ui-layout` 只证明 L3/L5 几何、DOM 顺序和模式路由，却曾被描述为视觉一致性验证。
-6. T 编辑依据误标截图被实现成固定 5 列、空白渐变缩略图和硬编码 A4，并且重排仍是 noop。
-7. 过去的多 Agent 推进缺少阶段并发门禁；在证据和验证器尚未就绪时同时修改 UI，只会放大猜测、共享文件冲突和“自述完成”风险。
-
-#### M0 — 上下文与证据纠偏
-
-- [x] 将首批 15 张图片从 `golden/` 降级并按真实画面迁入 `captures/raw/`
-- [x] 在 manifest 逐张记录 observed state、可证明项、不可证明项、局限和置信度
-- [x] 明确 accepted-golden 数量为 0；禁止继续声称“已有 15 张黄金图”
-- [x] 重写 state matrix，只记录画面确实证明的状态
-- [x] 建立 acceptance contract、coverage gap、implementation map、rebuild guide 和 completeness checklist
-- [x] 同步 AGENTS、DESIGN、ARCHITECTURE 和本任务源的现行口径
-- [x] 清理源码中的 read L4、固定五列、截图 41/59 分段和 forms=T 编辑等过期注释/提示文案，不改变业务行为
-- [x] 同步 DEC-173、README、ROADMAP、CHANGELOG
-- [x] 完成独立 S4 三轮歧义审计与 doc-curator 一致性扫描
-- [x] 补充 DEC-174 多 Agent 阶段并发权：M1/M2/M3 单 owner，M4/M5 满足证据、验证器和文件隔离后才条件式并行
-
-#### M1 — 规范化重采集与量测（可选视觉优化）
-
-- 可领取状态：不再是 M3～M5 前置；仅在需要视觉精修时领取。
-- 必须调用：`computer-use` 负责可复现采集，`feature-extract-from-screenshots` 负责状态矩阵、量测与 S4 反向验证。
-- Allowed files：`docs/reference/pdf-expert/captures/`、`golden/`、`manifest.json`、`state-matrix.md`、`coverage-gap.md`、`completeness-checklist.md`，以及新建 `measurements.json` / `state-specs/`；仅在认领和收口时更新本任务卡状态。
-- Forbidden files：`src/**`、`src-tauri/**`、`package*.json`、全局样式和历史 DEC/CHANGELOG；M1 不实现 UI。
-- 交付证据：每个 capture 的 fixture、主题、应用版本、窗口尺寸、触发步骤、应用窗口 crop、bbox/量测方法、分类和 uncertainty；不完整状态保持 missing。
-- Golden 准入：同一 PDF Expert 参考状态至少重复采集两次，执行 reference-vs-reference 稳定性 diff 并记录阈值/结果；这是参考证据准入，不是 M2 的 FaroPDF-vs-reference 回归验证器。
-- [ ] 固定 PDF fixture、应用版本、主题、缩放、窗口尺寸和触发步骤
-- [ ] 重采 read default / two-page / thumbnails / outline / annotate / text selection / search
-- [ ] 重采 signature / stamp / shape / annotation summary / forms / export / OCR / 双栏
-- [ ] 重采 edit 默认态、选择态、拖拽态和落点态；记录断点两侧布局
-- [ ] 每张图只保留应用窗口，记录 window crop、组件 bbox、字体和间距量测
-- [ ] 至少为 read、sidebar thumbnails、annotate、edit canvas、page management 建立可复现的 accepted-golden
-
-#### M2 — 可失败的视觉验证器
-
-- 状态：**measured 几何/密度/语义门禁已完成（2026-07-28）**；基于 measured reference 而非 accepted-golden。最新 run 为 PASS：read/annotate/edit/pages/search 共 73 项断言通过，覆盖 L2/L3/L4、L3 五段横向分布、页面 bbox/单页计数、G05 编辑大纲与中央画布、页卡 bbox/真实 canvas、搜索双栏、参考态状态栏与 surface 语义。这不等于 `visually-verified`。
-- [x] 以 M1 的 reference 在相同 fixture、主题、窗口和 crop 下启动 FaroPDF 并截图（当前用 measured G01-G05，非 accepted-golden；M1 完成后换 reference 即可）
-- [x] 输出几何 JSON（report.json：每 surface 实际/期望/差值）；感知视觉 diff 暂不做（DEC-182：PDF Expert 原生 vs FaroPDF web 像素 diff 必然失败，改用几何 bbox 对比）
-- [x] 超出阈值时返回非零退出码（exit 1 = 超容差；exit 2 = 环境错误）
-- [x] 报告包含实际截图、DOM/bbox 测量和失败原因（report.json + 控制台摘要）
-- [x] 明确保留 `verify:ui-layout` 的"结构/几何回归"定位，不冒充视觉验证器（README 已说明两者分工）
-- [x] L2/L3/L4 分层断言，避免把 titlebar、主工具栏和 contextual toolbar 合并比较
-- [x] read/annotate/edit/pages surface 语义断言；禁止 edit/pages 合并和 annotate 默认伪右栏
-- **已知 gap**：accepted-golden 为 0，因此尚无图像级 diff；页面内容像素、响应式断点、shape/search 之外的 panel 宽度和交互态仍不在本门禁范围。
-
-#### M2.2 — Shell 层级、密度与画布几何纠偏（用户直接要求，已完成并独立 S4 PASS）
-
-- 负责人：Codex，单一 foundation owner；不启动并行 UI worker。
-- 目标 surface：G01 read、G03 annotate、G05 edit canvas、G02 page management；证据等级均为 `measured`，最高交付等级为 `wired + geometry/density-verified`，不得声称 `visually-verified`。
-- 已确认失败基线：旧验证器只比较 L2/L3/L4 高度，未检查 L3 横向功能层级、页面 bbox、单页可见页数和页面卡真实像素，因而出现 24/24 PASS 但 current actual 与 reference 肉眼差距显著。
-- Allowed files：`src/components/layout/Toolbar*`、`TitlebarTabs*`、`ReaderCanvas*`、`AppShell*`、`PageOrganizerWorkspace*`、`types.ts`、`src/styles/app.css`、`scripts/verify-pdf-expert-{layout,visual}.mjs`、`docs/reference/pdf-expert/**` 及本轮协作文档。
-- Forbidden files：`src/modules/reader/readerReducer.test.ts`、`.zcode/**`、`src-tauri/**`、PDF 写回/导出引擎。
-- [x] L3 从旧 sidebar/file/reading/mode/right 堆叠改为与 G01 一致的导航/缩放/核心工作流/协作/搜索层级，并校准按钮间隙与激活态。
-- [x] 单页模式只显示当前页；50% 运行态页面 bbox 对齐 48% reference 的 measured 画面范围，连续模式仍保留虚拟化。
-- [x] 页面管理用 `reader.renderThumbnail` 渲染真实页图，卡片宽度、间距、选中态与 G02 measured 对齐；不在本轮实现重排写回。
-- [x] 视觉验证器新增 L3 分组横向 bbox、页面 bbox、单页计数、页面卡 bbox 与真实 canvas 断言，超阈值 exit 1。
-- [x] read 搜索由 L3 浮层切换为 240px L5b 结果栏；左 273px / 中 767px / 右 240px measured 三列门禁通过。
-- [x] 修复独立 S4 发现的 G05 假绿：编辑态恢复 272px 大纲左栏并激活大纲 tab，L3/原生菜单、触发协议、state matrix、measurements、实现与验证器统一。
-- [x] typecheck、聚焦测试、build、两套实机验证器和 actual 截图通过；独立 S4 三轮回验 PASS，未留下新的高/中风险状态或规范冲突。
-
-#### M3 — 页面管理垂直闭环
-
-- [x] 将 `T 编辑` 与 `pages` 状态拆分；`T 编辑` 保持单页画布，页面管理挂载 `PageOrganizerWorkspace`（M2.1）
-- [x] 删除/归档已从运行时卸载的 `EditModeGridView` 历史 skeleton（2026-08-15 git rm 三件：tsx/css/test，零外部引用）
-- [x] 运行时 `PageOrganizerWorkspace` 使用真实 PDF canvas 缩略图；1280×832 下五卡 bbox 与首卡选中态通过 measured 门禁（M2.2）
-- [x] 删除 legacy `EditModeGridView` 的空白渐变/硬编码 A4 历史文件（同上，2026-08-15）
-- [x] 用真实页面尺寸替换元数据占位（2026-08-15：页卡按页懒取 `reader.getPageViewport`，PDF pt → 毫米真实标签替换硬编码 A4；`readerState.pageViewports` 只含首页，虚拟化设计不变）
-- [ ] 按 M1 断点证据完成响应式卡片网格（留待 M1 accepted-golden 证据）
-- [x] 实现选择、多选、拖拽排序、插入、删除、旋转和撤销的真实状态
-- [x] 重排/旋转/删除结果写入 `*-organized.pdf`；Playwright 下载后用 `pdfinfo` 重开解析，确认 5 页且第一页旋转 90°
-- [x] 页面复制/粘贴已接通同文档剪贴板（DEC-195）：复制写剪贴板、粘贴克隆副本插入选中页后（页数+1）、可撤销、导出重开页数正确；不再 disabled
-- [x] 覆盖选择、拖拽、删除、旋转、撤销和导出行为测试；像素视觉 diff 不再是功能完成前置
-
-#### M4 — Shell / Sidebar / RightPanel 分域复刻
-
-- 本轮完成（2026-07-30，Codex，单 owner）：页面书签纵向闭环。
-  - ISS-NEW-M 阶段：M4。
-  - 目标 surface：L5a `书签` tab、工具 / 原生命令 `添加书签` 与 Reader 当前页跳转；不把 PDF outline 冒充个人页面书签。
-  - capture / 证据等级：R04 仅为 `raw-B`，可证明 L5a tab 信息架构和大纲相邻位置，不能证明书签列表内容、精确间距或交互；书签目标状态仍为 `missing`。本轮按 2026-07-30 功能优先决策推进，最高交付 `behavior-complete`，不得声称 `visually-verified`。
-  - Allowed files：`src/modules/bookmarks/**`、`src/shared/pdf/bookmark.ts`、`src/components/layout/Sidebar.tsx`、`src/components/layout/Sidebar.test.tsx`、`src/components/layout/AppShell.tsx`、`src/components/layout/AppShell.test.tsx`、`src/components/layout/types.ts`、`src/shared/app/commands.ts` 与对应测试、`src/shared/index.ts`、`src/styles/app.css`（仅 bookmark / summary 局部 selector）、`src/App.tsx` 与 `scripts/verify-pdf-expert-{layout,visual}.mjs`（仅修复 planned T 编辑的 dev-only 验证触发）、对应协作文档。
-  - Forbidden files：`src/modules/reader/readerReducer.test.ts`、`.zcode/**`、`src-tauri/**`、批注 / 表单 / OCR / 页面管理 / PDF 写回链路和全局 shell 几何。
-  - 行为验证：真实五页 fixture 打开后添加当前页、添加第二页、重复添加幂等、列表排序、点击跳页、删除、刷新 / 重新打开恢复；不同文档 key 隔离；没有文档时 fail-closed。
-  - 视觉验证：只检查 L5a tab、空态 / 列表态、当前页状态和控件可达性；因 accepted-golden=0 且书签 surface=`missing`，本轮不做像素差异验收。
-- 上一轮完成（2026-07-30，Codex，单 owner）：形状样式右栏纵向闭环。Allowed files：`src/modules/annotation/**`、`src/shared/pdf/annotation.ts`、批注相关 `AppShell` / `AnnotationOverlay` / `ShapeToolPanel` / 类型与测试、对应协作文档；Forbidden files：`src/modules/reader/readerReducer.test.ts`、`.zcode/**`、`src-tauri/**`、表单 / OCR / 页面管理链路。
-- [x] 建立失败基线：右栏 shape / width / opacity / stroke / fill 只改变独立 UI state，未进入批注草稿、sidecar、overlay 或 PDF writer
-- [x] 矩形、椭圆、直线、箭头、双向箭头和铅笔共用真实 shape state；选择右栏形状会 arm 对应画布工具
-- [x] 线宽、不透明度、实线 / 虚线、边框色与填充色进入 sidecar，并在画布重开后回显
-- [x] PDF writer 支持全部六类形状，导出后重开确认无 skipped；修正扁平化元数据在 save 后设置导致未写入的问题
-- [x] Playwright 实际绘制、刷新恢复、导出下载与 PDF 重开验证通过
-- [x] 建立书签失败基线：命令仍为 planned、utilityPanel 是“开发中”占位、摘要栏书签加号无动作
-- [x] 页面书签使用按 document fingerprint / 安全摘要隔离的 sidecar；不写原 PDF，不把真实文件名写入 storage key
-- [x] 接通添加当前页、重复添加幂等、列表排序、当前页标记、点击跳页和删除
-- [x] 接通 `view-add-bookmark` 命令与 L5a 书签 tab；无文档时 fail-closed，不再用 recentFiles.lastPage 冒充书签
-- [x] 单元 / 组件测试和 Playwright 实机覆盖刷新恢复、文档隔离与控制台零错误
-- [x] 修复验证器与 planned 策略冲突：先断言 `T 编辑` disabled，再由带显式 query 的 dev-only 测试钩子触发潜在 edit surface；正式构建和普通开发页面均不解锁
-- [ ] 按 accepted-golden 依次验收 L2、L3、L5、状态栏，不并行争抢全局布局
-- [ ] 左栏分别完成 thumbnails、outline、annotations、bookmarks、search 的真实面板和状态
-- [ ] 右栏分别完成 signatures、stamps、shape-style、annotation-summary、forms、export、OCR
-- [x] 文档摘要使用当前 PDF bytes/metadata；OCR 状态和页码范围接真实 controller，不再传 null/noop
-- [x] “文档助手/共享”误导入口改为真实“摘要/导出与交付”路由
-- [x] command catalog 增加 `availability=planned`；未实现命令统一 fail-closed
-- [ ] 每个 surface 单独记录 `skeleton / wired / behavior-complete / visually-verified`
-- [ ] 不用相邻面板、重复画面或文字说明替代目标状态证据
-
-#### M5 — 功能闭环与错误状态
-
-- 本轮完成（2026-07-30，Codex，单 owner）：AcroForm 表单纵向闭环。Allowed files：`src/modules/forms/**`、表单相关 `AppShell` 接线、`tests/fixtures/forms/**`、对应测试与协作文档；未触碰 `src/modules/reader/readerReducer.test.ts`、`.zcode/**`、OCR / 页面管理写回链路。
-- [x] 用可提交的无敏感信息 AcroForm fixture 复现“连续填写仍从原始 bytes 开始”的失败基线
-- [x] 同一表单会话累计填写、勾选、签名和扁平化到工作副本；任何一步都不覆盖原文件
-- [x] 从 UI 导出填写副本 / 扁平副本，并重开确认字段值、字段数量和页面结果
-- [x] 表单填写、签名、导出、重新打开闭环（已有字段落点；自由拖放签名位置不在本子任务范围）
-- [x] OCR controller、页码范围、任务队列、取消/质量报告链路有单元覆盖；本机真实 `ocrmypdf 17.4.0 + pdftotext 26.02.0` E2E pipeline 通过
-- [x] 默认中文文字水印实际导出 5 页 PDF；字体 URL/fontkit interop 修复，浏览器下载产物可重开
-- [x] 密码 PDF、文件损坏、权限不足、OCR 失败等错误态可复现并验收（**四项全部完成**：文件损坏 DEC-192 + 密码 PDF DEC-193 + 权限不足/OCR 失败 DEC-194，均经单元/集成测试验证）
-- [x] T 编辑、图片/Word 转换、翻译、页面复制/粘贴在真实引擎接入前显式禁用，不能产生假成功反馈
-- [x] 所有写入型操作继续遵守“不覆盖原文件、可回退、可交接”的 FaroPDF 安全边界（DEC-192~194 全程遵守：corrupt/encrypted fixture 入仓、密码不存储、路径脱敏、权限错误不泄露完整路径）
-
-#### 当前只可声称的验证结果
-
-- `geometry/density/semantic-verified`：L2/L3/L4 分层；L3 五段 x/width；read 不渲染 L4；单页页面 bbox/计数；L5 DOM 顺序；`T 编辑` 的 L3/原生菜单入口统一进入 272px 大纲左栏（大纲 tab 激活）+ 1008px 中央区 + 整窗居中单页；页面管理独立 `pages` mode、五张真实缩略图和页卡 bbox；搜索 273/767/240 三列；read/annotate/edit/pages 参考态状态栏隐藏。
-- 两个测试视口已证明左右栏展开时中央区仍有可用宽度。
-- 这些结果**没有**证明 accepted-golden 级颜色、字体、图标、像素差异、响应式断点或 PDF Expert 视觉等价。
-
-#### 已知阻塞与边界
-
-- ZAI bbox MCP 未配置，尚无自动元素坐标抽取；M1 可先人工量测，但必须记录方法。
-- G01–G05 已有固定窗口 measured crop，但 accepted-golden 仍为 0；本轮只能生成带 ±12pt 容差的 measured CSS/门禁，不能关闭最终视觉验收。
-- `src/modules/reader/readerReducer.test.ts` 有用户未提交修改；本任务不改写、不归并该文件。
-- 历史 DEC、CHANGELOG 和进度日志只证明“当时做过什么”，不得覆盖本卡的当前状态。
-
-### ISS-NEW-N PDF Expert 面板修正批次（基于 raw，限定范围）+ 补采归档
-
-- 优先级：P1
-- 类型：UI 修正批次（面板/对话框级）+ 补采归档
-- 来源：2026-07-23 用户决策”用现有 raw 推进修正，剩下的缺图后续让其他 worker 补采后再归档”；独立 S4 反向审计评级：6 张 raw-Aminus + 5 张 raw-B（1 raw-B-low-confidence）+ 4 张 raw-C。
-- 状态：**P01/P02/P04/P06 已完成（2026-07-24，wired + geometry-coarse-verified）。补采批次已落盘：CROP 的 window-only 机械流程与 SHAPE 已达到 `measured`，但 CROP 目标中的 L3 全展开状态仍待补采（均非 accepted-golden）；THUMB、SEL 仍缺图。P03（OCR，规格不清）未启动；P05 错误规格已于 2026-07-28 撤销并由 M2.1 完成状态拆分；M1 全量重采未启动。**
-- 唯一证据入口：`docs/reference/pdf-expert/README.md`
-- 实现现状入口：`docs/reference/pdf-expert/implementation-map.md`
-- 协作文档：`docs/reference/pdf-expert/state-matrix.md`、`coverage-gap.md`、`manifest.json`
-
-#### 范围与边界（与 ISS-NEW-M 的关系）
-
-- ISS-NEW-N 是**ISS-NEW-M 的降级并行任务**：M1 全量重采 + 4 个 accepted-golden 仍按 ISS-NEW-M 推进，不被本卡替代。
-- 本卡所有面板修正子卡**禁止宣称 `visually-verified`**。最高交付等级为 `wired` + `geometry-coarse-verified`（基于 raw 粗估），对应 acceptance-contract 的”非第五种完成状态”。
-- 任何受 ISS-NEW-N-CROP / THUMB / SEL / SHAPE 补采子卡影响的实现项，必须在该子卡完成并 accepted-golden 准入后**单独复核**——不允许在 raw-Aminus 基础上声称”对齐 PDF Expert”。
-- 本卡不修改 `src-tauri/`、`package*.json`、全局样式、`src/modules/reader/readerReducer.test.ts`。
-
-#### 已确认根因（启动本卡的事实）
-
-1. 15 张首批图片重新分级：6 raw-Aminus（R08/R09/R10/R11/R13/R15）+ 4 raw-B（R02/R04/R06/R14）+ 1 raw-B-low-confidence（R12）+ 4 raw-C（R01/R03/R05/R07）；accepted-golden 仍为 0。
-2. raw-Aminus 6 张足以支撑 6 处的面板/对话框骨架修正（精度为粗估，未 crop、未稳定性 diff）。
-3. 4 块 surface（chrome 精确尺寸、缩略图、selection 浮条、shape 6 段合同）在现有 raw 中无图，必须补采。
-4. 重采速度过慢且环境存在真实阻碍（PDF Expert 会话恢复抢占 fixture；osascript 辅助功能权限被拒无法固定窗口），完整 M1 重采需独立 PR 与环境授权。
-
-#### ISS-NEW-N-P01 SignaturePanel 竖排签名卡骨架
-
-- 状态：**已完成（2026-07-24，commit 658b512）**；wired + geometry-coarse-verified。
-- Allowed files：`src/modules/signature/`（components、store）、`docs/reference/pdf-expert/`
-- 实际改动文件：`src/modules/forms/ui/SignaturePanel.tsx`（selectedId state）、`SignaturePanel.css`（--selected）、`SignaturePanel.test.tsx`（+1 测试）、`src/styles/app.css`（--selection token，与 P04/P06 共用）
-- Forbidden files：`src-tauri/**`、全局样式、`readerReducer.test.ts`
-- 证据：raw-Aminus R08
-- 事实：竖排 7 张签名卡 + 首张选中蓝描边；header `签名` + `+`；右栏 placement；面板粗宽度（占中央可视区 1/4–1/3）
-- 显式不推导：精确像素宽度、签名卡真实像素高度、empty state、insertion behavior、save/reopen
-- 交付等级：wired + geometry-coarse-verified（最高不允许 visually-verified）
-- 行为验证：组件存在、列表渲染、点击选中；不要求尺寸与 PDF Expert 像素对齐
-- 视觉验证：自截图与 R08 视觉对照，不报失败码
-- 实现决策：不改变"点击即落入"交互，给最近落入的签名加蓝色高亮反馈（视觉匹配 R08 的"选中蓝"）。selectedId 在删除选中签名时清空。
-- 验收：
-  - [x] SignaturePanel 渲染 header + 竖排卡片
-  - [x] 首张选中蓝描边（点击后 selectedId 高亮 --selection）
-  - [x] 不声明"对齐 PDF Expert"
-  - [x] PR 描述引用 R08 + manifest.json 的 raw-Aminus 分级（commit 658b512）
-
-#### ISS-NEW-N-P02 SetPasswordDialog center modal + 半透明遮罩
-
-- 状态：**已完成（2026-07-24）**；wired + geometry-coarse-verified。
-- Allowed files：`src/modules/forms/` 或 `src/components/dialog/`、`docs/reference/pdf-expert/`
-- 实际改动文件：`src/components/layout/SecurityPanel.tsx`（根元素 aside→modal dialog + backdrop）、`SecurityPanel.css`（position:fixed + 居中 + 半透明遮罩 + focus 蓝）、`SecurityPanel.test.tsx`（+1 modal 测试）
-- 证据：raw-Aminus R09
-- 事实：center modal + 半透明遮罩 + 2 row（label+input）+ 2 action；focus 蓝描边
-- 实现决策：SecurityPanel 当前是功能完整的右栏 aside（set/remove 双 mode + 真实加密 invoke）。采用方案 A：整体加 modal 外壳（position:fixed + backdrop + 居中），保留 set/remove 双 mode（不破坏现有功能）。不新建独立 SetPasswordModal，避免两个密码入口。input:focus 改用 --selection 蓝匹配 R09。
-- 显式不推导：精确像素宽度、字体大小、validation error / loading / success 态的视觉
-- 交付等级：wired + geometry-coarse-verified
-- 行为验证：模态打开/关闭、set/remove 双 mode、backdrop 点击关闭、2 行输入提交
-- 视觉验证：自截图与 R09 视觉对照
-- 验收：
-  - [x] 模态居中显示、半透明遮罩覆盖（position:fixed + backdrop）
-  - [x] 保留 set/remove 双 mode + 2 row label+input + action 按钮
-  - [x] focus 蓝描边（input:focus 用 --selection）
-  - [x] backdrop 点击关闭（+1 测试）
-  - [x] PR 描述引用 R09
-
-#### ISS-NEW-N-P03 OcrPanelView 5 段结构 + L3 `扫描和文本识别` 次级工具条
-
-> **⛔ 阻塞：规格不清，不可直接领取。** 见顶部"待补齐清单 B"。需先补 OCR 专属采集图（当前 G01-G05 未覆盖 OCR surface）并定义"5 段"具体清单 + 次级工具条挂载点。代码库无对应交互（ModeSecondaryToolbar 是扁平按钮非 popover）。归 M5。
-
-- Allowed files：`src/modules/ocr/`（OcrPanelView、OcrStatusPanelView、controller）、`src/components/layout/`（Toolbar 中 `扫描和文本识别` 段）、`docs/reference/pdf-expert/`
-- 证据：raw-Aminus R10
-- 事实：右面板 header / 预览 / 说明 / 语言下拉 / 主按钮 5 段；主工具栏 `扫描和文本识别` 段点击展开次级工具条 5 项（增强扫描 / 拆分页面 / 裁剪页面 / 清除空白边 / 识别文本）
-- 显式不推导：OCR 队列/进度/失败/取消态、次级工具条右端 overflow 真实内容、精确像素宽度、真实页面预览替代插画
-- 交付等级：wired + geometry-coarse-verified（OCR 完整闭环留给 M5）
-- 验收：
-  - [ ] OcrPanelView 5 段渲染
-  - [ ] 主工具栏 `扫描和文本识别` 段点击展开次级工具条
-  - [ ] onStartOcr 仍为 placeholder 时不宣称 behavior-complete
-  - [ ] PR 描述引用 R10
-
-#### ISS-NEW-N-P04 StampPanel tab × 2 + preset 网格
-
-- 状态：**已完成（2026-07-24，commit 658b512）**；wired + geometry-coarse-verified。
-- Allowed files：`src/modules/stamp/`、`docs/reference/pdf-expert/`（实际扩展到 `src/components/layout/RightPanel.tsx` + `AppShell.tsx` 仅 stamps tab 接入点）
-- 实际改动文件：新建 `src/modules/stamp/ui/StampPanel.{tsx,css,test.tsx}`；`RightPanel.tsx`（接入）、`AppShell.tsx`（onSelectStandardStamp + activeStampName）、`src/styles/app.css`（--selection token）
-- 证据：raw-Aminus R11
-- 事实：右面板 `标准/自定义` tab + preset 网格；首张蓝描边
-- 实现决策：R11 粗估看到"2×2 共 4 张"，但 STAMP_TEMPLATE_LIST 有 9 个标准模板。**不砍模板**，改用响应式网格（默认 2 列、宽时 3 列）展示全部 9 个。严格 2×2 只是 R11 在某窗口宽度的巧合呈现，不是合同。
-- 显式不推导：custom tab 内容、stamp 落点行为、精确像素尺寸、精确 2×2 断点
-- 交付等级：wired + geometry-coarse-verified
-- 验收：
-  - [x] StampPanel 渲染 tab×2 + 标准/自定义切换
-  - [x] 标准 tab 渲染 9 个模板预设（响应式网格，非固定 2×2）
-  - [x] 选中蓝描边（--selection）
-  - [x] 自定义 tab 嵌入 CustomStampPanel
-  - [x] PR 描述引用 R11（commit 658b512）
-
-#### ISS-NEW-N-P05 EditModeGridView 4 列响应式 wrap（4+1）+ 次级工具条 7 项（已撤销）
-
-> **已关闭（2026-07-28）：不按本卡实现。** G05+G02 measured 证据证明“编辑”与“页面管理”是独立状态；M2.1 已完成状态机拆分并从 AppShell 卸载 `EditModeGridView`。原“4+1 wrap”来自误标 raw，不再是产品规格。页面网格后续只在 M3 的 `PageOrganizerWorkspace` 闭环推进。
-
-- Allowed files：无；本卡禁止领取。后续 allowed files 由 M3 新 owner 单独声明。
-- 证据：raw-Aminus R13（2 卡 + 次级工具条 7 项）+ raw-Aminus R15（4+1 响应式 wrap）
-- 事实：次级工具条顺序 `插入页 / 附加文件 / 旋转 / 复制 / 粘贴(灰) / 摘录 / 删除(红)`；卡片两行元数据（页码索引 + A4 尺寸）；4 列响应式 wrap
-- 显式不推导：固定 5 列、精确卡片像素宽度、drag 进行中/drop indicator、reorder persistence、save/export round-trip
-- 交付等级：wired + geometry-coarse-verified（M3 完整闭环另立任务）
-- 验收：
-  - [x] 撤销本卡错误规格并阻止后续 worker 领取
-  - [x] edit/pages 状态机拆分由 M2.1 落地
-  - [ ] 页面管理真实缩略图、拖拽、写回与重开改由 M3 验收
-
-#### ISS-NEW-N-P06 AnnotationToolbar active 蓝描边色
-
-- 状态：**已完成（2026-07-24，commit 658b512）**；wired + geometry-coarse-verified。
-- Allowed files：`src/modules/annotation/AnnotationToolbar.tsx/.css`、`docs/reference/pdf-expert/`
-- 实际改动文件：新建 `src/components/layout/AnnotationToolbar.css`（最小基础样式 + 3 条 active 规则）、`AnnotationToolbar.tsx`（import css）、`src/styles/app.css`（--selection token）
-- 证据：raw-Aminus R11 + raw-B-low-confidence R12（同样激活态）
-- 事实：工具条顺序（粗肉眼）`text-highlight/text-underline/text-strike/pen(blue active)/highlighter/textbox/note/more`；active 蓝描边色
-- 实现决策：组件 JSX 早已加 `--active` className，但 CSS 规则完全缺失（裸 button）。新建 AnnotationToolbar.css 补最小可读基础样式 + 3 条 active 规则（tool-button / color-swatch / stamp-button 用 --selection）。未改工具条项顺序（保持现有 ANNOTATION_TOOL_LIST）。
-- 显式不推导：工具条右端 overflow、每项 hover/focus/disabled 四态、形状/形状样式（依赖 ISS-NEW-N-SHAPE）、工具条项精确顺序的独立语义审计
-- 交付等级：wired + geometry-coarse-verified
-- 验收：
-  - [x] AnnotationToolbar active 态有蓝色视觉反馈（--selection box-shadow）
-  - [x] pen active 蓝描边色（tool-button / color-swatch / stamp-button 三类 active 均覆盖）
-  - [x] 不改工具条项顺序（保持现有 ANNOTATION_TOOL_LIST）
-  - [x] PR 描述引用 R11（commit 658b512）
-
-#### ISS-NEW-N-CROP 窗口已 crop 的 L3 工具栏全展开参考
-
-> **🟡 部分完成：window-only 机械流程与搜索态已 measured（N-CROP-READ-DEFAULT、N-CROP-L3-SEARCH），但菜单栏/统一 M1 目标态仍缺。** 见顶部"待补齐清单 A"。搜索态已证明完整 L3、左大纲与右搜索结果同屏；raw 才含菜单栏且带桌面背景，不能直接升 golden。
-
-- 优先级：P1（补采）
-- 类型：证据补采
-- Allowed files：`docs/reference/pdf-expert/captures/`、`golden/`、`manifest.json`、`state-matrix.md`、`measurements.json`、`capture-protocol.md`
-- 证据基线：raw-B R06（含桌面背景，唯一 L3 全展开的图）
-- 目标：单张已 crop 到 PDF Expert 窗口、含完整 L3 工具栏全展开 + macOS 菜单栏；按 capture-protocol.md 流程复采 2 次做 reference-vs-reference 稳定性 diff
-- 阻塞 surface：L3 toolbar 自适应断点、窗口外边距、左右栏与中央分割线精确宽度
-- Forbidden files：`src/**`、`src-tauri/**`、全局样式
-- 验收：
-  - [x] 已生成固定窗口的 window-only crop（`N-CROP-READ-DEFAULT`）；历史 raw 仍保留桌面背景
-  - [x] capture-protocol.md 的窗口、fixture、Retina crop 参数已写入 `measurements.json`
-  - [x] 2 次复采 + reference-vs-reference 稳定性 diff 通过（0 differing pixels）
-  - [x] `measurements.json` 含 bbox + uncertainty；ZAI MCP 不可用已记录
-  - [ ] manifest `classification` 升级为 `accepted-golden`（需独立审计和 M1 全量覆盖）
-  - [x] 已补 `N-CROP-L3-SEARCH`：完整 L3、左大纲、右搜索结果、2 条命中高亮均在 window-only crop 中可见
-  - [ ] 目标状态仍缺“window-only crop 同时含菜单栏”的干净图；当前菜单栏只在带桌面背景的 raw 中可见
-  - [ ] 不实现 UI；唯一目的是让后续 M4 worker 能用此图做 measured spec
-
-#### ISS-NEW-N-THUMB 左栏缩略图列表 + 当前页高亮
-
-> **🔴 未启动：完全缺图。** 见顶部"待补齐清单 A"。G02 是整页页面管理网格不是左栏缩略图，不能替代。阻塞 P05/M4 thumbnails。
-
-- 优先级：P1（补采）
-- 类型：证据补采
-- Allowed files：同 ISS-NEW-N-CROP
-- 证据基线：raw-B R04（实为大纲，非缩略图）
-- 目标：缩略图模式打开左栏的稳定截图；至少 5 页可见、当前页高亮可见
-- 阻塞 surface：Sidebar thumbnails tab、缩略图卡片尺寸/间距、多页滚动当前页定位
-- 验收：
-  - [ ] 图片只保留 PDF Expert 应用窗口
-  - [ ] 至少 5 张缩略图、当前页蓝色高亮
-  - [ ] capture-protocol.md 流程完整
-  - [ ] manifest `classification` 升级为 `accepted-golden`
-
-#### ISS-NEW-N-SEL text selection 浮动工具条
-
-> **🔴 未启动：完全缺图。** 见顶部"待补齐清单 A"。R07 与 2026-07-24 真实文字层安全拖选均无浮条；这只是负面验证，不构成目标状态证据。阻塞 TextSelectionToolbar 实现。
-
-- 优先级：P1（补采）
-- 类型：证据补采
-- Allowed files：同 ISS-NEW-N-CROP
-- 证据基线：raw-C R07（无 selection 浮条）
-- 目标：在 read 模式下用真实文字层 fixture 框选一段，捕捉浮出工具条
-- 阻塞 surface：TextSelectionToolbar、选区可见性、翻译占位文案替换
-- 验收：
-  - [ ] 图片显示选区 + 浮动工具条（本轮固定坐标拖选未触发，需找到可复现原生路径）
-  - [ ] capture-protocol.md 流程完整
-  - [ ] manifest `classification` 升级为 `accepted-golden`
-
-#### ISS-NEW-N-SHAPE shape 6 段合同的真参考
-
-> **🟡 部分完成：矩形激活态已 measured（N-SHAPE-RECTANGLE），但其他形状/绘制落点/段名独立审计仍缺。** 见顶部"待补齐清单 A"。manifest 自标 "six-section wording is interpreted, no independent audit"。
-
-- 优先级：P1（补采）
-- 类型：证据补采
-- Allowed files：同 ISS-NEW-N-CROP
-- 证据基线：raw-B-low-confidence R12（实为 stamp，误标）
-- 目标：形状工具激活态截图；右侧面板展示 6 段形状样式合同
-- 阻塞 surface：Shape panel、形状工具激活态与右栏样式、形状绘制行为
-- 验收：
-  - [x] 图片只保留 PDF Expert 应用窗口（`N-SHAPE-RECTANGLE`）
-  - [x] 矩形形状工具激活态可见
-  - [x] 右栏展示 preview / selector / stroke width / border / opacity / stroke+fill color / collapse 控件
-  - [x] capture-protocol.md 流程参数和 a/b 稳定性 diff 已记录
-  - [ ] manifest `classification` 升级为 `accepted-golden`（绘制行为、其他形状和独立审计仍缺）
-
-#### 当前只可声称的验证结果
-
-- 6 处面板/对话框级 raw-Aminus 骨架已存在，足以支撑 wired 修正交付。
-- 6 组补采图已入库：read crop、页面管理网格、批注、矩形 shape、编辑画布、L3 搜索双栏；其中 crop/shape/search 已有 measured bbox，search 的 a/b 仅有 148 个 caret/IME 瞬态差异。
-- 左栏缩略图与 text selection 浮条仍是硬缺口；页面管理网格不能冒充缩略图列表。
-- **没有**声称任何 PDF Expert surface 已达到 `visually-verified` 或 PDF Expert 视觉等价。
-
-#### 已知阻塞与边界
-
-- ISS-NEW-N 不替代 ISS-NEW-M M1；M1 全量重采仍按 ISS-NEW-M 推进。
-- 任何面板修正子卡升级到 `behavior-complete` 必须先有真实 PDF 结果（保存/导出/重开）；当前 raw 不足以证明。
-- 任何面板修正子卡升级到 `visually-verified` 必须先有对应 accepted-golden（当前 6 张全是 raw-Aminus，不可）。
-- 重采速度过慢的根因（会话恢复抢占 fixture、辅助功能权限被拒）仍存在；补采子卡执行时仍需你授权辅助功能或协助用 cliclick 拖动窗口。
-- `src/modules/reader/readerReducer.test.ts` 有你的未提交修改；本卡任何子卡都不触碰。
-
-### ISS-NEW-O doc-curator 扫描范围与历史任务卡归档维护
-
-- 优先级：P1（文档治理维护，不阻塞 M4/M5 功能推进）
-- 类型：工具链 / 上下文健康
-- 来源：2026-07-30 按最新 AGENTS.md 执行 doc-curator 全量体检
-- 状态：**进行中（第一批归档已完成 2026-07-31）**；本轮已修复进度日志、ISS 归档排序、DEC-074～096 索引断档，并把 ISS-030~055 共 24 张 v0.1 历史完成卡批量迁入 DECISIONS 归档区（TASKS 1907→约 1370 行）。
-- 现状（2026-07-31 doc-curator 全量体检）：`tasks` / `decisions` / `context-sync` / `decision-sync` / `active-zone-residue` 硬门禁全部通过。全量 `markdown-link-broken` 报 324 条 hard，**经诊断全部是外部工具 glob bug 误报**：`check-markdown-link-broken.sh` 的排除规则 `*/node_modules/*` 漏匹配根级 `node_modules/`（路径以 `node_modules/` 开头时不匹配 `*/node_modules/*`），且该 checker 硬编码排除、不读 config 的 `exclude_paths`。FaroPDF 自身文档**零断链**（排除 node_modules/worktrees/target 后 0 hard）。根因在 doc-curator skill 所属的 `legal-skills` 仓，需在该仓修 checker glob（加 `node_modules/*` 分支），不在 FaroPDF 仓内。adaptive 项（TASKS 活跃卡数、DECISIONS/DESIGN/AGENTS 行数）随归档继续收敛。
-- Allowed files：`.claude/skills/doc-curator/config/faropdf.yaml`、必要的 doc-curator 扫描脚本、`docs/TASKS.md`、`docs/DECISIONS.md` 与对应 skill 内部三件套；如项目 skill 为 symlink，按 skill-manager / git-workflow 另行确认真正归属仓库。
-- Forbidden files：`src/**`、`src-tauri/**`、PDF Expert 功能实现、用户已有 `src/modules/reader/readerReducer.test.ts` 与 `.zcode/**`。
-- 验收：
-  - [ ] 断链扫描显式排除依赖目录、ignored worktree、构建产物和被项目规则弃用的 `research/pdf-expert/`
-  - [ ] 为反引号示例、外部路径和真实仓内链接建立可区分的测试 fixture，避免“修文档迎合误报”
-  - [ ] 审计 46 张旧任务卡，将已完成项分批迁入 DECISIONS 归档；未完成项保留真实状态，不机械删除
-  - [ ] 维护后全量 scan 无 hard；adaptive 项有明确接受或后续记录
-
-### ISS-022 updater 闭环启用 + Windows shell bash 回归 + keypair 脚本化
-
-- 优先级：P1（发布工程 follow-up，DEC-070/DEC-071 的收口）
-- 类型：发布工程 / 安全护栏
-- 来源：2026-08-04 PR 2 `feat/updater-closed-loop`；PR 90（release.yml Folia 对齐）合并后从 main 拉
-- 状态：**代码与配置已全部合入 main（PR #91 `ddd91c0`，2026-08-14 复核：tauri.conf.json updater 四件套 + release.yml 签名 secret + keypair 脚本齐备）。剩余验收 = 下一次打 tag 发版时验证**：release.yml 产 3 平台 `.sig` + `latest.json`（不走 no-sigs 分支）+ 应用内「关于 → 检查更新」端到端。发版时机由用户决策（release-workflow 流程）。另注意：本地 `npm run tauri build` 因 `createUpdaterArtifacts:true` 需要 `TAURI_SIGNING_PRIVATE_KEY`（仅 CI secret 有），本地验证包用 `--config` 覆盖关闭该开关即可。
-- 范围：把 v0.1.1 设计时留作「分两步策略」的 updater 4 件套补齐，让打 tag 后 release.yml 产 `.sig` + `latest.json`，应用内自动更新真正闭环。
-- 改动：
-  - `src-tauri/tauri.conf.json`：`bundle.createUpdaterArtifacts` / `plugins.updater.active` → `true`；`plugins.updater.pubkey` 填正式公钥
-  - `src-tauri/Cargo.toml`：**不改**。v2 plugin 拆分形式，updater 走独立 `tauri-plugin-updater` crate（已在 deps）+ Rust 端 `lib.rs:877` 已注册 `tauri_plugin_updater::Builder::new().build()`。`cargo check` 验证主 crate 无 `updater` feature，`features = []` 保持。
-  - `.github/workflows/release.yml`：`tauri-action` step 加 `shell: bash`（DEC-070 fix 在 v0.1.1 重写时漏回）
-  - `scripts/generate-updater-keypair.sh` + `package.json` `updater:keygen`：一键生成 + 灌 secret
-  - `.gitignore` + `src-tauri/.gitignore`：`*.key` / `*.key.pub` / `*.sig` / `tauri-key*` 排除护栏
-  - `docs/RELEASE.md` §3.1：加脚本引用 + 修正 pubkey 命令（`.pub` 文件本身 1 行 base64，直接 cat）
-- 验收：
-  - [ ] `cargo check --manifest-path src-tauri/Cargo.toml` 通过（updater feature 编译）
-  - [ ] `pnpm run typecheck && pnpm run lint && pnpm run build` 全绿
-  - [ ] PR 合并后打 tag `v0.2.0`，release.yml 产 3 平台 `.sig` + `latest.json`（SIG_COUNT > 0，不走 no-sigs 分支）
-  - [ ] 应用内「关于 → 检查更新」走通：检测到新版本 → 下载 → 签名验证 → 安装
-- 不在本 PR：ci.yml 门禁（vitest 4.1.8 退出悬挂单独 sprint 处理）、移动端、CODE_SIGNING 平台级签名

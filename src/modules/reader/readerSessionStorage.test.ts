@@ -1,6 +1,7 @@
 import { describe, expect, test } from "vitest";
 import type { ReaderSession } from "../../shared/pdf/types";
 import {
+  createDefaultReaderSessionStorage,
   createLocalStorageReaderSessionStorage,
   createMemoryReaderSessionStorage,
   normalizeReaderSession,
@@ -18,6 +19,19 @@ function makeSession(overrides: Partial<ReaderSession> = {}): ReaderSession {
     ...overrides,
   };
 }
+
+test("隐私模式读取 localStorage 抛错时，本次阅读可用内存存储", () => {
+  const original = Object.getOwnPropertyDescriptor(window, "localStorage")!;
+  try {
+    Object.defineProperty(window, "localStorage", { configurable: true, get() { throw new Error("blocked"); } });
+    const storage = createDefaultReaderSessionStorage();
+    const session = makeSession();
+    storage.save(session);
+    expect(storage.load(session.fingerprint)).toEqual(session);
+  } finally {
+    Object.defineProperty(window, "localStorage", original);
+  }
+});
 
 class MemoryStorage implements Storage {
   private data = new Map<string, string>();
@@ -106,6 +120,17 @@ describe("normalizeReaderSession", () => {
   test("合法值原样返回", () => {
     const session = makeSession();
     expect(normalizeReaderSession(session)).toEqual(session);
+  });
+
+  test("页内位置只保留有效比例，旧记录和损坏坐标仍可恢复页码", () => {
+    const original = makeSession({ currentPage: 9 });
+    expect(normalizeReaderSession({ ...original, point: { x: 0, y: 1, extra: "ignore" } }))
+      .toEqual({ ...original, point: { x: 0, y: 1 } });
+    for (const point of [undefined, null, {}, { x: 2, y: 1 }, { x: 0, y: -1 }, { x: NaN, y: 1 }]) {
+      expect(normalizeReaderSession({ ...original, point })).toEqual(original);
+    }
+    expect(normalizeReaderSession({ ...original, zoom: Infinity })).toBeNull();
+    expect(normalizeReaderSession({ ...original, currentPage: NaN })).toBeNull();
   });
 
   test("非法 viewMode 返回 null", () => {

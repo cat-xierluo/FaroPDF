@@ -1,6 +1,5 @@
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { useEffect } from "react";
 import { PDFDocument } from "pdf-lib";
 import { beforeEach, describe, expect, test, vi } from "vitest";
 import type { PdfAnnotation } from "../../shared/pdf/annotation";
@@ -11,7 +10,9 @@ import type { TextSearchController } from "../../modules/search";
 import type { OcrCommandJob } from "../../shared/ocr/jobQueue";
 import { createInitialAnnotationToolState } from "../../modules/annotation";
 import { AppShell } from "./AppShell";
-import { TabProvider, useTabStore } from "../../state/tabStore";
+// ISS-RDR-04：生产 AppShell 不再消费 TabStore；测试 harness 仍包 TabProvider
+// 仅作兼容（AppShell 无 context 消费，包裹无副作用）。
+import { TabProvider } from "../../state/tabStore";
 import type { AnnotationArmedStateBundle, AppModeId, UtilityPanelId } from "./types";
 import type { OcrWorkspaceController } from "../../modules/ocr";
 import type { AppCommandSignal } from "../../shared/app/commands";
@@ -329,66 +330,40 @@ describe("AppShell AnnotationSidebar 挂载", () => {
 });
 
 describe("AppShell modes 上下文工具条", () => {
-  test("empty read toolbar hides document-only helpers", () => {
+  test("empty read toolbar keeps document controls disabled and frozen workflows absent", () => {
     renderAppShell({ utilityPanel: "none" });
 
     expect(screen.getByText("100%")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "A 批注" })).toBeDisabled();
-    expect(screen.getByRole("button", { name: "导出" })).toBeDisabled();
-    expect(screen.queryByRole("button", { name: "逆时针" })).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "顺时针" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "打开 PDF" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "缩略图与大纲" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "逆时针旋转" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "顺时针旋转" })).toBeDisabled();
+    expect(screen.queryByRole("button", { name: "A 批注" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "导出" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "适合页面" })).not.toBeInTheDocument();
   });
 
-  test("核心工作流在 L3 直接可达，「+」工具菜单不再重复承载（ISS-QA-12 去重）", async () => {
-    const user = userEvent.setup();
+  test("冻结工作流不在第一阶段共享工具栏中出现", () => {
     const onModeChange = vi.fn();
     renderAppShell({ onModeChange, reader: makeReadyReader(), utilityPanel: "none" });
 
     const toolbar = screen.getByRole("banner");
-    expect(within(toolbar).getByRole("button", { name: "扫描和文本识别" })).toBeInTheDocument();
-    expect(within(toolbar).getByRole("button", { name: "A 批注" })).toBeInTheDocument();
-    expect(within(toolbar).getByRole("button", { name: "填写和签名" })).toBeInTheDocument();
-    expect(within(toolbar).getByRole("button", { name: "导出" })).toBeInTheDocument();
-
-    await user.click(within(toolbar).getByRole("button", { name: "导出" }));
-    expect(onModeChange).toHaveBeenCalledWith("export");
-
-    await user.click(within(toolbar).getByRole("button", { name: "工具" }));
-    const menu = screen.getByRole("menu", { name: "PDF 工具菜单" });
-    // QA-12（553f5a1）后 launcher 渲染层过滤 mode-* 与 view-pages——
-    // 工作流切换（批注/导出/填写签名/OCR/页面管理）只留 L3 一级入口。
-    expect(within(menu).queryByRole("menuitem", { name: "批注" })).not.toBeInTheDocument();
-    expect(within(menu).queryByRole("menuitem", { name: "导出" })).not.toBeInTheDocument();
-    expect(within(menu).queryByRole("menuitem", { name: "填写和签名" })).not.toBeInTheDocument();
-    expect(within(menu).queryByRole("menuitem", { name: "OCR" })).not.toBeInTheDocument();
-
-    expect(within(menu).getByRole("menuitem", { name: "设置" })).toBeInTheDocument();
+    for (const name of ["扫描和文本识别", "A 批注", "填写和签名", "导出", "T 编辑", "页面管理", "工具"]) {
+      expect(within(toolbar).queryByRole("button", { name })).not.toBeInTheDocument();
+    }
+    expect(onModeChange).not.toHaveBeenCalled();
   });
 
-  test("read toolbar keeps document tools inside a grouped tool launcher", async () => {
-    const user = userEvent.setup();
+  test("read toolbar does not retain a hidden advanced tool launcher", () => {
     const onModeChange = vi.fn();
     renderAppShell({ onModeChange, reader: makeReadyReader(), utilityPanel: "none" });
 
-    expect(screen.queryByRole("button", { name: "Bates 编号" })).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "添加页码" })).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "另存为" })).not.toBeInTheDocument();
-
-    await user.click(screen.getByRole("button", { name: "工具" }));
-
-    const menu = screen.getByRole("menu", { name: "PDF 工具菜单" });
-    // QA-12 去重后：organize（仅 view-pages）与 scan（仅 mode-ocr）段被过滤为空、
-    // 渲染层跳过；deliver / markup 两段保留真实工具。
-    expect(within(menu).queryByRole("group", { name: "组织页面" })).not.toBeInTheDocument();
-    expect(within(menu).queryByRole("group", { name: "扫描 OCR" })).not.toBeInTheDocument();
-    expect(within(menu).getByRole("group", { name: "交付导出" })).toBeInTheDocument();
-    expect(within(menu).getByRole("group", { name: "标注填写" })).toBeInTheDocument();
-    expect(within(menu).getByRole("menuitem", { name: /添加页码/ })).toBeInTheDocument();
-    expect(within(menu).getByRole("menuitem", { name: /Bates 编号/ })).toBeInTheDocument();
-
-    await user.click(within(menu).getByRole("menuitem", { name: /Bates 编号/ }));
-    expect(onModeChange).toHaveBeenCalledWith("export");
+    expect(screen.queryByRole("button", { name: "工具" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("menu", { name: "PDF 工具菜单" })).not.toBeInTheDocument();
+    for (const name of ["Bates 编号", "添加页码", "另存为", "文字水印", "图片水印"]) {
+      expect(screen.queryByRole("button", { name })).not.toBeInTheDocument();
+    }
+    expect(onModeChange).not.toHaveBeenCalled();
   });
 
   test("native Bates command enters export mode and selects the delivery panel", async () => {
@@ -538,8 +513,7 @@ describe("AppShell modes 上下文工具条", () => {
     expect(screen.getByText("已打开文档安全面板，请输入原密码并确认。")).toBeInTheDocument();
   });
 
-  test("tool launcher Save As writes a real copy instead of showing placeholder feedback", async () => {
-    const user = userEvent.setup();
+  test("native Save As command still writes a real copy while toolbar stays minimal", async () => {
     const sourceBytes = new Uint8Array([1, 2, 3, 4]);
     const saveUpdatedBytes = vi.fn(async (_bytes: Uint8Array, _fileName: string) => undefined);
     const reader = makeReader({
@@ -549,10 +523,7 @@ describe("AppShell modes 上下文工具条", () => {
       saveUpdatedBytes,
     });
 
-    renderAppShell({ reader, utilityPanel: "none" });
-
-    await user.click(screen.getByRole("button", { name: "工具" }));
-    await user.click(screen.getByRole("menuitem", { name: "另存为" }));
+    renderAppShell({ commandSignal: { id: "file-save-as", nonce: 1 }, reader, utilityPanel: "none" });
 
     await waitFor(() => expect(saveUpdatedBytes).toHaveBeenCalledTimes(1));
     expect(saveUpdatedBytes).toHaveBeenCalledWith(sourceBytes, "test-copy.pdf");
@@ -697,9 +668,11 @@ describe("AppShell modes 上下文工具条", () => {
     expect(screen.queryByRole("main", { name: "页面管理工作台" })).not.toBeInTheDocument();
   });
 
-  test("pages 使用独立页面管理工作台，不渲染编辑 L4", () => {
+  // ISS-CORE-01（DEC-203）：PageOrganizerWorkspace 改 React.lazy 按需加载——
+  // 断言改为 findByRole 等待 lazy chunk 解析挂载（首屏 fallback 只是载入占位）。
+  test("pages 使用独立页面管理工作台，不渲染编辑 L4", async () => {
     renderAppShell({ activeMode: "pages", reader: makeReadyReader(), utilityPanel: "none" });
-    expect(screen.getByRole("main", { name: "页面管理工作台" })).toBeInTheDocument();
+    expect(await screen.findByRole("main", { name: "页面管理工作台" })).toBeInTheDocument();
     expect(screen.queryByRole("toolbar", { name: "编辑工具条" })).not.toBeInTheDocument();
   });
 
@@ -1396,7 +1369,7 @@ describe("AppShell ISS-NEW-H：视图菜单 submenu 命令路由", () => {
         },
         pageViewports: [{ pageIndex: 0, width: 612, height: 792, rotation: 0, scale: 1 }],
         renderRange: { startPage: 1, endPage: 12, pageNumbers: Array.from({ length: 12 }, (_, index) => index + 1) },
-        history,
+        history: history.map((page) => ({ page })),
         errorMessage: undefined,
       },
     });
@@ -1523,8 +1496,8 @@ describe("AppShell ISS-NEW-H：视图菜单 submenu 命令路由", () => {
   });
 });
 
-describe("AppShell M2.2：Toolbar 5 段层级 + L2 tab", () => {
-  test("Toolbar 包含 navigation|zoom|workflows|collaboration|search 且 DOM 严格 5 段", () => {
+describe("AppShell 第一阶段 Toolbar 5 段层级 + L2 tab", () => {
+  test("Toolbar 包含 file|navigation|reading|search|application 且 DOM 严格 5 段", () => {
     const { container } = renderAppShell({ utilityPanel: "none" });
 
     const toolbar = container.querySelector('[data-testid="app-toolbar"]');
@@ -1535,44 +1508,31 @@ describe("AppShell M2.2：Toolbar 5 段层级 + L2 tab", () => {
 
     const sectionIds = sections.map((el) => el.dataset.section);
     expect(sectionIds).toEqual([
+      "file",
       "navigation",
-      "zoom",
-      "workflows",
-      "collaboration",
+      "reading",
       "search",
+      "application",
     ]);
 
     // DOM 顺序与 contract 一致；任何插入 / 调换 / 缺段会让测试红。
-    expect(sections[0]).toHaveAttribute("aria-label", "导航与视图");
-    expect(sections[1]).toHaveAttribute("aria-label", "缩放");
-    expect(sections[2]).toHaveAttribute("aria-label", "核心工作流");
-    expect(sections[3]).toHaveAttribute("aria-label", "协作与交付");
-    expect(sections[4]).toHaveAttribute("aria-label", "全文搜索");
+    expect(sections[0]).toHaveAttribute("aria-label", "文件");
+    expect(sections[1]).toHaveAttribute("aria-label", "页面导航");
+    expect(sections[2]).toHaveAttribute("aria-label", "阅读视图");
+    expect(sections[3]).toHaveAttribute("aria-label", "全文搜索");
+    expect(sections[4]).toHaveAttribute("aria-label", "应用");
   });
 
-  test("TitlebarTabs 渲染在 Toolbar 上方（独立行，不嵌在 Toolbar 内）", async () => {
-    // TitlebarTabs 只在有 tab 时渲染——需 harness 开一条 tab（与下方「L2 tab 上移」
-    // 同款；无 tab 时该断言必然失败，此前一直被套件悬挂掩盖）。用 waitFor 等
-    // effect 提交后的 titlebar-tabs 行出现。
-    function OpenTabsHarness(): import("react").ReactElement {
-      const store = useTabStore();
-      useEffect(() => {
-        // 查重守卫同 AppShell.tsx 真实接线：防 effect↔dispatch 无限循环。
-        if (store.state.tabs.length === 0) {
-          store.openTab("/case/position.pdf", "position.pdf");
-        }
-      }, [store]);
-      return <></>;
-    }
-
+  test("单文档标题条渲染在 Toolbar 上方（独立行；无假 Tab surface）", async () => {
+    // ISS-RDR-04：TitlebarTabs（假多 Tab 行）不再挂载；有文档时渲染单文档标题条
+    // （document-titlebar），仍是 .app-shell 第一个子节点、独立于 Toolbar。
     const { container } = render(
       <TabProvider>
-        <OpenTabsHarness />
         <AppShell
           activeMode="read"
           onModeChange={() => undefined}
           onUtilityPanelChange={() => undefined}
-          reader={makeReader()}
+          reader={makeReadyReader()}
           search={makeSearch()}
           settings={makeSettings()}
           utilityPanel="none"
@@ -1581,7 +1541,7 @@ describe("AppShell M2.2：Toolbar 5 段层级 + L2 tab", () => {
     );
 
     await waitFor(() => {
-      expect(container.querySelector(".titlebar-tabs")).not.toBeNull();
+      expect(container.querySelector(".document-titlebar")).not.toBeNull();
     });
 
     const appShell = container.querySelector(".app-shell");
@@ -1589,35 +1549,47 @@ describe("AppShell M2.2：Toolbar 5 段层级 + L2 tab", () => {
     if (!appShell) return;
 
     const children = Array.from(appShell.children);
-    // 第一个可视子节点是 TitlebarTabs；第二个才是 Toolbar（5 段骨架）
-    expect(children[0]?.classList.contains("titlebar-tabs")).toBe(true);
+    // 第一个可视子节点是单文档标题条；第二个才是 Toolbar（5 段骨架）
+    expect(children[0]?.classList.contains("document-titlebar")).toBe(true);
     expect(children[1]?.classList.contains("toolbar")).toBe(true);
 
+    // 标题条内容：文档名 + 关闭按钮；不存在 tab / `+` 新建 / tablist
+    expect(container.querySelector('[data-testid="document-titlebar-name"]')?.textContent).toBe("test.pdf");
+    expect(container.querySelector('[data-testid="document-titlebar-close"]')).not.toBeNull();
+    expect(container.querySelector(".titlebar-tab")).toBeNull();
+    expect(container.querySelector('[data-testid="titlebar-tabs-add"]')).toBeNull();
+    expect(container.querySelector('[role="tablist"]')).toBeNull();
+
     const toolbar = container.querySelector('[data-testid="app-toolbar"]');
-    // TitlebarTabs 不允许嵌在 Toolbar 内（修复 ISS-059 / DEC-142 的位置错误）
-    expect(toolbar?.querySelector(".titlebar-tabs")).toBeNull();
+    // 标题条不允许嵌在 Toolbar 内（沿用 ISS-059 / DEC-142 的位置约束）
+    expect(toolbar?.querySelector(".document-titlebar")).toBeNull();
   });
 
-  test("L2 tab 上移：TitlebarTabs 在有 tab 时先于 Toolbar 渲染", async () => {
-    // 通过 OpenTabHarness 让 tabStore 有一条 tab → TitlebarTabs 才会渲染
-    function OpenTabsHarness(): import("react").ReactElement {
-      const store = useTabStore();
-      useEffect(() => {
-        // 必须像 AppShell.tsx 真实接线（tab 注册 effect 的 exists 查重）那样
-        // 先查重再开：OPEN_TAB 每次生成新 id 追加新 tab（有意支持同文件多
-        // tab），store value 随 state 变化 → 本 effect 重跑 → 不查重就会
-        // effect↔dispatch 无限循环（React act 队列微任务死循环，vitest
-        // worker 永不退出——2026-08-14 全量 npm test 悬挂的根因）。
-        if (store.state.tabs.length === 0) {
-          store.openTab("/case/a.pdf", "a.pdf");
-        }
-      }, [store]);
-      return <></>;
-    }
+  test("单文档标题条：× 调 reader.closeCurrentDocument；无文档/未加载时不渲染", async () => {
+    const user = userEvent.setup();
+    const closeSpy = vi.fn(async () => undefined);
+    const reader = { ...makeReadyReader(), closeCurrentDocument: closeSpy } as unknown as ReaderController;
 
     const { container } = render(
       <TabProvider>
-        <OpenTabsHarness />
+        <AppShell
+          activeMode="read"
+          onModeChange={() => undefined}
+          onUtilityPanelChange={() => undefined}
+          reader={reader}
+          search={makeSearch()}
+          settings={makeSettings()}
+          utilityPanel="none"
+        />
+      </TabProvider>,
+    );
+
+    await user.click(screen.getByTestId("document-titlebar-close"));
+    expect(closeSpy).toHaveBeenCalledTimes(1);
+
+    // 无文档（document=null 且无 loadingFileName）→ 标题条不渲染（Welcome 态）
+    const empty = render(
+      <TabProvider>
         <AppShell
           activeMode="read"
           onModeChange={() => undefined}
@@ -1629,26 +1601,8 @@ describe("AppShell M2.2：Toolbar 5 段层级 + L2 tab", () => {
         />
       </TabProvider>,
     );
-
-    // 等 TitlebarTabs 出现
-    await waitFor(() => {
-      expect(container.querySelector(".titlebar-tabs")).not.toBeNull();
-    });
-
-    const appShell = container.querySelector(".app-shell");
-    expect(appShell).not.toBeNull();
-    if (!appShell) return;
-
-    const titlebar = appShell.querySelector(".titlebar-tabs") as HTMLElement | null;
-    const toolbar = appShell.querySelector('[data-testid="app-toolbar"]') as HTMLElement | null;
-    expect(titlebar).not.toBeNull();
-    expect(toolbar).not.toBeNull();
-    if (!titlebar || !toolbar) return;
-
-    // 用 compareDocumentPosition 断言 titlebar 在 toolbar 之前
-    const relation = titlebar.compareDocumentPosition(toolbar);
-    // DOCUMENT_POSITION_FOLLOWING (4) 表示 toolbar 在 titlebar 之后
-    expect(relation & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(empty.container.querySelector(".document-titlebar")).toBeNull();
+    expect(container).toBeTruthy();
   });
 
   test("5 段中每个段至少含一个可访问控件（contract sanity）", () => {
@@ -1663,9 +1617,8 @@ describe("AppShell M2.2：Toolbar 5 段层级 + L2 tab", () => {
   });
 });
 
-describe("AppShell ISS-NEW-G 2026-06-22 收口：Welcome 屏转换入口真实性", () => {
-  test("空态下「图片转 PDF」卡在引擎接入前禁用", async () => {
-    const user = userEvent.setup();
+describe("AppShell 第一阶段 Welcome 屏冻结入口", () => {
+  test("空态下不渲染图片转 PDF 卡", () => {
     // reader 状态: document=null → 进入空态 → 渲染 WelcomeScreen
     renderAppShell({
       activeMode: "read",
@@ -1673,29 +1626,18 @@ describe("AppShell ISS-NEW-G 2026-06-22 收口：Welcome 屏转换入口真实�
       utilityPanel: "none",
     });
 
-    const card = screen.getByTestId("welcome-convert-images");
-    expect(card).toBeInTheDocument();
-
-    await user.click(card);
-
-    expect(card).toBeDisabled();
+    expect(screen.queryByTestId("welcome-convert-images")).not.toBeInTheDocument();
     expect(screen.queryByTestId("command-feedback")).not.toBeInTheDocument();
   });
 
-  test("空态下「Word 转 PDF」卡在引擎接入前禁用", async () => {
-    const user = userEvent.setup();
+  test("空态下不渲染 Word 转 PDF 卡", () => {
     renderAppShell({
       activeMode: "read",
       reader: makeReader({ state: { ...makeReader().state, document: null } }),
       utilityPanel: "none",
     });
 
-    const card = screen.getByTestId("welcome-convert-word");
-    expect(card).toBeInTheDocument();
-
-    await user.click(card);
-
-    expect(card).toBeDisabled();
+    expect(screen.queryByTestId("welcome-convert-word")).not.toBeInTheDocument();
     expect(screen.queryByTestId("command-feedback")).not.toBeInTheDocument();
   });
 

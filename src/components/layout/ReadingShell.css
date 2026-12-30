@@ -1,0 +1,184 @@
+.reading-shell {
+  --control-bg: color-mix(in srgb, var(--surface) 70%, var(--accent-soft));
+  --control-hover: var(--accent-soft);
+  --navigation-width: 272px;
+  --results-width: 240px;
+  --match-bg: #ffe057;
+  --match-fg: #29210d;
+  --match-selected: #ffb344;
+}
+
+.reading-shell button:focus-visible,
+.reading-shell select:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+.reading-workspace__main:focus {
+  outline: none;
+}
+
+/* 纸张边缘不能占用版面，连续模式的虚拟滚动按实际像素高度定位。 */
+.reading-shell .reader {
+  background: radial-gradient(circle, var(--matrix-faint) .7px, transparent .95px) center / 8px 8px,
+    var(--bg);
+}
+
+.reading-shell .pdf-page {
+  flex: none;
+  border: 0;
+  box-shadow: 0 0 0 1px rgb(18 48 92 / 14%), 0 2px 6px rgb(14 31 68 / 14%);
+}
+
+.reading-shell .reader__viewport[data-view-mode="continuous"] {
+  /* 首页与后续页共用 18px 页间距，上下各留一份。 */
+  padding-block: 0 18px;
+}
+
+/* 小窗口先让出侧栏余量，保留两栏独立开关和中央纸张。 */
+@media (max-width: 1151px) {
+  .reading-workspace[data-layout="left-right"] {
+    --navigation-width: clamp(176px, calc(50vw - 304px), 272px);
+    --results-width: clamp(208px, calc(12.5vw + 96px), 240px);
+  }
+}
+
+.reading-shell .reading-workspace {
+  display: grid;
+  min-width: 0;
+  min-height: 0;
+  flex: 1;
+  overflow: hidden;
+  background: var(--bg);
+}
+
+.reading-workspace__main {
+  position: relative;
+  display: flex;
+  min-width: 0;
+  min-height: 0;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.reading-workspace__search {
+  min-width: 0;
+  min-height: 0;
+  border-left: 1px solid var(--border);
+  overflow: hidden;
+  background: var(--panel-bg);
+}
+
+.reading-workspace__search .search-panel {
+  height: 100%;
+}
+
+.reading-shell .page-search-rects {
+  mix-blend-mode: multiply;
+}
+
+.pdf-page-link {
+  position: absolute;
+  z-index: 2;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 2px;
+  background: transparent;
+}
+
+.pdf-page-link:hover,
+.pdf-page-link:focus-visible {
+  background: color-mix(in srgb, var(--selection) 18%, transparent);
+  box-shadow: inset 0 -1px var(--accent);
+}
+
+.reading-shell .page-search-rect {
+  background: color-mix(in srgb, var(--match-bg) 80%, transparent);
+}
+
+.reading-shell .page-search-rect.is-active {
+  scroll-margin: 16px;
+  background: color-mix(in srgb, var(--match-selected) 80%, transparent);
+  box-shadow: none;
+  outline: 1px solid var(--match-selected);
+}
+
+.app-shell.reading-shell[data-active-mode="read"] .status-bar {
+  display: flex;
+  min-height: 24px;
+  height: 24px;
+  gap: 16px;
+  font-family: var(--number-face);
+  font-variant-numeric: tabular-nums;
+  font-size: 11px;
+}
+
+.reading-shell .status-bar::before {
+  content: "";
+  width: 12px;
+  height: 12px;
+  color: var(--accent);
+  background: var(--matrix-grip);
+  margin-right: -8px;
+}
+
+.reading-shell .status-bar__file {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.reading-shell .status-bar__language {
+  margin-left: auto;
+  display: flex;
+  gap: 2px;
+}
+
+.reading-shell .status-bar__language-toggle {
+  background: transparent;
+  color: var(--muted);
+  padding: 1px 6px;
+  border: 0;
+  border-radius: 5px;
+}
+
+.reading-shell .status-bar__language-toggle--active {
+  color: var(--accent);
+  background: var(--accent-soft);
+  cursor: default;
+}
+
+.reading-notice {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 12px;
+  padding: 6px;
+  background: var(--warning-bg);
+  color: var(--warning-fg);
+  font-size: 12px;
+}
+
+.reading-notice button {
+  color: inherit;
+  border: 1px solid var(--warning-border);
+  border-radius: 6px;
+  padding: 3px 8px;
+  background: transparent;
+}
+
+.reading-shell .toolbar[data-has-document="false"] {
+  grid-template-columns: 1fr var(--button-size);
+  padding-inline-start: var(--titlebar-inset);
+}
+
+.reading-shell .toolbar[data-has-document="false"] .toolbar__section--navigation,
+.reading-shell .toolbar[data-has-document="false"] .toolbar__section--reading,
+.reading-shell .toolbar[data-has-document="false"] .toolbar__section--search {
+  display: none;
+}
+
+.reading-shell .toolbar[data-has-document="false"] .toolbar__section--file {
+  justify-self: start;
+}

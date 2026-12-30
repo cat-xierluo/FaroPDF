@@ -1,25 +1,33 @@
 import {
-  FileOutput,
-  LayoutGrid,
+  ArrowLeft,
+  ArrowRight,
+  Bookmark,
+  ChevronDown,
+  ChevronLeft,
+  ChevronRight,
+  FolderOpen,
+  Maximize,
   Minus,
   PanelLeft,
-  PanelTop,
-  PencilLine,
   Plus,
-  ScanLine,
+  RotateCcw,
+  RotateCw,
   Search,
   Settings,
-  StickyNote,
-} from "lucide-react";
-import "./Toolbar.css";
-import { useRef, useState, type ChangeEvent, type CSSProperties } from "react";
+  X,
+} from "./MatrixIcons";
+import { useRef, useState, type ChangeEvent, type CSSProperties, type RefObject } from "react";
 import type { ReaderController } from "../../modules/reader";
 import type { TextSearchController } from "../../modules/search";
 import { formatZoom } from "../../modules/reader/readerLabels";
-import { getToolLauncherSections, type AppCommandId } from "../../shared/app/commands";
+import { displayedZoom } from "../../modules/reader/readerState";
+import type { AppCommandId } from "../../shared/app/commands";
 import type { AppModeId, RightPanelId, UtilityPanelId } from "./types";
+import "./Toolbar.css";
+import { macTitleRegion } from "./DocumentTitlebar";
 
 interface ToolbarProps {
+  /** 冻结模块仍会直接挂载 Toolbar 做单元测试；生产 reading shell 永远传 read。 */
   activeMode: AppModeId;
   onCommand: (commandId: AppCommandId) => void;
   onModeChange: (mode: AppModeId) => void;
@@ -28,6 +36,15 @@ interface ToolbarProps {
   reader: ReaderController;
   search: TextSearchController;
   utilityPanel: UtilityPanelId;
+  onOpenFile?: (file: File) => void | Promise<unknown>;
+  onChooseFile?: () => void;
+  bookmarked?: boolean;
+  onToggleBookmark?: () => void;
+  fileField?: RefObject<HTMLInputElement | null>;
+  pageField?: RefObject<HTMLInputElement | null>;
+  searchField?: RefObject<HTMLInputElement | null>;
+  searchOpen?: boolean;
+  documentTools?: React.ReactNode;
 }
 
 const fileInputStyle: CSSProperties = {
@@ -37,279 +54,252 @@ const fileInputStyle: CSSProperties = {
   opacity: 0,
 };
 
-export function Toolbar({ activeMode, onCommand, onModeChange, onRightPanelChange, onUtilityPanelChange, reader, search, utilityPanel }: ToolbarProps) {
-  const fileInputRef = useRef<HTMLInputElement>(null);
-  const [toolsMenuOpen, setToolsMenuOpen] = useState(false);
+const viewModes = [
+  { id: "continuous", label: "连续" },
+  { id: "single", label: "单页" },
+  { id: "double", label: "双页" },
+  { id: "fit-width", label: "适合宽度" },
+] as const;
+
+/** 第一阶段唯一生产工具栏：文件、导航、阅读、搜索、设置五区。 */
+export function Toolbar(props: ToolbarProps) {
+  const {
+    onRightPanelChange,
+    onUtilityPanelChange,
+    reader,
+    search,
+    utilityPanel,
+    onOpenFile,
+  } = props;
+  const localFile = useRef<HTMLInputElement>(null);
+  const localSearch = useRef<HTMLInputElement>(null);
+  const fileInputRef = props.fileField ?? localFile;
+  const searchInputRef = props.searchField ?? localSearch;
+  const cancelJump = useRef(false);
   const document = reader.state.document;
-  const zoom = document?.zoom ?? reader.state.defaults.zoom;
+  const zoom = displayedZoom(reader.state);
+  const viewMode = document?.viewMode ?? reader.state.defaults.viewMode;
+  const [draft, setDraft] = useState<string | null>(null);
+  const pageDraft = draft ?? String(document?.currentPage ?? 1);
+  const openPdf = onOpenFile ?? reader.openFile;
 
   function handleFileChange(event: ChangeEvent<HTMLInputElement>) {
     const file = event.target.files?.[0];
-
     if (file) {
-      void reader.openFile(file);
+      void openPdf(file);
       event.target.value = "";
     }
   }
 
-  function openUtilityPanel(panel: UtilityPanelId) {
-    onModeChange("read");
-    onUtilityPanelChange(utilityPanel === panel ? "none" : panel);
+  function commitPageDraft() {
+    if (!document) return;
+    setDraft(null);
+    const parsed = Number(pageDraft);
+    if (cancelJump.current || !pageDraft.trim() || !Number.isInteger(parsed)) {
+      cancelJump.current = false;
+      return;
+    }
+    const target = Math.min(Math.max(parsed, 1), document.pageCount);
+    if (target !== document.currentPage) reader.setCurrentPage(target);
   }
 
-  function enterMode(mode: AppModeId) {
-    // 重复点击同一 mode 回到 read，避免按钮与中央工作台语义脱节。
-    // `edit` 与 `pages` 是两个独立状态：T 编辑不再借用页面管理 mode。
-    onModeChange(activeMode === mode ? "read" : mode);
+  function toggleNavigation() {
+    onUtilityPanelChange(utilityPanel === "summary" ? "none" : "summary");
   }
 
   return (
-    <header className="toolbar" data-testid="app-toolbar">
-      <div
-        className="toolbar__section toolbar__section--navigation"
-        data-section="navigation"
-        role="group"
-        aria-label="导航与视图"
-      >
+    <header className="toolbar" data-testid="app-toolbar" data-has-document={!!document}
+      data-tauri-drag-region={document ? undefined : macTitleRegion}>
+      <div className="toolbar__section toolbar__section--file" data-section="file" role="group" aria-label="文件">
         <input
           accept="application/pdf,.pdf"
           aria-label="选择本地 PDF 文件"
           onChange={handleFileChange}
           ref={fileInputRef}
+          tabIndex={-1}
           style={fileInputStyle}
-          type="file"
+          type="file" multiple
         />
         <button
-          aria-label="文档摘要"
-          aria-pressed={utilityPanel === "summary" && activeMode !== "pages"}
-          className="tool-button tool-button--icon tool-button--compact"
-          data-toolbar-section="navigation"
-          onClick={() => openUtilityPanel("summary")}
-          title="文档摘要"
+          aria-label={document ? "在新标签页打开 PDF" : "打开 PDF"}
+          className="tool-button toolbar__open"
+          onClick={props.onChooseFile ?? (() => fileInputRef.current?.click())}
+          title={document ? "在新标签页打开 PDF (⌘O / Ctrl+O)" : "打开 PDF (⌘O / Ctrl+O)"}
           type="button"
         >
-          <PanelLeft size={16} />
-        </button>
-        <button
-          aria-label="页面管理"
-          aria-pressed={activeMode === "pages"}
-          className="tool-button tool-button--icon tool-button--compact"
-          data-toolbar-section="navigation"
-          onClick={() => onModeChange(activeMode === "pages" ? "read" : "pages")}
-          title="页面管理"
-          type="button"
-        >
-          <LayoutGrid size={16} />
-        </button>
-        <button
-          aria-label="视图设置"
-          aria-pressed={utilityPanel === "view" && activeMode !== "pages"}
-          className="tool-button tool-button--icon tool-button--compact"
-          data-toolbar-section="navigation"
-          onClick={() => openUtilityPanel("view")}
-          title="视图设置"
-          type="button"
-        >
-          <PanelTop size={16} />
+          <FolderOpen aria-hidden="true" size={16} />
+          {!document && <span>打开 PDF</span>}
         </button>
       </div>
-      <div
-        className="toolbar__section toolbar__section--zoom"
-        data-section="zoom"
-        role="group"
-        aria-label="缩放"
-      >
-        <span className="zoom-control" data-toolbar-section="zoom">
-          {formatZoom(zoom)}
-        </span>
-        <span className="toolbar-zoom-stepper">
+
+      <div className="toolbar__section toolbar__section--navigation" data-section="navigation" role="group" aria-label="页面导航">
         <button
-          aria-label="缩小"
+          aria-label="缩略图与大纲"
+          aria-pressed={utilityPanel === "summary"}
           className="compact-button"
-          data-toolbar-section="zoom"
           disabled={!document}
-          onClick={() => reader.setZoom(Math.max(0.25, zoom - 0.1))}
+          onClick={toggleNavigation}
+          title="缩略图、大纲与书签"
           type="button"
         >
-          <Minus size={14} />
+          <PanelLeft aria-hidden="true" size={17} />
         </button>
-        <button
-          aria-label="放大"
-          className="compact-button"
-          data-toolbar-section="zoom"
-          disabled={!document}
-          onClick={() => reader.setZoom(Math.min(4, zoom + 0.1))}
-          type="button"
-        >
-          <Plus size={14} />
-        </button>
-        </span>
-      </div>
-      <div
-        className="toolbar__section toolbar__section--workflows"
-        data-section="workflows"
-        role="group"
-        aria-label="核心工作流"
-      >
-        <button
-          aria-label="A 批注"
-          aria-pressed={activeMode === "annotate"}
-          className="tool-button tool-button--icon"
-          data-toolbar-section="workflows"
-          data-mode-shortcut="A"
-          disabled={!document}
-          onClick={() => enterMode("annotate")}
-          title="A 批注"
-          type="button"
-        >
-          <StickyNote size={16} />
-          <span>A 批注</span>
-        </button>
-        <button
-          aria-label="T 编辑"
-          aria-pressed={activeMode === "edit"}
-          className="tool-button tool-button--icon"
-          data-toolbar-section="workflows"
-          data-mode-shortcut="T"
-          disabled
-          title="内容编辑引擎尚未接入"
-          type="button"
-        >
-          <PencilLine size={16} />
-          <span>T 编辑</span>
-        </button>
-        <button aria-label="导出" aria-pressed={activeMode === "export"} className="tool-button tool-button--icon" data-toolbar-section="workflows" disabled={!document} onClick={() => enterMode("export")} type="button">
-          <FileOutput size={16} /><span>导出</span>
-        </button>
-        <button aria-label="填写和签名" aria-pressed={activeMode === "forms"} className="tool-button tool-button--icon" data-toolbar-section="workflows" disabled={!document} onClick={() => enterMode("forms")} type="button">
-          <PencilLine size={16} /><span>填写和签名</span>
-        </button>
-        <button aria-label="扫描和文本识别" aria-pressed={activeMode === "ocr"} className="tool-button tool-button--icon" data-toolbar-section="workflows" disabled={!document} onClick={() => enterMode("ocr")} type="button">
-          <ScanLine size={16} /><span>扫描和文本识别</span>
-        </button>
-        <div className="tool-launcher-wrap" data-toolbar-section="workflows">
-          <button aria-expanded={toolsMenuOpen} aria-haspopup="menu" aria-label="工具" className="tool-button tool-button--icon tool-button--more" data-toolbar-section="workflows" onClick={() => setToolsMenuOpen((open) => !open)} title="更多工具" type="button">
-            <Plus size={17} />
+        {props.bookmarked !== undefined && (
+          <button
+            aria-label={props.bookmarked ? "移除当前页书签" : "添加当前页书签"}
+            aria-pressed={!!props.bookmarked}
+            className="compact-button"
+            disabled={!props.onToggleBookmark}
+            onClick={props.onToggleBookmark}
+            title={props.bookmarked ? "移除本机书签 (⌘D / Ctrl+D)" : "添加本机书签 (⌘D / Ctrl+D)"}
+            type="button"
+          >
+            <Bookmark aria-hidden="true" size={16} filled={props.bookmarked} />
           </button>
-          {toolsMenuOpen ? (
-            <ToolLauncherMenu
-              hasDocument={document !== null}
-              onCommand={(commandId) => { onCommand(commandId); setToolsMenuOpen(false); }}
-              onOpenSettings={() => { openUtilityPanel("settings"); setToolsMenuOpen(false); }}
-            />
+        )}
+        <div className="toolbar__pair toolbar__history" role="group" aria-label="浏览历史">
+          <button aria-label="返回上一处" className="compact-button"
+            disabled={!document || !reader.state.history?.some((visit) => visit.page !== document.currentPage || visit.withinPage)}
+            onClick={reader.goBack} title="返回上一处 (Alt+←)" type="button">
+            <ArrowLeft aria-hidden="true" size={16} />
+          </button>
+          <button aria-label="前进到下一处" className="compact-button"
+            disabled={!document || !reader.state.forwardHistory?.some((visit) => visit.page !== document.currentPage || visit.withinPage)}
+            onClick={reader.goForward} title="前进到下一处 (Alt+→)" type="button">
+            <ArrowRight aria-hidden="true" size={16} />
+          </button>
+        </div>
+        <button aria-label="上一页" className="compact-button" disabled={!document || document.currentPage <= 1} onClick={reader.goToPreviousPage} title="上一页" type="button">
+          <ChevronLeft aria-hidden="true" size={15} />
+        </button>
+        <label className="page-control" aria-label="页码跳转">
+          <input
+            aria-label="页码"
+            ref={props.pageField}
+            title="跳转页码 (⌘L / Ctrl+L)"
+            disabled={!document}
+            inputMode="numeric"
+            min={1}
+            max={document?.pageCount ?? 1}
+            onBlur={commitPageDraft}
+            onFocus={(event) => {
+              cancelJump.current = false;
+              event.currentTarget.select();
+            }}
+            onChange={(event) => setDraft(event.target.value)}
+            onKeyDown={(event) => {
+              if (!event.nativeEvent.isComposing && (event.key === "Enter" || event.key === "Escape")) {
+                event.preventDefault();
+                cancelJump.current = event.key === "Escape";
+                event.currentTarget.blur();
+              }
+            }}
+            type="number"
+            value={document ? pageDraft : ""}
+          />
+          <span>{document ? `/ ${document.pageCount}` : "—"}</span>
+        </label>
+        <button aria-label="下一页" className="compact-button" disabled={!document || document.currentPage >= document.pageCount} onClick={reader.goToNextPage} title="下一页" type="button">
+          <ChevronRight aria-hidden="true" size={15} />
+        </button>
+      </div>
+
+      <div className="toolbar__section toolbar__section--reading" data-section="reading" role="group" aria-label="阅读视图">
+        <label className="toolbar__zoom" title="缩放预设">
+          <span className="zoom-control" aria-label={`缩放 ${formatZoom(zoom)}`}>{formatZoom(zoom)}<ChevronDown aria-hidden="true" size={13} /></span>
+          <select
+            aria-label="缩放预设"
+            disabled={!document}
+            onChange={(event) => {
+              const value = event.currentTarget.value;
+              if (value === "fit-width" || value === "fit-page") reader.setZoomPreset(value);
+              else if (value) reader.setZoom(Number(value));
+            }}
+            value=""
+          >
+            <option disabled value="">当前 {formatZoom(zoom)}</option>
+            <option value="fit-page">适合整页</option>
+            <option value="fit-width">适合宽度</option>
+            <option value="1">实际大小 (100%)</option>
+            {[0.5, 0.75, 1.25, 1.5, 2, 3, 4].map((value) => (
+              <option key={value} value={value}>{value * 100} %</option>
+            ))}
+          </select>
+        </label>
+        <div className="toolbar__pair toolbar__steps">
+          <button aria-label="缩小" className="compact-button" disabled={!document || zoom <= 0.25} onClick={reader.zoomOut} title="缩小" type="button">
+            <Minus aria-hidden="true" size={17} />
+          </button>
+          <button aria-label="放大" className="compact-button" disabled={!document || zoom >= 4} onClick={reader.zoomIn} title="放大" type="button">
+            <Plus aria-hidden="true" size={17} />
+          </button>
+        </div>
+        <button aria-label="适合整页" className="compact-button" disabled={!document} onClick={() => reader.setZoomPreset("fit-page")} title="适合整页 (⌘9 / Ctrl+9)" type="button">
+          <Maximize aria-hidden="true" size={16} />
+        </button>
+        <select aria-label="视图模式" className="toolbar__view" disabled={!document} onChange={(event) => reader.setViewMode(event.target.value as typeof viewMode)} value={viewMode}>
+          {viewModes.map((option) => <option key={option.id} value={option.id}>{option.label}</option>)}
+        </select>
+        <button aria-label="逆时针旋转" className="compact-button" disabled={!document} onClick={reader.rotateCounterClockwise} title="逆时针旋转" type="button">
+          <RotateCcw aria-hidden="true" size={15} />
+        </button>
+        <button aria-label="顺时针旋转" className="compact-button" disabled={!document} onClick={reader.rotateClockwise} title="顺时针旋转" type="button">
+          <RotateCw aria-hidden="true" size={15} />
+        </button>
+      </div>
+
+      {document && props.documentTools}
+      <div className="toolbar__section toolbar__section--search" data-section="search" role="group" aria-label="全文搜索">
+        <div className="toolbar-search">
+          <Search aria-hidden="true" size={15} />
+          <input
+            aria-label="全文搜索"
+            aria-controls={props.searchOpen ? "reader-search-results" : undefined}
+            aria-keyshortcuts="Meta+F Control+F"
+            ref={searchInputRef}
+            disabled={!document}
+            onChange={(event) => {
+              search.setQuery(event.target.value);
+              onRightPanelChange?.("search");
+            }}
+            onFocus={() => onRightPanelChange?.("search")}
+            onClick={() => onRightPanelChange?.("search")}
+            spellCheck={false}
+            autoComplete="off"
+            placeholder={document ? "搜索当前文档" : "打开后搜索"}
+            type="search"
+            value={search.state.query}
+            data-testid="toolbar-search-input"
+          />
+          {document && search.state.query ? (
+            <button
+              aria-label="清空搜索"
+              title="清空搜索"
+              className="toolbar-search__clear"
+              onClick={() => {
+                search.setQuery("");
+                searchInputRef.current?.focus();
+              }}
+              type="button"
+            >
+              <X aria-hidden="true" size={12} />
+            </button>
           ) : null}
         </div>
       </div>
-      <div
-        className="toolbar__section toolbar__section--collaboration"
-        data-section="collaboration"
-        role="group"
-        aria-label="协作与交付"
-      >
-        <button aria-label="摘要面板" aria-pressed={utilityPanel === "summary"} className="tool-button tool-button--assistant" data-toolbar-section="collaboration" onClick={() => openUtilityPanel("summary")} type="button">
-          <PanelLeft size={15} /><span>摘要</span>
-        </button>
-        <button aria-label="导出与交付" className="tool-button tool-button--icon tool-button--share" data-toolbar-section="collaboration" disabled={!document} onClick={() => enterMode("export")} title="导出与交付" type="button">
-          <FileOutput size={16} />
-        </button>
-        {/* ISS-QA-06：常驻设置齿轮，不再埋在「工具启动器」二级下拉里。设置是应用级偏好（OCR 后端 / 语言等），无文档也要可达，故不 disabled。 */}
+
+      <div className="toolbar__section toolbar__section--application" data-section="application" role="group" aria-label="应用">
         <button
           aria-label="设置"
           aria-pressed={utilityPanel === "settings"}
-          className="tool-button tool-button--icon tool-button--compact"
-          data-toolbar-section="collaboration"
-          onClick={() => openUtilityPanel("settings")}
+          className="compact-button"
+          onClick={() => onUtilityPanelChange("settings")}
           title="设置"
           type="button"
         >
-          <Settings size={16} />
+          <Settings aria-hidden="true" size={15} />
         </button>
       </div>
-      <div className="toolbar__section toolbar__section--search" data-section="search" role="group" aria-label="全文搜索">
-        <div className="toolbar-search-wrap" data-toolbar-section="search">
-          <label className="toolbar-search">
-            <Search size={15} />
-            <input
-              aria-label="全文搜索"
-              disabled={!document}
-              onChange={(event) => {
-                search.setQuery(event.target.value);
-                onRightPanelChange?.("search");
-              }}
-              onFocus={() => onRightPanelChange?.("search")}
-              placeholder={document ? "搜索" : "打开后搜索"}
-              type="search"
-              value={search.state.query}
-              data-testid="toolbar-search-input"
-            />
-          </label>
-        </div>
-      </div>
     </header>
-  );
-}
-
-function ToolLauncherMenu({
-  hasDocument,
-  onCommand,
-  onOpenSettings,
-}: {
-  hasDocument: boolean;
-  onCommand: (commandId: AppCommandId) => void;
-  onOpenSettings: () => void;
-}) {
-  // ISS-QA-12 / QA-09：「+」二级菜单不应重复 L3 工作流段的 mode 切换按钮
-  // （批注/导出/填写签名/扫描）和导航段的「页面管理」——它们已是工具条一级入口，
-  // 重复出现会让 launcher「功能多/与其他页重复」。mode-export 被去掉后，
-  // deliver 段也回归纯导出工具，结构不再混杂（QA-09）。
-  // 注：commands.ts 的 APP_TOOL_LAUNCHER_SECTIONS 数据保持不变（被 commands.test.ts 锁定），
-  // 仅在渲染层去重。
-  const isDuplicateL3Entry = (id: AppCommandId) =>
-    id === "view-pages" || id.startsWith("mode-");
-
-  return (
-    <div className="tool-launcher-menu" role="menu" aria-label="PDF 工具菜单">
-      <div className="tool-launcher-menu__header">
-        <strong>PDF 工具</strong>
-      </div>
-      <div className="tool-launcher-menu__grid">
-        {getToolLauncherSections().map((section) => {
-          const commands = section.commands.filter(
-            (command) => !isDuplicateL3Entry(command.id),
-          );
-          if (commands.length === 0) return null;
-          return (
-            <section className="tool-launcher-section" role="group" aria-label={section.label} key={section.id}>
-              <header title={section.summary}>
-                <strong>{section.label}</strong>
-              </header>
-              <div className="tool-launcher-section__commands">
-                {commands.map((command) => {
-                  const planned = command.availability === "planned";
-                  const disabled = planned || (command.requiresDocument && !hasDocument);
-                  return (
-                    <button
-                      className="tool-launcher-command"
-                      disabled={disabled}
-                      key={command.id}
-                      onClick={() => onCommand(command.id)}
-                      role="menuitem"
-                      title={planned ? `${command.label}尚未接入真实功能` : command.description}
-                      type="button"
-                    >
-                      <span>{command.label}</span>
-                    </button>
-                  );
-                })}
-              </div>
-            </section>
-          );
-        })}
-      </div>
-      <button className="tool-launcher-menu__settings" onClick={onOpenSettings} role="menuitem" type="button">
-        <Settings size={15} />
-        <span>设置</span>
-      </button>
-    </div>
   );
 }

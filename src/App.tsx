@@ -1,30 +1,23 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
-import { AppShell } from "./components/layout/AppShell";
-import type { AnnotationDraftSubmission, AppModeId, UtilityPanelId } from "./components/layout/types";
-import {
-  AnnotationService,
-  createLocalStorageAnnotationStorage,
-  createInitialAnnotationToolState,
-  type AnnotationToolState,
-} from "./modules/annotation";
-import { createMemoryAnnotationStorage } from "./modules/annotation";
-import { AnnotationRepository } from "./modules/annotation";
-import type { AnnotationStorage } from "./modules/annotation/repository";
-import { useReaderController, type ReaderController } from "./modules/reader";
+import { ReadingShell } from "./components/layout/ReadingShell";
+import type { UtilityPanelId } from "./components/layout/types";
+import { useOpenDocumentCoordinator, useReaderController, type ReaderController, type OpenDocumentRequest } from "./modules/reader";
 import { registerReadModeTools } from "./modules/reader/readerModeTools";
-import { openNativePdfFileDialog, readPdfFileFromPath } from "./modules/reader/tauriPdfFileService";
+import { readPdfFileFromPath } from "./modules/reader/tauriPdfFileService";
 import { useTextSearchController } from "./modules/search";
-import { useOcrWorkspaceController } from "./modules/ocr";
-import type { PdfAnnotation } from "./shared";
 import type { AppCommandSignal } from "./shared/app/commands";
 import { subscribeNativeMenuCommands } from "./shared/app/nativeMenuBridge";
 import { normalizeError } from "./shared/error";
 import { friendlyMessageForCode } from "./shared/errorMessages";
+import type { RecentPdfFile } from "./shared/settings/types";
 import type { AppSettings } from "./shared/settings/types";
 import { createDefaultAppSettings } from "./shared/settings/defaults";
+import { createRuntimeSettingsBackend, createSettingsService } from "./shared/settings/service";
 import "./styles/app.css";
-import { TabProvider, useTabStore } from "./state/tabStore";
+import { createDocumentKeys, type AcquireDocumentKey } from "./modules/reader/tabIdentity";
+import { initialDeck, tabReducer, type DocumentTab, type TabControls, type TabHandle } from "./modules/reader/documentTabs";
+import { useTabStore } from "./state/tabStore";
 
 /** ISS-NEW-F 第 3 步（2026-06-24）步 3：源窗口 tab 拖离后写入 localStorage 的待恢复 payload。 */
 interface PendingDetachPayload {
@@ -37,6 +30,10 @@ const PENDING_DETACH_STORAGE_KEY = "faropdf:pending-detach";
 
 /**
  * ISS-NEW-F 第 3 步（2026-06-24）步 3：新窗口 mount 时尝试恢复源窗口拖离的 tab。
+ *
+ * 【FROZEN · ISS-RDR-04】生产 App 第一阶段（单文档，DEC-203）不再挂载本组件
+ * （连同 TabProvider / ActiveTabPageSync）——detach/多窗口入口从第一版 UI 隐藏，
+ * 代码冻结保留供 ISS-DOC-02 重新评估；单测仍直接 mount 验证冻结行为。
  *
  * 流程：
  * 1. 读 localStorage `faropdf:pending-detach`；命中即尝试恢复
@@ -122,6 +119,8 @@ export function PendingDetachRestore({ reader }: { reader: ReaderController }): 
 /**
  * ISS-NEW-F 第 3 步（2026-06-24）步 2：把 reader 的当前页码同步到 active tab 的 lastPage。
  *
+ * 【FROZEN · ISS-RDR-04】生产 App 第一阶段不再挂载（见 PendingDetachRestore 注释）。
+ *
  * 当前架构里 reader 单例在 App.tsx，tabStore 在 TabProvider 内。两个组件各持一份 state，
  * 这里用 useEffect + tabStoreRef 解耦：reader.currentPage 或 document.path 变化时，
  * 找到 active tab 并 dispatch SET_LAST_PAGE，让 TitlebarTabs.handleDragEnd 拿到的
@@ -166,38 +165,81 @@ export function ActiveTabPageSync({ reader }: { reader: ReaderController }): nul
 registerReadModeTools();
 
 function App() {
+  // ISS-RDR-05：设置持久化——SettingsService 接生产 App。
+  // 后端按运行时选择：Tauri webview → Rust settings.json（app_config_dir）；
+  // 浏览器（dev / Playwright）→ localStorage（production reload spec 可验证）。
+  const settingsService = useMemo(() => createSettingsService(createRuntimeSettingsBackend()), []);
   const [settings, setSettings] = useState<AppSettings>(() => createDefaultAppSettings());
-  const [activeMode, setActiveMode] = useState<AppModeId>("read");
-  const [utilityPanel, setUtilityPanel] = useState<UtilityPanelId>("none");
-  const [commandSignal, setCommandSignal] = useState<AppCommandSignal | null>(null);
-  const [loadedAnnotations, setLoadedAnnotations] = useState<PdfAnnotation[]>([]);
+  // render 期镜像：异步回调（打开成功写最近 / 阅读位置回写）读最新 settings，
+  // 避免闭包过期导致连续两次写入互相覆盖。
+  const settingsRef = useRef(settings);
+  settingsRef.current = settings;
+  // 启动 hydrate：把持久化设置灌回 App 状态（失败 / 空配置回退默认值）。
+  useEffect(() => {
+    let disposed = false;
+    settingsService
+      .readSettings()
+      .then((hydrated) => {
+        if (disposed) {
+          return;
+        }
+        settingsRef.current = hydrated;
+        setSettings(hydrated);
+      })
+      .catch((error: unknown) => {
+        // 读失败（后端 IO 异常）：保持默认值运行，不阻断启动。
+        console.error("[FaroPDF] 读取持久化设置失败，使用默认设置。", error);
+      });
+    return () => {
+      disposed = true;
+    };
+  }, [settingsService]);
+  const [acquireKey] = useState(createDocumentKeys);
+  const [deck, dispatch] = useReducer(tabReducer, initialDeck);
+  const handles = useRef(new Map<number, TabHandle>());
+  const [commandSignal, setCommandSignal] = useState<(AppCommandSignal & { tab: number }) | null>(null);
   const commandNonceRef = useRef(0);
-  // 批注 armed 状态（单一真相源），由 ContextToolbar 工具条 + AnnotationOverlay 共享
-  const [annotationToolState, setAnnotationToolState] = useState<AnnotationToolState>(() => createInitialAnnotationToolState());
-  const reader = useReaderController(settings);
-  const readerRef = useRef(reader);
-  const search = useTextSearchController({
-    document: reader.state.document,
-    readPageText: reader.getPageText,
-    onRequestOcr: () => setActiveMode("ocr"),
-    onSelectPage: reader.setCurrentPage,
-  });
+  const current = useRef(deck);
+  current.current = deck;
+  const controls: TabControls = {
+    ...deck,
+    activate(id) {
+      const { active, tabs } = current.current;
+      if (active !== id && tabs.some(t => t.id === id) && handles.current.get(active)?.allowSwitch()) {
+        dispatch({ type: "activate", id });
+      }
+    },
+    close: id => handles.current.get(id)?.close(),
+    move: (id, to) => dispatch({ type: "move", id, to }),
+    add: () => handles.current.get(current.current.active)?.choose(),
+  };
+  const open = useCallback((requests: OpenDocumentRequest[]) => {
+    const { active, tabs } = current.current;
+    if (!requests.length || !handles.current.get(active)?.allowSwitch()) return;
+    const failed = tabs.find(t => t.id === active && t.state === "error");
+    dispatch({ type: "open", requests, replace: failed?.id });
+  }, []);
 
-  // OCR 工作区控制器：把当前文档路径 + settings.ocrProviders 喂给 hook，
-  // 让 ocr 模式的工具条与左侧任务列表共享 jobs / currentJob / busy 状态。
-  // 仅在 activeMode 切换到 ocr 时再创建，避免每个模式都持有 Tauri 资源。
-  const ocrDocumentPath = reader.state.document?.path;
-  const ocrController = useOcrWorkspaceController(
-    useMemo(
-      () => ({
-        documentPath: ocrDocumentPath,
-        providers: settings.ocrProviders,
-        providerId: settings.defaultOcrProviderId,
-        requireNetworkConsent: settings.requireNetworkOcrConfirmation,
-      }),
-      [ocrDocumentPath, settings.ocrProviders, settings.defaultOcrProviderId, settings.requireNetworkOcrConfirmation],
-    ),
-  );
+  useLayoutEffect(() => {
+    function shortcut(event: KeyboardEvent) {
+      if (event.defaultPrevented || event.isComposing || event.altKey || !deck.tabs.length) return;
+      const key = event.key.toLowerCase();
+      const mod = event.metaKey || event.ctrlKey;
+      const index = deck.tabs.findIndex(t => t.id === deck.active);
+      if (event.ctrlKey && key === "tab" || mod && event.shiftKey && ["[", "]", "{", "}"].includes(key)) {
+        const back = key === "tab" ? event.shiftKey : (key === "[" || key === "{");
+        controls.activate(deck.tabs[(index + (back ? -1 : 1) + deck.tabs.length) % deck.tabs.length].id);
+      } else if (mod && !event.shiftKey && key === "w") {
+        controls.close(deck.active);
+      } else if (mod && !event.shiftKey && key === "t") {
+        controls.add();
+      } else return;
+      event.preventDefault();
+      event.stopImmediatePropagation();
+    }
+    window.addEventListener("keydown", shortcut, true);
+    return () => window.removeEventListener("keydown", shortcut, true);
+  });
 
   useEffect(() => {
     document.documentElement.dataset.theme = settings.themePreference;
@@ -206,94 +248,19 @@ function App() {
     };
   }, [settings.themePreference]);
 
-  // 批注服务实例：Tauri webview 的 localStorage 持久化 sidecar，键使用路径哈希，
-  // 不覆盖原 PDF；localStorage 不可用时才回退到当前会话内存。
-  const annotationServiceRef = useRef<AnnotationService | null>(null);
-
-  function getAnnotationService(): AnnotationService {
-    if (!annotationServiceRef.current) {
-      let storage: AnnotationStorage = createMemoryAnnotationStorage();
-      try {
-        if (typeof window !== "undefined" && window.localStorage) {
-          storage = createLocalStorageAnnotationStorage(window.localStorage);
-        }
-      } catch {
-        // 隐私模式或禁用 DOM storage 时保留可用的内存 sidecar。
-      }
-      const repository = new AnnotationRepository({ storage });
-      annotationServiceRef.current = new AnnotationService({ repository });
-    }
-    return annotationServiceRef.current;
-  }
-
-  // 文档加载成功后加载批注列表
-  useEffect(() => {
-    if (reader.state.status === "ready" && reader.state.document) {
-      const document = reader.state.document;
-      const service = getAnnotationService();
-
-      service
-        .listAnnotations({
-          path: document.path,
-          fingerprint: document.fingerprint,
-          pageCount: document.pageCount,
-        })
-        .then((annotations) => {
-          setLoadedAnnotations(annotations);
-        })
-        .catch(() => {
-          setLoadedAnnotations([]);
-        });
-    } else if (reader.state.status !== "ready") {
-      setLoadedAnnotations([]);
-    }
-  }, [reader.state.status, reader.state.document?.documentId]);
-
-  function handleModeChange(nextMode: AppModeId) {
-    setActiveMode(nextMode);
-    if (nextMode === "edit") {
-      // G05 measured reference shows the outline sidebar alongside the edit canvas.
-      // Keep that state explicit instead of inheriting whichever utility panel happened
-      // to be open in read/annotate mode.
-      setUtilityPanel("summary");
-    } else if (nextMode === "pages") {
-      setUtilityPanel("none");
-    }
-  }
-
-  function handleUtilityPanelChange(nextPanel: UtilityPanelId) {
-    setUtilityPanel(nextPanel);
-    if (activeMode === "pages" && nextPanel !== "none") {
-      setActiveMode("read");
-    }
-  }
-
-  useEffect(() => {
-    readerRef.current = reader;
-  }, [reader]);
-
   useEffect(() => {
     let disposed = false;
     let unlisten: (() => void) | undefined;
 
     void subscribeNativeMenuCommands((id) => {
+      if (disposed) return;
       if (id === "file-open") {
-        void openNativePdfFileDialog()
-          .then((file) => {
-            if (file) {
-              void readerRef.current.openNativeFile(file);
-            }
-          })
-          .catch((error: unknown) => {
-            // ISS-NEW-M M5：选文件对话框 / 读文件失败（权限不足 / 文件不存在等）走归一化
-            // 中文错误态，不再吞掉。用户取消对话框（无错误）不会进 catch。
-            readerRef.current.reportOpenError(friendlyMessageForCode(normalizeError(error)));
-          });
+        handles.current.get(current.current.active)?.choose(true);
         return;
       }
 
       commandNonceRef.current += 1;
-      setCommandSignal({ id, nonce: commandNonceRef.current });
+      setCommandSignal({ id, tab: current.current.active, nonce: commandNonceRef.current });
     }).then((nextUnlisten) => {
       if (disposed) {
         nextUnlisten();
@@ -308,29 +275,15 @@ function App() {
     };
   }, []);
 
-  // ISS-QA-01：系统 Finder 拖入 PDF 打开。
-  // Tauri v2 webview 中系统文件拖拽不进入 HTML5 `dataTransfer.files`，故由 Rust 监听
-  // `WindowEvent::DragDrop`（过滤首个 `.pdf`）emit `faropdf://file-drop`（payload { path }）。
-  // 这里顶层 listen，取 path → readPdfFileFromPath（路径→bytes）→ reader.openNativeFile。
-  // tab 注册由 AppShell 监听 reader.state.document 的 effect 自动处理，无需此处 openTab。
-  // HTML5 onDrop（ReaderCanvas/WelcomeScreen/ReaderErrorScreen）保留作 web 降级，不动。
-  useEffect(() => {
+  // 原生拖入保留文件顺序，也兼容只发送一个 path 的旧宿主。
+  useLayoutEffect(() => {
     let disposed = false;
     let unlisten: (() => void) | undefined;
 
-    void listen<{ path: string }>("faropdf://file-drop", (event) => {
-      const path = event.payload?.path;
-      if (!path) {
-        return;
-      }
-      void readPdfFileFromPath(path)
-        .then((file) => {
-          void readerRef.current.openNativeFile(file);
-        })
-        .catch((error: unknown) => {
-          // 与 native-menu file-open 同：读文件失败（权限不足/不存在/损坏）走归一化中文错误态。
-          readerRef.current.reportOpenError(friendlyMessageForCode(normalizeError(error)));
-        });
+    void listen<{ path?: string; paths?: string[] }>("faropdf://file-drop", (event) => {
+      if (disposed) return;
+      const paths = event.payload?.paths ?? (event.payload?.path ? [event.payload.path] : []);
+      open(paths.filter(Boolean).map(path => ({ source: "tauri-file-drop", path })));
     }).then((nextUnlisten) => {
       if (disposed) {
         nextUnlisten();
@@ -348,98 +301,127 @@ function App() {
     };
   }, []);
 
-  const handleSettingsChange = useCallback((next: AppSettings) => {
-    // 设置面板通过 Portal 浮层即时更新 App 状态；后续接入 SettingsService 做
-    // 持久化与校验失败回滚时，只需在这里替换 setSettings 为 service.updateSettings。
-    setSettings(next);
-  }, []);
-
-  // 切换 mode 时若离开 annotate 模式，自动 disarm 工具（避免 overlay 在 read 模式还捕获事件）
-  useEffect(() => {
-    if (activeMode !== "annotate" && annotationToolState.activeToolType !== null) {
-      setAnnotationToolState((prev) => ({ ...prev, activeToolType: null }));
-    }
-  }, [activeMode, annotationToolState.activeToolType]);
-
-  // 侧栏删除批注（ISS-QA-22，2026-08-15）：service.deleteAnnotation + 列表刷新。
-  const handleDeleteAnnotation = useCallback(
-    (annotationId: string) => {
-      const document = reader.state.document;
-      if (!document) {
-        return;
-      }
-      const service = getAnnotationService();
-      void service
-        .deleteAnnotation(
-          { path: document.path, fingerprint: document.fingerprint, pageCount: document.pageCount },
-          annotationId,
-        )
-        .then((ok) => {
-          if (ok) {
-            setLoadedAnnotations((prev) => prev.filter((a) => a.id !== annotationId));
+  const handleSettingsChange = useCallback(
+    (next: AppSettings) => {
+      // ISS-RDR-05：设置面板改动即时生效并经 SettingsService 持久化（重启保留）。
+      // 持久化失败保留当前会话值（用户可继续用，下次启动回到上一次成功写入）；
+      // 回写带 stale 守卫——若期间又有更新落地，旧持久化结果不覆盖新值。
+      setSettings(next);
+      settingsRef.current = next;
+      void settingsService
+        .updateSettings(next)
+        .then((persisted) => {
+          if (settingsRef.current === next) {
+            settingsRef.current = persisted;
+            setSettings(persisted);
           }
         })
-        .catch(() => undefined);
+        .catch((error: unknown) => {
+          console.error("[FaroPDF] 设置持久化失败（当前会话保留新值）", error);
+        });
     },
-    [reader.state.document],
+    [settingsService],
   );
 
-  // 用户在 overlay 上完成一次新建 → 调 service.addAnnotation 并刷新本地列表
-  const handleAnnotationDraft = useCallback(
-    (input: AnnotationDraftSubmission) => {
-      const document = reader.state.document;
-      if (!document) {
-        return;
-      }
-      const service = getAnnotationService();
-      void service
-        .addAnnotation(
-          { path: document.path, fingerprint: document.fingerprint, pageCount: document.pageCount },
-          {
-            type: input.type,
-            pageIndex: input.pageIndex,
-            rects: input.rects,
-            color: input.color,
-            ...(input.opacity !== undefined ? { opacity: input.opacity } : {}),
-            ...(input.style ? { style: input.style } : {}),
-            ...(input.content ? { content: input.content } : {}),
-            ...(input.quote ? { quote: input.quote } : {}),
-            ...(input.line ? { line: input.line } : {}),
-            ...(input.ink ? { ink: input.ink } : {}),
-            ...(input.stamp ? { stamp: input.stamp } : {}),
-          },
-        )
-        .then((created) => {
-          setLoadedAnnotations((prev) => [...prev, created]);
+  // ISS-RDR-05：recentFiles 写入通道（打开成功追加 / 关闭替换回写位置）。
+  // 经 settingsRef 读最新值再整体持久化，与 handleSettingsChange 同一条链。
+  const updateRecentFiles = useCallback(
+    (mutate: (entries: RecentPdfFile[]) => RecentPdfFile[]) => {
+      const next: AppSettings = {
+        ...settingsRef.current,
+        recentFiles: mutate(settingsRef.current.recentFiles),
+      };
+      settingsRef.current = next;
+      setSettings(next);
+      void settingsService
+        .updateSettings(next)
+        .then((persisted) => {
+          if (settingsRef.current === next) {
+            settingsRef.current = persisted;
+            setSettings(persisted);
+          }
         })
-        .catch(() => undefined);
+        .catch((error: unknown) => {
+          console.error("[FaroPDF] 最近文件持久化失败（当前会话保留新值）", error);
+        });
     },
-    [reader.state.document],
+    [settingsService],
   );
 
-  return (
-    <TabProvider>
-      <PendingDetachRestore reader={reader} />
-      <ActiveTabPageSync reader={reader} />
-      <AppShell
-        activeMode={activeMode}
-        annotationArmed={{ state: annotationToolState, onStateChange: setAnnotationToolState }}
-        annotations={loadedAnnotations}
-        commandSignal={commandSignal}
-        ocr={ocrController}
-        onAnnotationDraft={handleAnnotationDraft}
-        onDeleteAnnotation={handleDeleteAnnotation}
-        onModeChange={handleModeChange}
-        onRequestOcr={() => setActiveMode("ocr")}
-        onSettingsChange={handleSettingsChange}
-        onUtilityPanelChange={handleUtilityPanelChange}
-        reader={reader}
-      search={search}
-      settings={settings}
-      utilityPanel={utilityPanel}
-    />
-    </TabProvider>
-  );
+  // 限制同时解析的文件数，前台优先；未显示的会话不挂载页面画布。
+  const pending = deck.tabs.filter(t => t.state === "loading");
+  const starters = new Set([deck.active, ...pending.slice(0, 2).map(t => t.id)]);
+  const panes: (DocumentTab | null)[] = deck.tabs.length ? deck.tabs : [null];
+  return panes.map(tab => {
+    const id = tab?.id ?? 0;
+    return <DocumentPane key={id} acquireKey={acquireKey} tab={tab} controls={controls} start={starters.has(id)}
+      command={commandSignal?.tab === id ? commandSignal : null}
+      settings={settings} onSettingsChange={handleSettingsChange} updateRecentFiles={updateRecentFiles}
+      open={open} register={handle => {
+        if (handle) handles.current.set(id, handle);
+        else handles.current.delete(id);
+      }}
+      remove={() => dispatch({ type: "close", id })}
+      report={state => dispatch({ type: "state", id, state })}/>;
+  });
+}
+
+interface PaneProps {
+  acquireKey: AcquireDocumentKey;
+  tab: DocumentTab | null;
+  controls: TabControls;
+  start: boolean;
+  command: AppCommandSignal | null;
+  settings: AppSettings;
+  onSettingsChange: (settings: AppSettings) => void;
+  updateRecentFiles: (mutate: (entries: RecentPdfFile[]) => RecentPdfFile[]) => void;
+  open: (requests: OpenDocumentRequest[]) => void;
+  register: (handle: TabHandle | null) => void;
+  remove: () => void;
+  report: (state: DocumentTab["state"]) => void;
+}
+
+function DocumentPane({ acquireKey, tab, controls, start, settings, onSettingsChange, updateRecentFiles,
+  open, register, remove, report, command }: PaneProps) {
+  const [panel, setPanel] = useState<UtilityPanelId>("none");
+  const reader = useReaderController(settings, { tabId: tab?.id, acquireKey });
+  const search = useTextSearchController({
+    document: reader.state.document,
+    readPageText: reader.getPageText,
+    onRequestOcr: () => undefined,
+    onSelectPage: reader.setCurrentPage,
+  });
+  const coordinator = useOpenDocumentCoordinator(reader, {
+    onUpdateRecentFiles: updateRecentFiles, onChoosePaths: open,
+  });
+  const request = tab?.request;
+  const launch = useRef(coordinator.open);
+  launch.current = coordinator.open;
+  const started = useRef(false);
+  useEffect(() => {
+    if (!request || !start || started.current) return;
+    let live = true;
+    // StrictMode 的试挂载在发起文件 IO 前即可撤销。
+    queueMicrotask(() => {
+      if (!live) return;
+      started.current = true;
+      void launch.current(request);
+    });
+    return () => { live = false; };
+  }, [request, start]);
+  const status = reader.state.status;
+  useLayoutEffect(() => {
+    if (!tab) return;
+    const state = reader.state.document ? "ready" : reader.state.passwordChallenge ? "password"
+      : status === "error" ? "error" : "loading";
+    if (tab.state !== state) report(state);
+  }, [status, tab, reader.state.document, reader.state.passwordChallenge, report]);
+
+  return <ReadingShell commandSignal={command} openDocument={coordinator}
+    onSettingsChange={onSettingsChange} onUtilityPanelChange={setPanel}
+    reader={reader} search={search} settings={settings} utilityPanel={panel}
+    workspace={{ active: (tab?.id ?? 0) === controls.active, controls, register, remove, open,
+      waiting: tab && status === "idle" ? tab.name : undefined }}/>
 }
 
 export default App;
