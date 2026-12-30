@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 // scripts/build-icons.mjs
 //
-// FaroPDF 应用图标重生成脚本。
+// pnpm icons:build 使用 matrix-icons.mjs 自绘灯塔，需要 rsvg-convert。
+// 下方的自定义位图导入流程仅供显式提供其他源文件时使用。
 //
 // 输入：源图路径（PNG，建议 1024×1024 或以上）
 // 输出：<outDir> 下全套 Tauri / favicon / macOS icns / Windows ico / Windows MSIX Square*Logo / StoreLogo
@@ -245,6 +246,12 @@ async function main() {
   const [, , srcArg, outArg, docArg] = process.argv;
   if (!srcArg || !outArg) {
     die('用法：node scripts/build-icons.mjs <src.png> <outDir> [docDir]');
+  }
+
+  if (srcArg === "src-tauri/icons/icon-source.png" && outArg === "src-tauri/icons" && docArg === "docs") {
+    const { buildMatrixIcons } = await import("./matrix-icons.mjs");
+    buildMatrixIcons(process.cwd());
+    return;
   }
 
   checkTools();

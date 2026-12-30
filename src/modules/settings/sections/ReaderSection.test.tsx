@@ -36,7 +36,7 @@ describe("ReaderSection", () => {
     expect(lastCall?.defaultZoom).toBe(1.25);
   });
 
-  test("emits 0 when zoom input is cleared (number input may treat empty as 0)", () => {
+  test("清空和越界仅作为输入草稿，失焦时回到上次有效倍率", () => {
     const onChange = vi.fn<(next: AppSettings) => void>();
     render(
       <ControlledHarness initial={createDefaultAppSettings()}>
@@ -53,11 +53,42 @@ describe("ReaderSection", () => {
     );
 
     const zoomInput = screen.getByLabelText(/默认缩放/) as HTMLInputElement;
-    fireEvent.change(zoomInput, { target: { value: "" } });
-    // 数字输入框清空时浏览器通常返回 0，section 透传该值
-    // （SettingsService.validateAppSettings 会在提交时拦截越界值）。
-    const lastCall = onChange.mock.calls.at(-1)?.[0];
-    expect(lastCall?.defaultZoom).toBe(0);
+    fireEvent.change(zoomInput, { target: { value: "0.85" } });
+    expect(onChange).toHaveBeenCalledTimes(1);
+    for (const value of ["", "0", "-1", "0.24", "4.01", "85"]) {
+      fireEvent.change(zoomInput, { target: { value } });
+      expect(zoomInput).toHaveAttribute("aria-invalid", "true");
+      expect(zoomInput).toHaveAccessibleDescription(/当前仍为 85%/);
+      fireEvent.blur(zoomInput);
+      expect(zoomInput).toHaveValue(0.85);
+      expect(zoomInput).toHaveAttribute("aria-invalid", "false");
+    }
+    expect(onChange).toHaveBeenCalledTimes(1);
+  });
+
+  test("逐字符输入小数可以经过 0，只有合法数值传给会话", async () => {
+    const user = userEvent.setup();
+    const values: number[] = [];
+    render(
+      <ControlledHarness initial={createDefaultAppSettings()}>
+        {(settings, setSettings) => (
+          <ReaderSection
+            settings={settings}
+            onChange={(next) => {
+              values.push(next.defaultZoom);
+              setSettings(next);
+            }}
+          />
+        )}
+      </ControlledHarness>,
+    );
+    const zoomInput = screen.getByLabelText(/默认缩放/);
+    await user.clear(zoomInput);
+    await user.type(zoomInput, "0.85");
+    await user.tab();
+    expect(zoomInput).toHaveValue(0.85);
+    expect(values.at(-1)).toBe(0.85);
+    expect(values.every((value) => value >= 0.25 && value <= 4)).toBe(true);
   });
 
   test("emits view mode change", async () => {

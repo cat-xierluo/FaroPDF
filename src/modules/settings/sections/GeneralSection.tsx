@@ -1,3 +1,4 @@
+import { FileText, X } from "../../../components/layout/MatrixIcons";
 import { useState } from "react";
 import type {
   AppSettings,
@@ -5,24 +6,25 @@ import type {
   DefaultSavePolicy,
   PageNumberIndicator,
   PdfOpenMode,
+  RecentPdfFile,
 } from "../../../shared/settings/types";
 import { useI18n } from "../../../shared/i18n/useI18n";
 import type { SectionProps } from "./types";
 
+export interface ReaderSettingsActions {
+  openRecent: (file: RecentPdfFile) => void;
+  removeRecent: (file: RecentPdfFile) => void;
+  clearRecent: () => void;
+}
+
 interface GeneralSectionProps extends SectionProps {
+  readerActions?: ReaderSettingsActions;
   /** 受控变更：直接触发 settings 草稿更新。 */
   onChange: (next: AppSettings) => void;
 }
 
-/**
- * 「常规」section：默认保存策略 + 默认保存目录 + 最近文件列表 + 5 个偏好字段。
- * 默认保存目录可手填文本，落后于持久化时由调用方兜底。
- *
- * ISS-NEW-G（2026-06-22 收口）：所有用户可见字符串从 useI18n() 字典查表。
- * 新增 4 字段：默认 PDF 查看应用 / 外部 PDF 打开方式 / 回到页面 / 页码指示符。
- * "关闭文档时的保存方式" 对应现有 `defaultSavePolicy` 字段。
- */
-export function GeneralSection({ settings, onChange }: GeneralSectionProps) {
+/** 单文档入口只展示已经接通的选项，旧工作台仍能读写原偏好。 */
+export function GeneralSection({ settings, onChange, readerActions }: GeneralSectionProps) {
   const dict = useI18n();
   const [pendingSaveDir, setPendingSaveDir] = useState(settings.defaultSaveDirectory ?? "");
   const [pendingPdfViewer, setPendingPdfViewer] = useState(settings.defaultPdfViewer ?? "");
@@ -66,7 +68,7 @@ export function GeneralSection({ settings, onChange }: GeneralSectionProps) {
   return (
     <section className="settings-section" aria-label={dict.settings.general.title}>
       <h2 className="settings-section__title">{dict.settings.general.title}</h2>
-      <p className="settings-section__hint">{dict.settings.general.hint}</p>
+      <p className="settings-section__hint">{readerActions ? dict.settings.general.readingHint : dict.settings.general.hint}</p>
 
       <label className="settings-field" htmlFor="theme-preference">
         <span>{dict.settings.general.theme}</span>
@@ -83,70 +85,74 @@ export function GeneralSection({ settings, onChange }: GeneralSectionProps) {
         </select>
       </label>
 
-      <label className="settings-field" htmlFor="default-save-policy">
-        <span>{dict.settings.general.savePolicy}</span>
-        <select
-          id="default-save-policy"
-          onChange={(event) => updateSavePolicy(event.currentTarget.value as DefaultSavePolicy)}
-          value={settings.defaultSavePolicy}
-        >
-          {(Object.keys(dict.settings.savePolicyOptions) as DefaultSavePolicy[]).map((policy) => (
-            <option key={policy} value={policy}>
-              {dict.settings.savePolicyOptions[policy]}
-            </option>
-          ))}
-        </select>
-      </label>
+      {!readerActions && (
+        <>
+          <label className="settings-field" htmlFor="default-save-policy">
+            <span>{dict.settings.general.savePolicy}</span>
+            <select
+              id="default-save-policy"
+              onChange={(event) => updateSavePolicy(event.currentTarget.value as DefaultSavePolicy)}
+              value={settings.defaultSavePolicy}
+            >
+              {(Object.keys(dict.settings.savePolicyOptions) as DefaultSavePolicy[]).map((policy) => (
+                <option key={policy} value={policy}>
+                  {dict.settings.savePolicyOptions[policy]}
+                </option>
+              ))}
+            </select>
+          </label>
 
-      <label className="settings-field" htmlFor="default-save-directory">
-        <span>{dict.settings.general.saveDirectory}</span>
-        <input
-          id="default-save-directory"
-          onBlur={commitSaveDirectory}
-          onChange={(event) => setPendingSaveDir(event.currentTarget.value)}
-          placeholder={dict.settings.general.saveDirectoryPlaceholder}
-          type="text"
-          value={pendingSaveDir}
-        />
-      </label>
+          <label className="settings-field" htmlFor="default-save-directory">
+            <span>{dict.settings.general.saveDirectory}</span>
+            <input
+              id="default-save-directory"
+              onBlur={commitSaveDirectory}
+              onChange={(event) => setPendingSaveDir(event.currentTarget.value)}
+              placeholder={dict.settings.general.saveDirectoryPlaceholder}
+              type="text"
+              value={pendingSaveDir}
+            />
+          </label>
 
-      <label className="settings-field" htmlFor="default-document-author">
-        <span>{dict.settings.general.documentAuthor}</span>
-        <input
-          id="default-document-author"
-          onChange={(event) => onChange({ ...settings, documentAuthor: event.currentTarget.value })}
-          placeholder={dict.settings.general.documentAuthorPlaceholder}
-          type="text"
-          value={settings.documentAuthor ?? ""}
-        />
-      </label>
+          <label className="settings-field" htmlFor="default-document-author">
+            <span>{dict.settings.general.documentAuthor}</span>
+            <input
+              id="default-document-author"
+              onChange={(event) => onChange({ ...settings, documentAuthor: event.currentTarget.value })}
+              placeholder={dict.settings.general.documentAuthorPlaceholder}
+              type="text"
+              value={settings.documentAuthor ?? ""}
+            />
+          </label>
 
-      <label className="settings-field" htmlFor="default-pdf-viewer">
-        <span>{dict.settings.general.defaultPdfViewer}</span>
-        <input
-          id="default-pdf-viewer"
-          onBlur={commitPdfViewer}
-          onChange={(event) => setPendingPdfViewer(event.currentTarget.value)}
-          placeholder={dict.settings.general.defaultPdfViewerPlaceholder}
-          type="text"
-          value={pendingPdfViewer}
-        />
-      </label>
+          <label className="settings-field" htmlFor="default-pdf-viewer">
+            <span>{dict.settings.general.defaultPdfViewer}</span>
+            <input
+              id="default-pdf-viewer"
+              onBlur={commitPdfViewer}
+              onChange={(event) => setPendingPdfViewer(event.currentTarget.value)}
+              placeholder={dict.settings.general.defaultPdfViewerPlaceholder}
+              type="text"
+              value={pendingPdfViewer}
+            />
+          </label>
 
-      <label className="settings-field" htmlFor="pdf-open-mode">
-        <span>{dict.settings.general.pdfOpenMode}</span>
-        <select
-          id="pdf-open-mode"
-          onChange={(event) => updatePdfOpenMode(event.currentTarget.value as PdfOpenMode)}
-          value={settings.pdfOpenMode}
-        >
-          {(Object.keys(dict.settings.pdfOpenModeOptions) as PdfOpenMode[]).map((mode) => (
-            <option key={mode} value={mode}>
-              {dict.settings.pdfOpenModeOptions[mode]}
-            </option>
-          ))}
-        </select>
-      </label>
+          <label className="settings-field" htmlFor="pdf-open-mode">
+            <span>{dict.settings.general.pdfOpenMode}</span>
+            <select
+              id="pdf-open-mode"
+              onChange={(event) => updatePdfOpenMode(event.currentTarget.value as PdfOpenMode)}
+              value={settings.pdfOpenMode}
+            >
+              {(Object.keys(dict.settings.pdfOpenModeOptions) as PdfOpenMode[]).map((mode) => (
+                <option key={mode} value={mode}>
+                  {dict.settings.pdfOpenModeOptions[mode]}
+                </option>
+              ))}
+            </select>
+          </label>
+        </>
+      )}
 
       <label className="settings-field" htmlFor="resume-last-page">
         <span>{dict.settings.general.resumeLastPage}</span>
@@ -174,12 +180,44 @@ export function GeneralSection({ settings, onChange }: GeneralSectionProps) {
       </label>
 
       <section className="settings-recent" aria-label={dict.settings.general.recentSection}>
-        <h3>{dict.settings.general.recentSection}</h3>
+        <div className="settings-recent__heading">
+          <h3>{dict.settings.general.recentSection}</h3>
+          {readerActions && settings.recentFiles.length > 0 && (
+            <button className="settings-recent__clear" type="button" onClick={readerActions.clearRecent}>
+              {dict.welcome.clearRecent}
+            </button>
+          )}
+        </div>
         {settings.recentFiles.length === 0 ? (
           <p className="settings-section__empty">{dict.settings.general.recentEmpty}</p>
         ) : (
           <ul className="settings-recent__list">
-            {settings.recentFiles.map((file) => (
+            {settings.recentFiles.map((file) => readerActions ? (
+              <li className="settings-recent__row" key={file.path}>
+                <button
+                  className="settings-recent__open"
+                  type="button"
+                  title={file.name}
+                  onClick={() => readerActions.openRecent(file)}
+                >
+                  <FileText size={16} aria-hidden="true" />
+                  <span className="settings-recent__name">{file.name}</span>
+                  <span className="settings-recent__meta">
+                    {file.lastPage
+                      ? dict.welcome.lastPage(file.lastPage)
+                      : file.lastOpenedAt.slice(0, 10)}
+                  </span>
+                </button>
+                <button
+                  className="settings-recent__remove"
+                  aria-label={dict.welcome.removeRecent(file.name)}
+                  onClick={() => readerActions.removeRecent(file)}
+                  type="button"
+                >
+                  <X size={14} aria-hidden="true" />
+                </button>
+              </li>
+            ) : (
               <li className="settings-recent__item" key={file.path}>
                 <span className="settings-recent__name">{file.name}</span>
                 <span className="settings-recent__meta">

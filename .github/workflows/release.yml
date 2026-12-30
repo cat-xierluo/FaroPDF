@@ -16,9 +16,9 @@ on:
 #      - tauri-action 自动：pnpm install / cargo tauri build / 签 .sig 旁车 / 上传 draft release
 #      - Windows 走 NSIS .exe（不发 .msi；与 Folia 一致）
 #   2. publish job 拉 draft release 的 *.sig → 跑 `pnpm run updater:manifest` 拼 latest.json →
-#      上传 latest.json → --draft=false 公开。
+#      上传 latest.json，保留草稿供发布验收。
 #      若 updater 四件套（createUpdaterArtifacts / updater.active / signing key / pubkey）
-#      未齐备，build 不产 *.sig，publish 跳过 latest.json 生成但仍公开 release。
+#      未齐备时停止，不公开缺少签名的 release。
 #
 # 关键环境变量（GitHub Secrets）：
 #   - TAURI_SIGNING_PRIVATE_KEY          tauri signer generate 输出的私钥文件原文（一层 base64）
@@ -94,12 +94,11 @@ jobs:
     needs: build
     runs-on: ubuntu-latest
     # publish job 负责：拉 build job 上传的 *.sig → 拼 latest.json（updater manifest）
-    # → 上传 latest.json → 把 release 草稿公开。
+    # → 上传 latest.json → 保留 release 草稿。
     #
     # updater 自动更新闭环需要：createUpdaterArtifacts: true + updater.active: true
     # + TAURI_SIGNING_PRIVATE_KEY secret + tauri.conf.json pubkey 四件套齐备。
-    # 任一缺失时，build job 不会产 *.sig，下方 SIGS_FOUND 判空会跳过 latest.json
-    # 生成并仍把 release 公开（用户可手动下载，只是无法应用内自动更新）。
+    # 任一缺失时停止并保留草稿，等待签名配置修复。
     # 四件套齐备后 latest.json 才会真正生成，updater 才闭环。
     steps:
       - uses: actions/checkout@v4
@@ -120,7 +119,7 @@ jobs:
       - name: Install pnpm dependencies
         run: pnpm install --frozen-lockfile
 
-      - name: Generate latest.json (or skip if no signatures yet)
+      - name: Generate latest.json
         id: manifest
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -130,18 +129,15 @@ jobs:
           REPO="${{ github.repository }}"
 
           mkdir -p sigs
-          # build job 在 updater 四件套未齐备时不会产 *.sig，gh release download
-          # 会以非零退出码失败；用 || true 容错，后面按 sigs 目录是否为空分支。
-          gh release download "$TAG" --repo "$REPO" --pattern "*.sig" --dir sigs || true
+          # 缺少签名时下载失败，保留草稿等待处理。
+          gh release download "$TAG" --repo "$REPO" --pattern "*.sig" --dir sigs
 
           SIG_COUNT=$(find sigs -type f -name '*.sig' | wc -l | tr -d ' ')
           echo "Found ${SIG_COUNT} signature file(s)"
 
           if [ "$SIG_COUNT" -eq 0 ]; then
-            echo "no-sigs=true" >> "$GITHUB_OUTPUT"
-            echo " updater 四件套未齐备（createUpdaterArtifacts / updater.active / signing key / pubkey），"
-            echo "跳过 latest.json 生成；release 仍会公开供手动下载。"
-            exit 0
+            echo "缺少 updater 签名，停止发布。"
+            exit 1
           fi
 
           FAROPDF_SIGNATURE_DIR=sigs \
@@ -154,19 +150,18 @@ jobs:
           pnpm run updater:manifest
 
       - name: Show generated latest.json
-        if: always() && steps.manifest.outputs.no-sigs != 'true'
+        if: success()
         run: cat latest.json
 
-      - name: Upload latest.json and publish release
+      - name: Upload latest.json to verified draft
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          if [ "${{ steps.manifest.outputs.no-sigs }}" != "true" ] && [ -f latest.json ]; then
-            gh release upload "${{ github.ref_name }}" latest.json \
-              --repo "${{ github.repository }}" --clobber
-          else
-            echo "Skipping latest.json upload (updater not fully configured)"
-          fi
-          gh release edit "${{ github.ref_name }}" \
-            --draft=false --repo "${{ github.repository }}"
-
+          set -euo pipefail
+          TAG="$GITHUB_REF_NAME"
+          REPO="$GITHUB_REPOSITORY"
+          test "$(git rev-list -n1 "$TAG")" = "$GITHUB_SHA"
+          test "$(gh release view "$TAG" --repo "$REPO" --json isDraft -q .isDraft)" = "true"
+          test -s latest.json
+          gh release upload "$TAG" latest.json --repo "$REPO" --clobber
+          echo "Draft retained for asset, signature and upgrade verification."

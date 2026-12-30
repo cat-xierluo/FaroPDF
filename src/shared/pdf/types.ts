@@ -60,10 +60,17 @@ export interface PdfDocumentState {
   lastSavedAt?: string;
 }
 
-/** 持久化的阅读会话：用于恢复上次阅读位置 */
+/** 页内相对坐标，原始页面左上角为 (0,0)，不含用户本次旋转。 */
+export interface ReaderPoint {
+  x: number;
+  y: number;
+}
+
+/** 持久化的阅读会话，用于恢复上次阅读位置。 */
 export interface ReaderSession {
   fingerprint: string;
   currentPage: number;
+  point?: ReaderPoint;
   zoom: number;
   viewMode: PdfViewMode;
   rotation: PageRotation;
@@ -72,6 +79,8 @@ export interface ReaderSession {
 
 export interface PdfPageViewport {
   pageIndex: number;
+  /** PDF.js 计算过 CropBox 和 MediaBox 交集的用户空间边界，含非零原点。 */
+  viewBox?: readonly number[];
   width: number;
   height: number;
   rotation: 0 | 90 | 180 | 270;

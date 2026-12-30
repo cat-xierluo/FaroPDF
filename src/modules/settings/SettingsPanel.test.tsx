@@ -41,14 +41,13 @@ describe("SettingsPanel", () => {
     unmount();
   });
 
-  test("renders left nav with 5 sections and first section is active by default", () => {
+  test("renders the four first-version sections and activates general by default", () => {
     const { unmount } = renderPanel();
     const nav = screen.getByRole("tablist", { name: "设置分类" });
     const navItems = within(nav).getAllByRole("tab");
     expect(navItems.map((item) => item.textContent)).toEqual([
       "常规",
       "阅读",
-      "OCR provider",
       "快捷键",
       "关于",
     ]);
@@ -123,16 +122,15 @@ describe("SettingsPanel", () => {
     unmount();
   });
 
-  test("navigates to OCR section and shows masked API key", async () => {
-    const user = userEvent.setup();
+  test("does not expose the frozen OCR provider section", () => {
     const settings = createDefaultAppSettings();
     settings.ocrProviders = settings.ocrProviders.map((p) =>
       p.id === "paddleocr" ? { ...p, enabled: true, apiKeyRef: "paddle-secret-123456" } : p,
     );
     const safeSettings = exportSafeAppSettings(settings);
     const { unmount } = renderPanel({ settings: safeSettings });
-    await user.click(screen.getByRole("tab", { name: "OCR provider" }));
-    expect(await screen.findByLabelText("PaddleOCR API Key 引用")).toHaveAttribute("placeholder", "padd...3456");
+    expect(screen.queryByRole("tab", { name: "OCR provider" })).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("PaddleOCR API Key 引用")).not.toBeInTheDocument();
     unmount();
   });
 
@@ -174,13 +172,10 @@ describe("SettingsPanel", () => {
     unmount();
   });
 
-  test("lazy OCR section loads on demand", async () => {
-    const user = userEvent.setup();
-    const { unmount } = renderPanel();
-    await user.click(screen.getByRole("tab", { name: "OCR provider" }));
-    await waitFor(() => {
-      expect(screen.getByRole("tabpanel", { name: "OCR provider" })).toBeInTheDocument();
-    });
+  test("direct initialSection=ocr falls back to general instead of mounting the frozen section", () => {
+    const { unmount } = renderPanel({ initialSection: "ocr" });
+    expect(screen.getByRole("tabpanel", { name: "常规" })).toBeInTheDocument();
+    expect(screen.queryByRole("tabpanel", { name: "OCR provider" })).not.toBeInTheDocument();
     unmount();
   });
 });

@@ -9,9 +9,12 @@ import {
   LazyReaderSection,
   LazyShortcutSection,
 } from "./sections/lazy";
+import type { ReaderSettingsActions } from "./sections/GeneralSection";
+import { Book, Info, Keyboard, Settings, X } from "../../components/layout/MatrixIcons";
 import "./SettingsPanel.css";
 
 interface SettingsPanelProps {
+  readerActions?: ReaderSettingsActions;
   /** 打开时默认定位到的 section；原生“关于”菜单会直接进入 about。 */
   initialSection?: SectionId;
   /** 是否打开；为 false 时组件不渲染 portal。 */
@@ -25,21 +28,30 @@ interface SettingsPanelProps {
 }
 
 const NARROW_BREAKPOINT = 768;
+const sectionIcons: Partial<Record<SectionId, typeof Settings>> = {
+  general: Settings, reader: Book, shortcuts: Keyboard, about: Info,
+};
+
+function SectionIcon({ id }: { id: SectionId }) {
+  const Icon = sectionIcons[id];
+  return Icon ? <Icon size={16} /> : null;
+}
 
 /**
  * 设置浮层：左侧导航 + 右侧内容，通过 createPortal 渲染到 document.body。
  *
  * 设计要点：
- * - 5 个 section（常规 / 阅读 / OCR provider / 快捷键 / 关于）由 sections/ 子模块提供；
+ * - 第一阶段只显示常规 / 阅读 / 快捷键 / 关于；OCR provider 保持冻结不挂入口；
  * - Esc 与点遮罩关闭；
  * - 打开时把焦点送到关闭按钮，便于键盘用户；
  * - 窄屏（< NARROW_BREAKPOINT）时左侧导航折叠为顶部 tab。
  */
-export function SettingsPanel({ initialSection = "general", open, onClose, settings, onSettingsChange }: SettingsPanelProps) {
+export function SettingsPanel({ initialSection = "general", open, onClose, settings, onSettingsChange, readerActions }: SettingsPanelProps) {
   const [activeSection, setActiveSection] = useState<SectionId>("general");
   const [isNarrow, setIsNarrow] = useState<boolean>(() =>
     typeof window === "undefined" ? false : window.innerWidth < NARROW_BREAKPOINT,
   );
+  const panelRef = useRef<HTMLDivElement>(null);
   const closeButtonRef = useRef<HTMLButtonElement | null>(null);
   const previousFocusRef = useRef<HTMLElement | null>(null);
 
@@ -75,15 +87,30 @@ export function SettingsPanel({ initialSection = "general", open, onClose, setti
     return () => mediaQuery.removeEventListener("change", handler);
   }, []);
 
-  // Esc 关闭
+  // 设置通过 portal 呈现。动态重新取控件，兼容切页、删除最后一个记录和惰性渲染。
   useEffect(() => {
     if (!open) {
       return;
     }
     function onKeyDown(event: KeyboardEvent) {
+      if (event.isComposing || event.defaultPrevented) return;
       if (event.key === "Escape") {
+        event.preventDefault();
         event.stopPropagation();
         onClose();
+        return;
+      }
+      if (event.key !== "Tab" || !panelRef.current) return;
+      const controls = panelRef.current.querySelectorAll<HTMLElement>(
+        'button:enabled, a[href], input:enabled:not([type="hidden"]), select:enabled, textarea:enabled',
+      );
+      const first = controls[0];
+      const last = controls[controls.length - 1];
+      const current = document.activeElement;
+      if (!first || !last) return;
+      if (!panelRef.current.contains(current) || current === (event.shiftKey ? first : last)) {
+        event.preventDefault();
+        (event.shiftKey ? last : first).focus();
       }
     }
     window.addEventListener("keydown", onKeyDown);
@@ -112,10 +139,11 @@ export function SettingsPanel({ initialSection = "general", open, onClose, setti
         aria-label="关闭"
         className="settings-overlay__backdrop"
         data-testid="settings-backdrop"
+        tabIndex={-1}
         onClick={onClose}
         type="button"
       />
-      <div className="settings-overlay__panel" data-testid="settings-panel" data-view={isNarrow ? "narrow" : "wide"}>
+      <div ref={panelRef} className="settings-overlay__panel" data-testid="settings-panel" data-view={isNarrow ? "narrow" : "wide"}>
         <header className="settings-overlay__header">
           <h1 className="settings-overlay__title">设置</h1>
           <button
@@ -125,7 +153,7 @@ export function SettingsPanel({ initialSection = "general", open, onClose, setti
             ref={closeButtonRef}
             type="button"
           >
-            ×
+            <X size={16} />
           </button>
         </header>
 
@@ -141,6 +169,7 @@ export function SettingsPanel({ initialSection = "general", open, onClose, setti
                 role="tab"
                 type="button"
               >
+                <SectionIcon id={section.id} />
                 {section.label}
               </button>
             ))}
@@ -157,6 +186,7 @@ export function SettingsPanel({ initialSection = "general", open, onClose, setti
                 role="tab"
                 type="button"
               >
+                <SectionIcon id={section.id} />
                 {section.label}
               </button>
             ))}
@@ -170,7 +200,7 @@ export function SettingsPanel({ initialSection = "general", open, onClose, setti
           role="tabpanel"
         >
           {activeSectionDescriptor.id === "general" ? (
-            <GeneralSection onChange={handleChange} settings={settings} />
+            <GeneralSection onChange={handleChange} settings={settings} readerActions={readerActions} />
           ) : null}
           {activeSectionDescriptor.id === "reader" ? (
             <Suspense fallback={<div className="settings-section-skeleton" />}>

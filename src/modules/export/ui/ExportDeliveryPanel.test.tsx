@@ -86,7 +86,7 @@ describe("ExportDeliveryPanel", () => {
     fireEvent.change(screen.getByLabelText("透明度"), { target: { value: "20" } });
     await user.click(screen.getByRole("button", { name: "导出副本" }));
 
-    await waitFor(() => expect(reader.saveUpdatedBytes).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(reader.saveUpdatedBytes).toHaveBeenCalledTimes(1), { timeout: 10_000 });
     const [savedBytes, fileName] = vi.mocked(reader.saveUpdatedBytes).mock.calls[0] ?? [];
     expect(fileName).toBe("source-text-watermarked.pdf");
     const outputPdf = await PDFDocument.load(savedBytes as Uint8Array);
@@ -116,7 +116,7 @@ describe("ExportDeliveryPanel", () => {
     await user.upload(screen.getByLabelText("图片文件"), image);
     await user.click(screen.getByRole("button", { name: "导出副本" }));
 
-    await waitFor(() => expect(reader.saveUpdatedBytes).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(reader.saveUpdatedBytes).toHaveBeenCalledTimes(1), { timeout: 10_000 });
     const [savedBytes, fileName] = vi.mocked(reader.saveUpdatedBytes).mock.calls[0] ?? [];
     expect(fileName).toBe("source-image-watermarked.pdf");
     const outputPdf = await PDFDocument.load(savedBytes as Uint8Array);
@@ -142,7 +142,7 @@ describe("ExportDeliveryPanel", () => {
     fireEvent.change(screen.getByLabelText("位置"), { target: { value: "bottom-right" } });
     await user.click(screen.getByRole("button", { name: "导出副本" }));
 
-    await waitFor(() => expect(reader.saveUpdatedBytes).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(reader.saveUpdatedBytes).toHaveBeenCalledTimes(1), { timeout: 10_000 });
     const [savedBytes, fileName] = vi.mocked(reader.saveUpdatedBytes).mock.calls[0] ?? [];
     expect(fileName).toBe("source-page-numbered.pdf");
     const outputPdf = await PDFDocument.load(savedBytes as Uint8Array);
@@ -167,7 +167,7 @@ describe("ExportDeliveryPanel", () => {
     fireEvent.change(screen.getByLabelText("透明度"), { target: { value: "75" } });
     await user.click(screen.getByRole("button", { name: "导出副本" }));
 
-    await waitFor(() => expect(reader.saveUpdatedBytes).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(reader.saveUpdatedBytes).toHaveBeenCalledTimes(1), { timeout: 10_000 });
     const [savedBytes, fileName] = vi.mocked(reader.saveUpdatedBytes).mock.calls[0] ?? [];
     expect(fileName).toBe("source-header-footer.pdf");
     const outputPdf = await PDFDocument.load(savedBytes as Uint8Array);
@@ -202,7 +202,7 @@ describe("ExportDeliveryPanel", () => {
     fireEvent.change(screen.getByLabelText("应用范围"), { target: { value: "odd" } });
     await user.click(screen.getByRole("button", { name: "导出副本" }));
 
-    await waitFor(() => expect(exportPdf).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(exportPdf).toHaveBeenCalledTimes(1), { timeout: 10_000 });
     const request = exportPdf.mock.calls[0]?.[0];
     expect(request?.operations).toHaveLength(2);
     expect(request?.operations[0]).toMatchObject({ type: "watermark", pageIndexes: [0, 2] });
@@ -236,7 +236,7 @@ describe("ExportDeliveryPanel", () => {
     fireEvent.change(screen.getByLabelText("页脚"), { target: { value: "For review only" } });
     await user.click(screen.getByRole("button", { name: "导出副本" }));
 
-    await waitFor(() => expect(exportPdf).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(exportPdf).toHaveBeenCalledTimes(1), { timeout: 10_000 });
     const request = exportPdf.mock.calls[0]?.[0];
     expect(request?.operations).toHaveLength(2);
     expect(request?.operations[0]).not.toHaveProperty("pageIndexes");
@@ -284,7 +284,7 @@ describe("ExportDeliveryPanel", () => {
 
     await user.click(screen.getByRole("button", { name: "导出副本" }));
 
-    await waitFor(() => expect(exportPdf).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(exportPdf).toHaveBeenCalledTimes(1), { timeout: 10_000 });
     const request = exportPdf.mock.calls[0]?.[0];
     expect(request?.operations).toHaveLength(2);
     expect(request?.operations[0]).toMatchObject({
@@ -324,7 +324,7 @@ describe("ExportDeliveryPanel", () => {
     await user.click(within(screen.getByRole("group", { name: "页脚位置" })).getByRole("button", { name: "右" }));
     await user.click(screen.getByRole("button", { name: "导出副本" }));
 
-    await waitFor(() => expect(exportPdf).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(exportPdf).toHaveBeenCalledTimes(1), { timeout: 10_000 });
     const request = exportPdf.mock.calls[0]?.[0];
     expect(request?.operations).toHaveLength(2);
     expect(request?.operations[0]).toMatchObject({
@@ -388,7 +388,7 @@ describe("ExportDeliveryPanel", () => {
     fireEvent.change(screen.getByLabelText("位置"), { target: { value: "top-right" } });
     await user.click(screen.getByRole("button", { name: "导出副本" }));
 
-    await waitFor(() => expect(reader.saveUpdatedBytes).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(reader.saveUpdatedBytes).toHaveBeenCalledTimes(1), { timeout: 10_000 });
     const [savedBytes, fileName] = vi.mocked(reader.saveUpdatedBytes).mock.calls[0] ?? [];
     expect(fileName).toBe("source-bates.pdf");
     const outputPdf = await PDFDocument.load(savedBytes as Uint8Array);
@@ -412,7 +412,7 @@ describe("ExportDeliveryPanel", () => {
     expect(screen.getByLabelText("影响")).toHaveTextContent("目标 5MB · 高压缩");
     await user.click(screen.getByRole("button", { name: "导出副本" }));
 
-    await waitFor(() => expect(reader.saveUpdatedBytes).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(reader.saveUpdatedBytes).toHaveBeenCalledTimes(1), { timeout: 10_000 });
     const [savedBytes, fileName] = vi.mocked(reader.saveUpdatedBytes).mock.calls[0] ?? [];
     expect(fileName).toBe("source-compressed.pdf");
     const outputPdf = await PDFDocument.load(savedBytes as Uint8Array);

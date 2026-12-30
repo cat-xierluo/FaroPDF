@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState, type ChangeEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type ChangeEvent } from "react";
 import type { ReaderController } from "../../reader";
 import type {
   PdfBatesNumberOperation,
@@ -9,7 +9,7 @@ import type {
   PdfPageNumberOperation,
   PdfWatermarkOperation,
 } from "../../../shared";
-import { createPdfOperationEngine, type PdfOperationEngine } from "../pdfOperationEngine";
+import type { PdfOperationEngine } from "../pdfOperationEngine";
 import "./ExportDeliveryPanel.css";
 
 export type ExportDeliveryTool =
@@ -92,8 +92,18 @@ const FOOTER_PLACEMENTS: Record<HeaderFooterHorizontalPosition, PdfOutputPlaceme
 
 export function ExportDeliveryPanel({ reader, selectedTool, onSelectedToolChange, operationEngine }: ExportDeliveryPanelProps) {
   const document = reader.state.document;
-  const engine = useMemo(() => createPdfOperationEngine(), []);
-  const activeEngine = operationEngine ?? engine;
+  // ISS-CORE-01（DEC-203 冻结面）：导出写入引擎（pdf-lib 链）不再 mount 即建——
+  // 首屏 bundle 不 eager 拉起，首次真正导出时才 dynamic import 并缓存实例。
+  // 测试注入的 operationEngine 优先，行为与原先一致（同一引擎、同一次创建）。
+  const fallbackEngineRef = useRef<PdfOperationEngine | null>(null);
+  const ensureEngine = useCallback(async (): Promise<PdfOperationEngine> => {
+    if (!fallbackEngineRef.current) {
+      // ISS-CORE-01：经 writerGate 单一 lazy 入口加载写入引擎（见 writerGate.ts 注释）。
+      const { createEngine } = await import("../writerGate");
+      fallbackEngineRef.current = createEngine();
+    }
+    return fallbackEngineRef.current;
+  }, []);
   const [textWatermark, setTextWatermark] = useState("仅供核对");
   const [textWatermarkPlacement, setTextWatermarkPlacement] = useState<PdfOutputPlacement>("center");
   const [textWatermarkFontSize, setTextWatermarkFontSize] = useState("32");
@@ -188,6 +198,7 @@ export function ExportDeliveryPanel({ reader, selectedTool, onSelectedToolChange
       }
 
       const requestedAt = new Date().toISOString();
+      const activeEngine = operationEngine ?? (await ensureEngine());
       const result = await activeEngine.exportPdf({
         id: `delivery-${selectedTool}-${document.documentId}-${Date.now()}`,
         source: {
@@ -223,7 +234,8 @@ export function ExportDeliveryPanel({ reader, selectedTool, onSelectedToolChange
     batesSuffix,
     compressionPreset,
     document,
-    activeEngine,
+    ensureEngine,
+    operationEngine,
     footerText,
     footerPosition,
     headerFooterFontSize,

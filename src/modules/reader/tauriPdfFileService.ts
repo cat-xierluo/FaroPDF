@@ -22,18 +22,17 @@ export async function readPdfFileFromPath(path: string): Promise<NativePdfFile> 
   };
 }
 
-export async function openNativePdfFileDialog(): Promise<NativePdfFile | null> {
+export function openNativePdfFileDialog(): Promise<string | null>;
+export function openNativePdfFileDialog(multiple: true): Promise<string[] | string | null>;
+export async function openNativePdfFileDialog(multiple = false): Promise<string[] | string | null> {
   const selectedPath = await open({
     directory: false,
     filters: [{ name: "PDF", extensions: ["pdf"] }],
-    multiple: false,
+    multiple,
     title: "打开 PDF",
     fileAccessMode: "scoped",
   });
 
-  if (typeof selectedPath !== "string") {
-    return null;
-  }
-
-  return readPdfFileFromPath(selectedPath);
+  if (multiple && Array.isArray(selectedPath)) return selectedPath;
+  return typeof selectedPath === "string" ? selectedPath : null;
 }

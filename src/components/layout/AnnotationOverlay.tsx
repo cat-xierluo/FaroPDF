@@ -1,4 +1,4 @@
-import { useRef, type CSSProperties, type PointerEvent as ReactPointerEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from "react";
 import type {
   PdfAnnotation,
   PdfAnnotationInk,
@@ -92,6 +92,29 @@ export function AnnotationOverlay({
   const draftRef = useRef<DraftState | null>(null);
   const inkStrokesRef = useRef<PdfPoint[][]>([]);
   const currentStrokeRef = useRef<PdfPoint[] | null>(null);
+  // 实时预览：draftRef / currentStrokeRef 只写 ref 不触发渲染，预览需要
+  // 显式的重渲染信号。rAF 合并 pointermove 的多次 setState，一帧至多一次。
+  const [previewTick, setPreviewTick] = useState(0);
+  const previewRafRef = useRef<number | null>(null);
+
+  const schedulePreviewRender = useCallback(() => {
+    if (previewRafRef.current !== null) {
+      return;
+    }
+    previewRafRef.current = requestAnimationFrame(() => {
+      previewRafRef.current = null;
+      setPreviewTick((tick) => tick + 1);
+    });
+  }, []);
+
+  useEffect(
+    () => () => {
+      if (previewRafRef.current !== null) {
+        cancelAnimationFrame(previewRafRef.current);
+      }
+    },
+    [],
+  );
 
   const interaction = activeToolType
     ? ANNOTATION_TOOL_INTERACTION[activeToolType] ?? null
@@ -156,8 +179,10 @@ export function AnnotationOverlay({
 
     if (interaction === "drag" && draftRef.current?.kind === "drag") {
       draftRef.current = { ...draftRef.current, current: point };
+      schedulePreviewRender();
     } else if (interaction === "ink" && currentStrokeRef.current) {
       currentStrokeRef.current.push(point);
+      schedulePreviewRender();
     }
   }
 
@@ -172,6 +197,8 @@ export function AnnotationOverlay({
     if (interaction === "drag" && draftRef.current?.kind === "drag") {
       const { start } = draftRef.current;
       draftRef.current = null;
+      // 清理后也要触发一次渲染，保证预览消失（即使下游保存失败没有列表更新）。
+      schedulePreviewRender();
       onAnnotationDraft(buildDragDraft(activeToolType, start, point, viewport, activeColor, activeOpacity, activeStyle, activeStampName && activeStampLabel ? { name: activeStampName, label: activeStampLabel, ...(activeStampImage ? { image: activeStampImage } : {}) } : undefined));
       return;
     }
@@ -180,6 +207,7 @@ export function AnnotationOverlay({
       currentStrokeRef.current = null;
       const strokes = inkStrokesRef.current;
       inkStrokesRef.current = [];
+      schedulePreviewRender();
       if (strokes.some((stroke) => stroke.length > 0)) {
         onAnnotationDraft(buildInkDraft(strokes, viewport, activeColor, activeOpacity, activeStyle));
       }
@@ -189,6 +217,7 @@ export function AnnotationOverlay({
   function handlePointerLeave() {
     draftRef.current = null;
     currentStrokeRef.current = null;
+    schedulePreviewRender();
   }
 
   function handleAnnotationClick(annotationId: string) {
@@ -198,6 +227,8 @@ export function AnnotationOverlay({
     onAnnotationClick?.(annotationId);
   }
 
+  // previewTick 是 rAF 触发的重渲染信号；本次渲染从这里重新读 ref，拿到最新草稿。
+  void previewTick;
   const previewDraft = computePreview(draftRef.current, inkStrokesRef.current, interaction, activeToolType, viewport, activeColor, activeOpacity, activeStyle, activeStampName, activeStampLabel);
 
   return (

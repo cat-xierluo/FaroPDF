@@ -3,7 +3,7 @@
  * 产物层渲染门禁（2026-08-14，QA-02 第 3 版配套）。
  *
  * vite preview（**build 产物**，非 dev server）+ chromium 走真实 UI 打开 PDF →
- * 断言 canvas 真渲染（像素非空）+ 状态栏「文字层可用」。
+ * 断言 正文 canvas 真渲染（可见墨迹）+ 状态栏「文字层可用」。
  *
  * 为什么需要：既有三层门禁都不碰 build 产物——test:e2e 跑 jsdom、
  * verify:reader-e2e 和组件测试跑 vite **dev server**。QA-02 三轮教训证明
@@ -11,12 +11,33 @@
  * 形态）；本门禁补「产物 asset 形态」这层（chromium + http），scheme 层仍由
  * 真机手测覆盖。用法：先 `npm run build`，再 `npm run verify:prod-render`。
  */
+import { canvasPixelProbe } from "./etv/inpage.mjs";
 import { chromium } from "playwright";
 import { spawn } from "node:child_process";
+import { createServer } from "node:net";
 import { resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 
-const URL = "http://localhost:4173/";
+function reserveFreePort() {
+  return new Promise((resolvePort, rejectPort) => {
+    const server = createServer();
+    server.unref();
+    server.on("error", rejectPort);
+    server.listen(0, "127.0.0.1", () => {
+      const address = server.address();
+      if (!address || typeof address === "string") {
+        server.close();
+        rejectPort(new Error("无法分配 production render 端口"));
+        return;
+      }
+      const port = address.port;
+      server.close((error) => error ? rejectPort(error) : resolvePort(port));
+    });
+  });
+}
+
+const PORT = await reserveFreePort();
+const URL = `http://127.0.0.1:${PORT}/`;
 const FIXTURE = resolve(process.cwd(), "tests/fixtures/expert/reference.pdf");
 
 async function up() {
@@ -28,7 +49,7 @@ async function up() {
   }
 }
 
-const preview = spawn("npx", ["vite", "preview", "--config", "config/vite.config.ts", "--port", "4173", "--strictPort"], {
+const preview = spawn("npx", ["vite", "preview", "--config", "config/vite.config.ts", "--host", "127.0.0.1", "--port", String(PORT), "--strictPort"], {
   stdio: ["ignore", "ignore", "inherit"],
   detached: true,
 });
@@ -55,28 +76,8 @@ async function runScenario(label, { deviceScaleFactor } = {}) {
 
   let canvasInfo = null;
   for (let i = 0; i < 40; i++) {
-    canvasInfo = await page.evaluate(() => {
-      const c = document.querySelector("canvas");
-      if (!c) return null;
-      const rect = c.getBoundingClientRect();
-      const ctx = c.getContext("2d");
-      if (!ctx) return { exists: true, w: c.width, h: c.height, ctx: false };
-      const d = ctx.getImageData(0, 0, Math.min(c.width, 400), Math.min(c.height, 400)).data;
-      let nonZero = 0;
-      for (let j = 0; j < d.length; j += 4) {
-        if (d[j] || d[j + 1] || d[j + 2]) nonZero += 1;
-      }
-      return {
-        exists: true,
-        w: c.width,
-        h: c.height,
-        cssW: Math.round(rect.width),
-        dpr: window.devicePixelRatio,
-        ctx: true,
-        nonZero,
-      };
-    });
-    if (canvasInfo?.ctx && canvasInfo.nonZero > 100) break;
+    canvasInfo = await page.evaluate(canvasPixelProbe);
+    if (canvasInfo?.hasCtx && canvasInfo.inkPixels > 100) break;
     await delay(500);
   }
   // ISS-QA-18：文字层（可选中 span）真实 UI 断言——等 span 出现后程序化框选，
@@ -193,17 +194,22 @@ if (searchRectInfo && searchRectInfo.count > 0 && searchRectInfo.firstRect.w > 0
   let shortcutCheck = null;
   if (deviceScaleFactor === undefined || deviceScaleFactor === 1) {
     try {
-      // reference.pdf 无 outline → search panel 不渲染关闭按钮；这里测的是
-      // ⌘F 在 body 上能直接聚焦到搜索输入框（无依赖 panel 可见）。
+      // 输入刚才的搜索词后编辑框仍可能有焦点。先关闭右栏，再验证重新打开和选词。
+      await page.getByRole("button", { name: "关闭搜索结果" }).click({ timeout: 5000 });
+      await page.getByTestId("search-results-panel").waitFor({ state: "detached", timeout: 5000 });
       const beforeFocus = await page.evaluate(() => {
         const ae = document.activeElement;
         return ae?.getAttribute("data-testid") ?? ae?.tagName ?? null;
       });
       await page.keyboard.press("Meta+f");
-      await delay(400);
+      await page.getByTestId("search-results-panel").waitFor({ state: "visible", timeout: 5000 });
       const focusInfo = await page.evaluate(() => {
         const ae = document.activeElement;
-        return { tag: ae?.tagName ?? null, type: /** @type {HTMLInputElement|null} */(ae)?.type ?? null, testid: ae?.getAttribute("data-testid") ?? null };
+        return {
+          testid: ae?.getAttribute("data-testid") ?? null,
+          unique: document.querySelectorAll("input[type=search]").length === 1,
+          selected: ae?.selectionStart === 0 && ae.selectionEnd > 0 && ae.selectionEnd === ae.value.length,
+        };
       });
       shortcutCheck = { beforeFocus, focus: focusInfo };
     } catch (error) {
@@ -262,7 +268,7 @@ try {
 } catch {
   // preview 进程已自行退出则无需清理。
 }
-const renderOk = (info) => Boolean(info?.ctx && info.nonZero > 100);
+const renderOk = (info) => Boolean(info?.hasCtx && info.inkPixels > 100);
 const selectionOk = Boolean(
   dpr1?.selection && dpr1.selection.spanCount > 0 && dpr1.selection.selectedText.trim().length > 0,
 );
@@ -282,7 +288,8 @@ const retinaOk = Boolean(
 );
 // active 切换证明：点完下一个后，任一矩形带 is-active 即视为切换成功（activeIdx >= 0 或总数变化）；fixture 1 命中时 activeIdx 仍可能跨页到 0/1
 const shortcutOk = dpr1?.shortcut && dpr1.shortcut.focus
-  && (dpr1.shortcut.focus.testid === "search-results-query" || dpr1.shortcut.focus.testid === "toolbar-search-input");
+  && dpr1.shortcut.beforeFocus !== "toolbar-search-input" && dpr1.shortcut.focus.testid === "toolbar-search-input"
+  && dpr1.shortcut.focus.unique && dpr1.shortcut.focus.selected;
 const multiHitOk = Boolean(multiHit && multiHit.total >= 1 && multiHit.after && (multiHit.after.activeIdx >= 0 || multiHit.after.rectCount !== multiHit.rectCount));
 const ok = renderOk(dpr1) && selectionOk && dragSelectOk && searchRectsOk && activeOk && retinaOk && multiHitOk && shortcutOk;
 console.log(`[判定] DPR1 渲染=${renderOk(dpr1)} 文字层选区=${selectionOk} 真实拖选=${dragSelectOk} 搜索矩形=${searchRectsOk} active切换=${activeOk} 多命中active切=${multiHitOk} ⌘F=${shortcutOk} DPR2 渲染=${renderOk(dpr2)} Retina 倍率=${retinaOk}（backing ${dpr2?.w} vs css ${dpr2?.cssW}×${dpr2?.dpr}）`);

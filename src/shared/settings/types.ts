@@ -21,6 +21,8 @@ export interface RecentPdfFile {
 export interface AppSettings {
   defaultSaveDirectory?: string;
   defaultZoom: number;
+  /** 首次打开时让第一页完整可见。已有的阅读会话优先。 */
+  fitPageOnOpen?: boolean;
   defaultViewMode: PdfViewMode;
   defaultSavePolicy: DefaultSavePolicy;
   themePreference: AppThemePreference;

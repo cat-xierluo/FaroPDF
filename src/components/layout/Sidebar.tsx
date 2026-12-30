@@ -367,14 +367,8 @@ function ThumbnailPanel({
   ocrNeeded?: boolean;
   onSelectPage?: (pageIndex: number) => void;
 }) {
-  if (!hasDocument || !pageCount || pageCount <= 0) {
-    return (
-      <div className="summary-empty" role="tabpanel" aria-label="缩略图">
-        <p>打开 PDF 后显示缩略图</p>
-      </div>
-    );
-  }
-
+  // useMemo 必须在早退 return 之前无条件调用（Rules of Hooks）：同一实例从
+  // 「无文档」过渡到「有文档」时若 hook 数量变化会直接白屏崩溃。
   const pagesWithAnnotations = useMemo(() => {
     if (!annotations || annotations.length === 0) {
       return new Set<number>();
@@ -386,6 +380,14 @@ function ThumbnailPanel({
     }
     return set;
   }, [annotations]);
+
+  if (!hasDocument || !pageCount || pageCount <= 0) {
+    return (
+      <div className="summary-empty" role="tabpanel" aria-label="缩略图">
+        <p>打开 PDF 后显示缩略图</p>
+      </div>
+    );
+  }
 
   const totalPages = pageCount;
   const pageNumbers = Array.from({ length: totalPages }, (_, index) => index + 1);
