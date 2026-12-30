@@ -53,6 +53,8 @@ const fileInputStyle: CSSProperties = {
   width: 1,
   height: 1,
   opacity: 0,
+  // WKWebView otherwise lets this 1px input win hit tests at the edge of neighbouring toolbar buttons.
+  pointerEvents: "none",
 };
 
 const viewModes = [

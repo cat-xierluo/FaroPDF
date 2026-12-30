@@ -33,6 +33,7 @@ export interface WelcomeScreenProps {
 const fileInputStyle: CSSProperties = {
   height: 1,
   opacity: 0,
+  pointerEvents: "none",
   position: "absolute",
   width: 1,
 };
