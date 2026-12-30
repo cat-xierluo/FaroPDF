@@ -1,6 +1,8 @@
 # FaroPDF 架构文档
 
-> Last updated: 2026-07-30
+> 更新于 2026-12-30
+
+> **当前安全基线**：生产锁定 `pdfjs-dist 6.2.108`，所有读取收敛到安全 factory 并硬覆盖 `enableScripting=false` / `isEvalSupported=false`；Tauri 使用最小 CSP。受控恶意 fixture 与 2026-09-04 打包 WKWebView 打开/渲染复验均通过。
 
 ## 技术栈
 
@@ -17,61 +19,124 @@
 
 ## 系统架构
 
+### 当前阅读入口
+
+生产入口为 `App → DocumentPane → ReadingShell`。同一窗口的标签顺序和活动编号由 `tabReducer` 管理。桌面多选和拖入按路径去重，优先打开选中项。每个标签持有独立的阅读、打开、检索、批注、撤销和侧栏状态。全局设置和最近记录共享，写入排队。历史 `AppShell` 和多窗口入口仍冻结。
+
+切换前记录纸面相对坐标，退出当前画布，保留文档控制器。只有前台挂载画布、处理阅读快捷键和显示口令或错误。回切使用原视图和坐标，已消费的检索定位不重复执行。关闭解除异步请求、释放 PDF.js 文档与存储槽，迟到的回调不能改写其他标签。
+
+| 环节 | 责任与不变量 |
+| --- | --- |
+| 文件选择 | `openDocumentCoordinator` 统一接收桌面选择回执、拖入、最近记录和网页文件。原生选择未结束时避免重复弹出对话框，作废的回执不能替换新文档。选择器取消或报错保留正在阅读的文件。 |
+| 初始视图 | 会话按指纹恢复。无可用会话时，连续和单页默认按视口整页适配。旧设置明确写入的倍率继续有效，用户选择手动倍率后不再由自动适配覆盖。 |
+| 字体与编码 | `getDocumentSecurely` 在页面线程解析同源的 `/standard_fonts/` 与 `/cmaps/`。PDF.js 按文档需求加载压缩 CMap，无需远程字体服务。Vite 从同一份依赖枚举资源，开发时匹配精确文件名，打包时跟随当前输出目录。 |
+| 访问位置 | `readingPositions` 与 `usePagePosition` 记录归一化纸面坐标。主动跳转前读取离开位置，`readerState` 维护有上限的双向访问记录。被动滚动更新当前页，避免逐页挤占历史。页内离屏命中也可返回。 |
+| 会话存储 | 滚动停止后保存，换卷、关闭及页面隐藏时补写。布局未就绪保留上次有效点。旧会话缺少位置时仍可按页恢复。最近文件路径与指纹会话分开存储。 |
+| 内部导航 | 当前挂载页按需读取链接注释，只接受可解析为本 PDF 页号的目的地。大纲共用目的地解析。链接区域使用当前旋转后的 viewport 裁剪，跳转后支持回读。外部地址、脚本和附件不生成按钮。 |
+| 检索 | `useTextSearchController` 在异步结果返回后读取当前搜索会话，避免覆盖用户刚选中的命中。`SearchResultsPanel` 负责结果和定位。结果与缩略图分别按可见范围挂载。 |
+| 主题 | `MatrixIcons` 复用手绘字形路径，`MatrixBook` 只用于欢迎页。CSS 变量控制明暗与控件状态。点纹向阅读容器的背景绘制，纸张、文字层、选区、链接和命中矩形共用原来的页面坐标。 |
+
+最近文件、设置和会话持久化异常时仍可基本阅读。本机书签不写入 PDF。首屏阅读不加载联网 OCR，开发与生产均使用受约束的 PDF.js 读取入口。
+
+### 当前批注与整理入口
+
+`ReadingShell` 以 documentId 隔离单文档会话。批注、汇总和整理复用这份文档及其页面尺寸。换稿前 `openDocumentCoordinator` 询问当前会话，避免来自原生菜单、拖入和网页入口的替换丢掉未另存的修改。
+
+| 环节 | 实现与边界 |
+| --- | --- |
+| 批注存储 | `tabIdentity` 分别计算内容和来源的 SHA-256，组合键用于位置和本机批注。桌面来源为路径，网页为文件名，重复打开的同名同内容文件增分独立槽。缺少新记录时读旧版位置与批注，新写入不回改旧记录。删空批注也写入空列表，阻止旧稿再次出现。`useMarkJournal` 写前复核，每个会话独立撤销重做。 |
+| 纸面几何 | `PageMarks` 随页挂载。文字层按 PDF.js 的字号和行内比例渲染，选文逐段取 Range，按纸张实测框、原始 viewBox 和两种旋转反算 PDF 用户空间。高亮单独与页面叠色。纸面、预览与输出共用标记及文本换行规则。 |
+| 原文与汇总 | 屏内页按需读取标准批注。打开汇总后分批扫描其它页，关闭后不再追加批次。支持的已有标记映射为只读条目，导出带批注副本时不重复添加。定位通过阅读器的归一化坐标进入双向历史。 |
+| 整理稿 | `PageBoard` 延迟加载。每个页实例有独立 id、来源、原页下标和旋转增量。仅挂载可见区附近的缩略图画布。调整顺序不改变源页。提取只向输出线程传所需的来源。线程重接页面引用、常见页内链接和目录，映射本机批注，不复用原文档目录树。 |
+| 输出与取消 | `reviewWriter` 仅在写出时创建模块 Worker，`pdf-writer-engine` 用 pdf-lib 生成批注副本、印入页面的副本、汇总和整理稿。生成结束或取消后释放线程。Markdown 在应用内直接编码。Vite 把写入线程作为独立入口，实际依赖同样进入打包声明。 |
+| 新文件 | `saveReviewCopy` 在网页端交给浏览器下载。桌面端把成品字节和建议名交给 `save_review_copy`，Rust 在阻塞线程中打开原生保存面板，校验选择后的扩展名，同目录暂存并用 `persist_noclobber` 落盘。取消、同名、写入失败和成功分别返回。 |
+
+检测到加密或签名时拒绝生成带标记的原文副本及整理输出。发现交互表单时拒绝整理该来源。此处只判断输出是否受支持，不检查签名有效性。原文、已有附件和行为的处理范围见 README。
+
+### 第一阶段目标：单文档阅读内核
+
+2026-08-29 用户确认先交付一次只阅读一份 PDF 的可用版本。生产运行时不再同时挂载“Reader 单例 + 假 Tab + 多个高级 workspace”；唯一主链如下：
+
 ```text
-┌─────────────────────────────────────────────┐
-│ Tauri v2                                    │
-│ ┌─────────────────────────────────────────┐ │
-│ │ React App                               │ │
-│ │ ┌──────────────────────────────────────┐ │ │
-│ │ │ L2 Titlebar Tabs                     │ │ │
-│ │ ├──────────────────────────────────────┤ │ │
-│ │ │ L3 Toolbar: left/file/read/mode/right│ │ │
-│ │ ├──────────────────────────────────────┤ │ │
-│ │ │ L4 mode tools (empty in read)        │ │ │
-│ │ └──────────────────────────────────────┘ │ │
-│ │ ┌──────────┬────────────────┬─────────┐ │ │
-│ │ │ L5a Left │ L5c Main       │L5b Right│ │ │
-│ │ │ optional │ PDF / Edit Grid│ optional│ │ │
-│ │ └──────────┴────────────────┴─────────┘ │ │
-│ └─────────────────────────────────────────┘ │
-│ Tauri commands/events: menu / dialog / OCR  │
-└─────────────────────────────────────────────┘
+Tauri file/menu/settings adapters
+                │
+                ▼
+      OpenDocumentCoordinator
+      （打开、取消、替换、错误归一化）
+                │
+                ▼
+        DocumentSession（唯一）
+  source / bytes / pdfjs document / generation
+  page registry / navigation / dispose
+        │                       │
+        ▼                       ▼
+ ReaderViewport              SearchSession
+ canvas + TextLayer          text index + results
+ rotated viewport            jump via navigation contract
+        │                       │
+        └───────────┬───────────┘
+                    ▼
+ ReadingShell → DocumentTitlebar / Toolbar / Read Nav / Reader / Search / Status
 ```
+
+第一阶段只有一个文档会话。阅读器状态为 `idle / loading / ready / error`，密码输入是 `loading` 下的 `passwordChallenge`。关闭先使在途请求失效，清空文档和字节引用并返回 `idle`。下一次解析等待旧文档销毁完成。打开 B 失败进入可恢复错误态，A 的迟到结果不能再次接管阅读区。
+
+ISS-CORE-20 接入批注和整理子集。ISS-DOC-02 复用上述会话支持同窗多标签，多窗口、OCR、表单和通用导出仍冻结。
+
+`DocumentTitlebar` 从当前文档读取文件名，关闭操作沿用当前会话的保护逻辑。文件夹按钮单独交给 `Toolbar`。整理对话框复用相同的标题组件，不创建第二份文件状态。macOS 使用系统覆盖式标题栏，隐藏重复的系统标题。窗口拖动能力仅提供给 Mac 主窗口的本地内容，标题区域声明拖动，关闭按钮排除在外。
+
+生产 `App.tsx` 只挂载 `ReadingShell`；历史 `AppShell` 及高级 workspace 作为冻结代码资产保留，不参与生产状态机。`ReadingShell` 固定使用 `left / main / right` 三列：阅读导航展开为 272px，搜索结果展开为 240px，两者只挤压中央 Reader，不使用 overlay 或额外页面偏移；设置通过 Portal 覆盖应用，不占三列空间。
+
+适宽时，`ReaderCanvas` 依据全卷最宽页和阅读区内容宽度计算实际倍率，回报当前文档的 `ReaderState.fitWidthZoom`。工具栏、状态栏和手动步进读取同一值。调整窗口或侧栏不会把临时倍率写进会话。显式缩放会退出适宽并保存用户选择。“适合页面”是单次命令，进入单页布局后才测量可见区域，按当前页旋转后的宽高拟合。见 DEC-209。
+
+阅读设置中的默认倍率以 1 表示 100%，有效范围 0.25 到 4。`ReaderSection` 将空值和越界值留在输入框，只有有效倍率能进入会话。读取存量时单独恢复异常倍率，写入时保留原值供校验。设置与最近文件共用一份存储，输入草稿不能阻断后续的整份更新。
 
 ## 数据流
 
 ```text
 打开 PDF
   ↓
-浏览器 File 或 Tauri dialog 选择路径
+浏览器 File / Tauri dialog / Finder 拖入 / 最近文件
   ↓
-浏览器 File.arrayBuffer 或 Tauri read_pdf_file_from_path 读取二进制
+OpenDocumentCoordinator 创建 request generation，取消过期请求
   ↓
-PdfDocumentState 写入前端状态
+安全读取 bytes，生成 source identity
   ↓
-PDF.js getDocument(Uint8Array)
+统一 PDF.js factory：enableScripting=false + Worker/font/CSP 配置
   ↓
-读取页数、目录、页面尺寸和初始文字层状态
+DocumentSession 进入 ready；逐页按需建立 viewport/text status registry
   ↓
-虚拟化阅读区只请求可见页和邻近页
+保留全卷空间的虚拟化阅读区请求可见页和邻近页
   ↓
-PDF.js page.render(canvas) + text layer + annotation overlay
+同一 rotated viewport 驱动 canvas + TextLayer + search rect
   ↓
-用户搜索、批注、页面操作、水印、压缩、表单或 OCR
+用户滚动、跳页、缩放、旋转、选择复制或搜索
   ↓
-搜索按需读取页文本并建立内存索引；批注/页面/导出/OCR 写入各自队列
+navigation contract 同步当前页、缩略图、搜索跳转和阅读位置
   ↓
-search state / annotation sidecar / bookmark sidecar / page operation queue / export job queue / OCR job queue
-  ↓
-导出时由 pdfOperationEngine 读取 PDF bytes，用 pdf-lib 生成新 PDF bytes；路径型导出再写入新输出路径
+替换/关闭时取消 render/text/search/loading task，destroy PDF.js document 并清空 session
 ```
 
+### 打开和释放文档
+
+原生菜单选择、拖入和最近文件共用协调器的路径读取入口。协调器在每次异步返回后检查请求身份，取消时放弃尚未返回的读盘结果。原生 IPC 读取本身可能仍会完成。原生路径只在文档加载成功后写入最近文件，密码挑战期间保留待确认的路径。
+
+浏览器 `File` 只调用一次 `arrayBuffer()`。传给 PDF.js Worker 的字节与会话缓存分离，以便重试密码和提供独立字节副本。PDF.js 初始化队列只持有完成信号。解析、读首页或探测文字层期间取消或失败，由加载服务销毁任务。成功后销毁责任转给阅读控制器。
+
+### WKWebView 文字流兼容层
+
+`pdfjs-dist 6` 的 `PDFPageProxy.getTextContent()` 内部使用 `for await` 消费 `ReadableStream`。macOS 15 WKWebView 支持 `ReadableStream#getReader()`，但未暴露 `Symbol.asyncIterator`，会在真机抛出 `undefined is not a function`，继而使逐页文字层保持 `unknown`、全文搜索为 0 命中。`pdfReaderService` 因此优先调用 `streamTextContent()`，通过 `reader.read()` 汇总 items/styles/lang；仅当 adapter 没有 stream API 时回退 `getTextContent()`。canvas、文字层、搜索和元数据探测共用该兼容入口，禁止各自直接消费流而再次分叉。
+
+历史通用写入链路保留为冻结资产。当前受支持的输出类型仅经前述批注和整理入口传入写入线程。
+
 ### 原生菜单桥接
+
+> 第一阶段原生菜单只暴露打开/替换、关闭、阅读导航、搜索、设置和窗口系统动作。下列批注、页面、表单、OCR、导出命令描述是历史能力清单；ISS-CORE-01 前必须隐藏或 fail-closed，不能因 handler 仍存在而宣称可用。
 
 macOS 原生菜单由 `src-tauri/src/lib.rs` 使用 Tauri v2 `MenuBuilder` / `SubmenuBuilder` 创建。需要进入 PDF 业务工作流的自定义菜单项 id 与 `src/shared/app/commands.ts` 的 `AppCommandId` 保持一致；系统窗口动作留在 Rust 侧直接处理：
 
 - `file-new-window`：Rust 菜单事件直接用 `WebviewWindowBuilder` 创建新的 FaroPDF 窗口，不进入前端 command catalog。
-- `file-open`：Rust 菜单事件发出 `faropdf://command`，前端 `nativeMenuBridge` 转给 `App.tsx`，再通过 Tauri dialog 选择 PDF，并调用 `read_pdf_file_from_path` 专用 command 读取 bytes。
+- `file-open` 经 `faropdf://command` 和 `nativeMenuBridge` 转给 `App.tsx`。Tauri 对话框返回选中的路径，协调器负责调用 `read_pdf_file_from_path`。
 - `file-save-as`：前端复用当前 reader 缓存的源 PDF bytes，通过 `reader.saveUpdatedBytes` 保存 `*-copy.pdf` 新副本，不覆盖原始 PDF。
 - `export-page-number` / `export-bates` / `export-header-footer` / 水印 / 压缩：Rust 只发 `{ id }` 事件，前端复用同一 command model 进入导出模式和 `ExportDeliveryPanel`。
 - `export-annotation-summary`：工具启动器复用同一 command model 进入批注模式和 `AnnotationSidebar` 摘要视图，不进入导出面板。
@@ -83,7 +148,9 @@ macOS 原生菜单由 `src-tauri/src/lib.rs` 使用 Tauri v2 `MenuBuilder` / `Su
 
 ### 工具启动器与上下文工具条
 
-前端业务命令统一由 `src/shared/app/commands.ts` 描述。`availability` 把命令区分为 `ready` 与 `planned`；planned 命令在工具菜单 disabled，原生菜单进入执行层后也 fail-closed。L3 顶栏固定为 5 段；`T 编辑` 在内容引擎接入前保留功能地图位置但显式禁用。
+前端业务命令统一由 `src/shared/app/commands.ts` 描述。第一阶段增加比 `availability` 更靠前的产品 surface allowlist：只允许文件打开/替换、阅读导航、缩放/旋转、搜索、侧栏与设置进入生产 Shell；其它命令即使历史上标为 `ready`，也统一视为 `FROZEN`，不渲染入口、不注册副作用。L2 Tab bar 隐藏，L3 不再为了保存完整功能地图固定展示五段高级工作流。
+
+下列 mode/workspace 描述保留为第二阶段代码资产地图，不是 ISS-CORE-01 的可见界面合同：
 
 进入任务模式后，`AppShell` 按 `activeMode` 渲染第二行上下文工具条或独立工作台：
 
@@ -99,26 +166,46 @@ macOS 原生菜单由 `src-tauri/src/lib.rs` 使用 Tauri v2 `MenuBuilder` / `Su
 
 ## 核心接口
 
-### PdfDocumentState
+### DocumentSessionState（第一阶段目标合同）
 
 ```ts
 export type TextLayerStatus = 'unknown' | 'available' | 'partial' | 'missing' | 'poor';
-export type OcrStatus = 'not-needed' | 'needed' | 'running' | 'completed' | 'failed';
+export type DocumentSessionPhase =
+  | 'idle'
+  | 'loading'
+  | 'password-required'
+  | 'ready'
+  | 'error'
+  | 'closing';
 
-export interface PdfDocumentState {
-  path: string;
+export interface DocumentSourceIdentity {
+  sourceId: string;
+  path?: string;
   name: string;
   fingerprint?: string;
+}
+
+export interface DocumentSessionState {
+  generation: number;
+  phase: DocumentSessionPhase;
+  source?: DocumentSourceIdentity;
   pageCount: number;
   currentPage: number;
   zoom: number;
   viewMode: 'continuous' | 'single' | 'double';
-  dirty: boolean;
+  rotation: 0 | 90 | 180 | 270;
+  pageViewports: Record<number, PdfPageViewport>;
+  pageTextLayerStatus: Record<number, TextLayerStatus>;
   textLayerStatus: TextLayerStatus;
-  ocrStatus: OcrStatus;
-  lastSavedAt?: string;
+  error?: AppError;
 }
 ```
+
+`AppSettings`、`RecentFileEntry`、OCR 配置和写入任务不得再嵌入文档会话。DocumentSession 只描述“一份正在阅读的 PDF”；应用偏好由 SettingsService 持有，最近文件由 OpenDocumentCoordinator 成功提交后写入，搜索状态由 SearchSession 持有。这个拆分是第一阶段重组的目标边界，而非要求一次性删除旧共享类型。
+
+### PDF 打开安全基线（ISS-SEC-01 / DEC-205）
+
+reader 模块的唯一 `getDocument` 出口是 `src/modules/reader/pdfDocumentFactory.ts` 的 `getDocumentSecurely`：`enableScripting=false` / `isEvalSupported=false` 由双层保证（调用方参数下发 + factory 在 spread 之后硬覆盖，caller 无法重新打开执行面）。reader 打开、缩略图、表单、搜索、OCR 抽取所有路径共用该 factory，生产代码不得另行 import pdfjs 的 `getDocument`。Tauri 侧以最小 CSP 兜底（`script-src 'self'`，例外项威胁模型见 DEC-205）。恶意 fixture 负断言门禁位于 `tests/e2e/pdf-script-security.test.ts`。
 
 ### PdfPageViewport
 
@@ -144,7 +231,11 @@ export interface PdfPageText {
 }
 ```
 
-搜索模块通过阅读服务按页获取 `PdfPageText`。当前第一版只在用户输入搜索词后按批次索引页面，不在打开 PDF 时同步扫描全卷；搜索词、结果和索引都只保留在前端内存中，不写入最近记录或日志。
+搜索模块通过阅读服务按页获取 `PdfPageText`。非空查询从当前页开始，每批最多读取 8 页，末页后回到首页。一个文档内复用已索引文本和正在读取的页面，每个关键词只匹配一次已成功读取的页面。换词清除旧命中，停止或清空使旧请求失效，切换文档则丢弃整个搜索会话。搜索词、结果和索引只保留在前端内存中。
+
+只有 `indexing` 状态自动续批。`pendingPageCount` 包括未读页与失败页，单凭计数不能决定是否继续。失败页不阻塞后续页面，本轮结束后提示结果可能不全，用户重试时仅重新读取失败页。全部页面读完后才给出扫描提示，混合卷同时展示命中和提示。
+
+点击结果或选择上一个、下一个命中时，搜索会话创建一次定位请求。阅读器先按页码挂载目标页，等对应关键词的高亮矩形就绪后再滚动到原文。后续索引批次和虚拟页重新挂载不会重复执行同一请求。
 
 ### TextSearchState
 
@@ -160,7 +251,9 @@ export interface TextSearchState {
     snippet: string;
   }>;
   activeHitId?: string;
+  navigationRequest?: { hitId: string };
   pendingPageCount: number;
+  errorMessage?: string;
   textLayerStatus: TextLayerStatus;
   ocrHint: null | {
     visible: boolean;
@@ -593,7 +686,14 @@ Foundation Gate 已落地以下边界，后续 worker 默认只修改自己任�
 - `virtualization`：按当前页、总页数、视图模式和 overscan 计算应渲染页范围。
 - `useReaderController`：连接文件输入、PDF 加载和阅读状态。
 
-当前 UI 已使用 PDF.js canvas 渲染阅读页；滚动驱动当前页和页级尺寸缓存已在阅读深化中接入，后续重点是大卷宗渲染调度和页级资源释放。
+当前 UI 已能使用 PDF.js canvas 渲染第一页及邻近页，但 2026-08-29 行为审计推翻了“连续阅读和页级几何已接入”的旧结论：
+
+- `virtualization` 只裁出 currentPage 邻近数组，没有为未挂载页保留累计滚动空间；高缩放时固定 50% IntersectionObserver 阈值不可达，currentPage 与 renderRange 会卡住。
+- `ReaderState.pageViewports` 实际只保存首页 viewport，ReaderCanvas 把首页宽高用于全卷；混合横竖页和非 A4 页面没有逐页几何真值。
+- 阅读旋转由 section CSS transform 完成，PDF.js canvas/TextLayer/search 仍以未旋转 viewport 工作，四层几何不一致。
+- `textLayerStatus` 在打开时只探测第一页，却作为全卷 TextLayer 开关；混合扫描/文字 PDF 会误判。
+
+修复目标不是继续给现有分支打补丁，而是按 ISS-RDR-01～03 建立“全卷空间模型 → 逐页 viewport registry → 逐页文字层状态”的单向依赖。只有 production Playwright 能滚到末页、旋转 bbox 和混合 fixture 通过后，才能恢复“基础阅读已完成”表述。
 
 ### Settings
 
@@ -605,7 +705,7 @@ Foundation Gate 已落地以下边界，后续 worker 默认只修改自己任�
 - `createSettingsService`：通过 Tauri command 读取、校验和写入设置。
 - `SettingsPanel`：支持外观偏好、默认保存策略、默认缩放、阅读模式、OCR provider、联网 OCR 确认和外部 provider endpoint/apiKeyRef 编辑。
 
-`src-tauri/src/lib.rs` 已提供 `read_app_settings` 与 `write_app_settings`，将设置写入应用配置目录下的 `settings.json`，不触碰用户 PDF 文件。
+`src-tauri/src/lib.rs` 已提供 `read_app_settings` 与 `write_app_settings`，但生产 `App.tsx` 当前仍直接 `createDefaultAppSettings()`，`handleSettingsChange` 也只更新 React state；`createSettingsService` 未接入应用启动/保存链路，recentFiles 没有生产写入，Welcome 最近文件点击只是反馈。设置持久化底座存在不等于产品行为已接通，统一由 ISS-RDR-05 收口。
 
 ### Scan Preprocess
 
@@ -750,27 +850,26 @@ FaroPDF 可复用本机 `legal-skills` 中成熟 PDF 脚本的算法，但不直
 
 ### UI 运行时
 
-| 模块 | 当前架构事实 | 未完成 |
+| 模块 | 代码资产事实 | 第一阶段处置 |
 | --- | --- | --- |
-| Shell | L2/L3 各 40px 分行；L3 为 navigation/zoom/workflows/collaboration/search 五区；L5 DOM 固定左/中/右 | measured 几何/密度门禁通过，accepted-golden 视觉对齐仍缺 |
-| Read | read 不渲染 L4；PDF.js 阅读能力存在 | 双页和主题缺可靠 reference |
-| Sidebar | 左栏容器和多个 panel 已存在；大纲参考态已接线；个人页面书签已完成添加、幂等、排序、跳页、删除、刷新恢复与文档隔离 | thumbnails/outline/annotations 继续逐态行为复核；bookmarks 视觉证据仍 missing，不能声明 visually-verified |
-| Edit | `T 编辑` 进入独立 `edit` mode，保留 G05 measured 的 272px 大纲左栏、整窗居中的单页 ReaderCanvas 与编辑 L4 | 文本/图像/链接/隐藏写回引擎尚未接入，当前按钮显式禁用 |
-| Page management | 独立 `pages` mode；真实缩略图、选择/多选、拖拽、删除、旋转、撤销和 execute 导出已接入，产物已重开解析 | 页面剪贴板、真实尺寸标签和更多异常态 |
-| RightPanel | mode-driven 容器；文档摘要、OCR 状态/页码范围和 shape-style 已接真实数据/state/controller | 其余右栏 surface 与异常态仍需逐项验收；bookmarks 属于 L5a，不再误列到 RightPanel |
-| Search/Annotate | 搜索业务已接线；形状批注完成右栏、overlay、sidecar、PDF writer 和重开闭环 | 其余批注辅助命令、参考视觉和异常态仍不完整 |
-| Forms/Export/OCR | 有独立业务模块和部分真实输出 | 不能从“底座存在”推导完整工作流或视觉完成 |
-| Validation | typecheck/test/build + Playwright 真实交互 + PDF 产物重开解析 + OCR 真 pipeline；73 项 measured 门禁继续保留 | accepted-golden image diff 为可选视觉优化；仍缺部分 surface/异常态 |
+| Shell | L2/L3/L4 与多个 workflow 已存在 | `ADAPT`：隐藏 Tab/L4/高级 workflow，重组为单文档 Toolbar + Read Sidebar/Search + Status |
+| Read | PDF.js 第一页 canvas/文字层可在 Chromium 产物渲染 | `REPLACE/ADAPT`：连续空间与旋转几何替换；安全加载、渲染取消等可证服务保留；见 ISS-RDR-01～03 |
+| Sidebar | 缩略图、大纲、书签及多个 panel 已存在 | `ADAPT`：第一阶段只接缩略图/大纲/可选书签；annotations/OCR 等标记与 panel 冻结 |
+| Edit / Page management | 独立 mode、页面操作和部分 bytes 引擎存在 | `FROZEN`：不进入第一阶段 Shell；以后按用户反馈重新做 round-trip 验收 |
+| RightPanel | summary、OCR、shape、签名、图章、搜索等状态混合 | `ADAPT/FROZEN`：第一阶段只允许 SearchSession，其他 surface 不挂载 |
+| Search | 内存索引、结果列表和高亮模块存在 | `ADAPT`：接逐页文字状态和统一 navigation contract，补跨 item/取消/未渲染页跳转 |
+| Annotation / Forms / Export / OCR | sidecar、writer、bridge 与部分真实 bytes 输出存在 | `FROZEN`：不进入第一阶段；存在模块不等于可用，恢复时逐项分类和真机验证 |
+| Validation | typecheck/test/build、第一页渲染/文字选择/搜索/DPR 的 Chromium 门禁存在 | `REPLACE/EXPAND`：增加末页、旋转、混合页、A→B 替换、关闭释放及 WKWebView dogfood |
 
 逐组件等级与 placeholder 以 `docs/reference/pdf-expert/implementation-map.md` 为准。
 
 ### 不变量与待量测项
 
 - 当前代码不变量：L5a → L5c → L5b，中央列始终是弹性列。
-- 目标不变量：`edit` 与 `pages` 是独立状态；`T 编辑` 不得进入页面卡片网格。
+- 第一阶段目标不变量：生产 App 只有一个 DocumentSession；Tab/edit/pages/annotate/forms/export/OCR 不挂载。
 - 页面管理网格必须响应式且使用真实缩略图；当前 1280px measured 状态为五卡同排，未量测断点不得解释为全局固定五列。
 - 已量测：`1280×832` 参考窗口、L2/L3/L4 高度、outline/search/shape 栏宽与页面卡片近似尺寸；待 M1 复核或补量测：accepted-golden crop 一致性、页面卡片断点、其他面板、字体、颜色、图标和动画。
-- 架构变更不得先于证据校准；下一步顺序由 `docs/TASKS.md` ISS-NEW-M 定义。
+- 架构变更必须先写资产分类和失败证据；下一步顺序由 `docs/TASKS.md` 的 2026-08-29 单文档活跃区定义，ISS-NEW-M 只作历史来源。
 
 ## 文档健康监控（doc-curator）
 

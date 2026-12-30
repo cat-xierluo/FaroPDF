@@ -1,22 +1,28 @@
 :root {
-  --bg: #eef1f3;
-  --surface: #fbfcfd;
-  --surface-soft: #f6f8f9;
+  --bg: #e4ebf6;
+  --surface: #f9fbff;
+  --surface-soft: #eef3fc;
   --surface-strong: #ffffff;
   --paper: #ffffff;
-  --border: #d7dde2;
-  --border-strong: #b7c1c9;
-  --fg: #182026;
-  --muted: #66717a;
-  --accent: #276f76;
-  --accent-soft: #d9eef0;
-  --selection: #55a3f8;
+  --border: #d7e1f0;
+  --border-strong: #bdcce3;
+  --fg: #132541;
+  --muted: #50647f;
+  --accent: #194de0;
+  --accent-soft: #e3ecff;
+  --selection: #6397f5;
+  --on-accent: #fff;
+  --matrix-dot: rgb(25 77 224 / 17%);
+  --matrix-faint: rgb(25 77 224 / 11%);
+  --matrix-grid: radial-gradient(circle, var(--matrix-dot) 0.75px, transparent 1px) center / 6px 6px;
+  --matrix-grip: radial-gradient(circle, currentColor 1.15px, transparent 1.45px) center / 4px 4px;
+  --number-face: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
   --highlight: #f6d66f;
   --danger: #a83f3f;
   --warning-bg: #fff8df;
   --warning-border: #efd796;
   --warning-fg: #5f4b00;
-  --page-chrome: #f6f7f8;
+  --page-chrome: #f9fbff;
 
   /* ISS-QA-05：侧栏 utility panel 统一 token（背景 / 内边距 / 标题 / 分隔线）。
      各 panel（书签 / 大纲 / 批注列表 / 缩略图 / 视图设置）复用同一组值，
@@ -43,29 +49,39 @@
 }
 
 :root[data-theme="dark"] {
-  --bg: #141414;
-  --surface: #2d2d2d;
-  --surface-soft: #383838;
-  --surface-strong: #3a3a3a;
+  --bg: #0e1626;
+  --surface: #182338;
+  --surface-soft: #1e2b44;
+  --surface-strong: #223351;
   --paper: #ffffff;
-  --border: #474747;
-  --border-strong: #666666;
-  --fg: #f2f2f2;
-  --muted: #b7b7b7;
-  --accent: #55a3f8;
-  --accent-soft: #294d6b;
-  --selection: #55a3f8;
+  --border: #304260;
+  --border-strong: #476183;
+  --fg: #e8f0ff;
+  --muted: #adc1df;
+  --accent: #8cb5ff;
+  --accent-soft: #253f69;
+  --selection: #73abff;
+  --on-accent: #0c1b3b;
+  --matrix-dot: rgb(140 181 255 / 19%);
+  --matrix-faint: rgb(140 181 255 / 12%);
   --highlight: #e4c75f;
   --danger: #e07676;
   --warning-bg: #3a321d;
   --warning-border: #8a742b;
   --warning-fg: #f2d37a;
-  --page-chrome: #141414;
+  --page-chrome: #111c30;
   color-scheme: dark;
 }
 
 * {
   box-sizing: border-box;
+}
+
+.matrix-icon {
+  display: inline-block;
+  flex: none;
+  pointer-events: none;
+  vertical-align: middle;
 }
 
 body {
@@ -1608,6 +1624,10 @@ select.zoom-control {
 
 .reader__viewport {
   display: flex;
+  /* 对齐由 ReaderCanvas 内联控制（ISS-RDR-02）：页面宽于视口时退化为
+     flex-start——左缘可达、横向滚动承载宽页（旋转 90/270 / 高倍缩放不
+     负向横移）。CSS `safe center` 在 Chromium flexbox 不可用（仅 grid），
+     故用 JS 判定切换。 */
   justify-content: center;
   min-height: 100%;
   padding: 10px 28px 28px;
@@ -1920,10 +1940,32 @@ select.zoom-control {
   forced-color-adjust: none;
   transform-origin: 0 0;
   z-index: 1;
+  /* pdf.js setLayerDimensions 写 width/height 用 round(down, …, var(--scale-round-x/y))；
+     两个粒度变量必须显式提供，否则该表达式整体失效、容器回退 inset:0 的旋转盒尺寸，
+     span 的百分比定位（基于未旋转 rawDims）会横向错位。 */
+  --scale-round-x: 1px;
+  --scale-round-y: 1px;
   /* 显式声明（ISS-QA-24）：user-select:auto 在祖先为 none 时按规范计算为 none，
    * 显式 text 永远生效——消除宿主全局样式 / WKWebView 继承差异导致选不中。 */
   -webkit-user-select: text;
   user-select: text;
+}
+
+/* ── ISS-RDR-02：文字层随阅读旋转 ─────────────────────────────────────────
+ * pdf.js v6 TextLayer 的 span left/top 永远按未旋转 rawDims 的百分比写入，
+ * 旋转由容器上的 data-main-rotation 属性 + 官方 viewer 的这三条 CSS 规则完成
+ * （transform-origin:0 0，先 translate 后 rotate；映射恰为 (x,y)→(H−y,x)
+ * 等四档顺时针旋转变换，与 canvas 的 rotated viewport 同域）。 */
+.pdf-text-layer[data-main-rotation="90"] {
+  transform: rotate(90deg) translateY(-100%);
+}
+
+.pdf-text-layer[data-main-rotation="180"] {
+  transform: rotate(180deg) translate(-100%, -100%);
+}
+
+.pdf-text-layer[data-main-rotation="270"] {
+  transform: rotate(270deg) translateX(-100%);
 }
 
 .pdf-text-layer :is(span, br) {
@@ -1935,6 +1977,17 @@ select.zoom-control {
   -webkit-user-select: text;
   user-select: text;
 }
+
+/* PDF.js 6 逐行提供字高、压缩和方向。选区需贴合原字形，不能继承壳层字号。 */
+.pdf-text-layer span:not(.markedContent) {
+  font-size: calc(var(--font-height, 1em) * var(--total-scale-factor, 1) * var(--min-font-size, 1));
+  transform: rotate(var(--rotate, 0deg)) scaleX(var(--scale-x, 1)) scale(calc(1 / var(--min-font-size, 1)));
+  word-spacing: normal;
+  letter-spacing: normal;
+}
+
+.pdf-text-layer .markedContent { display: contents; }
+.pdf-text-layer [role="img"] { -webkit-user-select: none; user-select: none; }
 
 .pdf-text-layer ::selection {
   background: color-mix(in srgb, var(--selection) 35%, transparent);

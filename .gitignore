@@ -57,11 +57,8 @@ tests/fixtures/ocr/*.bak
 .codex/
 .worktree-info/
 
-# 排查临时文件(audit-screenshots / dev-server log 等)
-tmp/audit-screenshots/
-tmp/verification/
-tmp/dev-server.log
-tmp/*.log
+# 排查 / QA 临时目录(audit-screenshots、qa02-evidence、verification、日志等)
+tmp/
 
 # Playwright MCP log 目录
 .playwright-mcp/

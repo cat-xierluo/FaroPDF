@@ -46,6 +46,8 @@ function mockLoadedPdf({
       textLayerStatus,
     },
     getPageViewport: vi.fn(),
+    getAllPageViewports: vi.fn(async () =>
+      pages.map((_, pageIndex) => ({ pageIndex, width: 612, height: 792, rotation: 0 as const, scale: 1 }))),
     getPageText,
     getRawTextContent: vi.fn(async () => null),
     renderPageToCanvas: vi.fn(async () => undefined),
@@ -81,8 +83,10 @@ describe("search UI integration", () => {
     });
     await user.upload(screen.getByLabelText("选择本地 PDF 文件"), file);
 
-    await waitFor(() => expect(loadPdfFromFile).toHaveBeenCalledWith(file));
-    expect(getPageText).not.toHaveBeenCalled();
+    await waitFor(() => expect(loadPdfFromFile).toHaveBeenCalledWith(file, undefined, expect.objectContaining({ signal: expect.any(AbortSignal) })));
+    // ISS-RDR-03：打开后 reader 侧逐页探测文字层（pageTextLayers），getPageText
+    // 不再「只在搜索时」被调用；搜索会话独立建索引（复用同一 readPageText mock）。
+    await waitFor(() => expect(getPageText).toHaveBeenCalledTimes(3));
 
     await user.type(screen.getByRole("searchbox", { name: "全文搜索" }), "合同");
 
@@ -118,7 +122,7 @@ describe("search UI integration", () => {
     await user.type(screen.getByRole("searchbox", { name: "全文搜索" }), "案号");
 
     expect(await screen.findByText("当前 PDF 缺少可搜索文字层，建议先进行 OCR 后再搜索。")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "转到 OCR" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "转到 OCR" })).not.toBeInTheDocument();
   });
 
   test("resets search state when switching same-page PDFs without fingerprints", async () => {
@@ -151,6 +155,7 @@ describe("search UI integration", () => {
       rotation: 0 as const,
       scale: 1,
     })),
+    getAllPageViewports: vi.fn(async () => [{ pageIndex: 0, width: 612, height: 792, rotation: 0 as const, scale: 1 }]),
     getPageText: firstGetPageText,
     getRawTextContent: vi.fn(async () => null),
     renderPageToCanvas: vi.fn(async () => undefined),
@@ -169,8 +174,10 @@ describe("search UI integration", () => {
     await user.type(screen.getByRole("searchbox", { name: "全文搜索" }), "Alpha");
     await waitFor(() => expect(firstGetPageText).toHaveBeenCalled());
 
-    await user.upload(fileInput, new File([new Uint8Array([2])], "second.pdf", { type: "application/pdf" }));
+    // 首次载入后阅读会话重建，换卷必须操作当前工具栏的输入框。
+    await user.upload(screen.getByLabelText("选择本地 PDF 文件"), new File([new Uint8Array([2])], "second.pdf", { type: "application/pdf" }));
     expect(await screen.findAllByText("second.pdf")).not.toHaveLength(0);
+    expect(loadPdfFromFile).toHaveBeenCalledTimes(2);
     await waitFor(() => expect(screen.getByRole("searchbox", { name: "全文搜索" })).toHaveValue(""));
 
     await act(async () => {
@@ -181,6 +188,8 @@ describe("search UI integration", () => {
     expect(screen.getByRole("searchbox", { name: "全文搜索" })).toHaveValue("");
     expect(screen.queryByText(/命中 \d+ 处/)).not.toBeInTheDocument();
     expect(screen.queryByText(/Alpha snippet/)).not.toBeInTheDocument();
+    // ISS-RDR-03：reader 侧对新文档也会做逐页文字层探测（pageTextLayers），
+    // 但搜索会话仍不自动建索引（无 query）——secondGetPageText 哨兵保持零调用。
     expect(secondGetPageText).not.toHaveBeenCalled();
   });
 });

@@ -7,15 +7,14 @@
  * activeFormController.ts 提供。
  */
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { ReaderController } from "../reader";
 import type {
   PdfFormOperation,
   PdfFormState,
   PdfSignatureImageType,
 } from "../../shared/pdf/form";
-import { createPdfOperationEngine } from "../export/pdfOperationEngine";
-import { createFormService, type FormService } from "./formService";
+import type { FormService } from "./formService";
 
 export type FormPanelMode = "none" | "fill" | "sign";
 
@@ -73,11 +72,20 @@ export interface UseFormControllerOptions {
 }
 
 export function useFormController(reader: ReaderController, options: UseFormControllerOptions = {}): FormController {
-  const fallbackService = useMemo<FormService>(
-    () => createFormService({ engine: createPdfOperationEngine() }),
-    [],
-  );
-  const service = options.service ?? fallbackService;
+  // ISS-CORE-01（DEC-203 冻结面，2026-08-30）：表单字段读写 / 签名 / 扁平化是
+  // 冻结写入功能——service 底层的 pdf-lib 引擎链不再在 AppShell mount 时 eager
+  // 创建，首次执行任一表单动作时才 dynamic import 并缓存实例。测试注入的
+  // options.service 路径不变；行为（字段读写结果、导出时机）与原先一致。
+  const fallbackServiceRef = useRef<FormService | null>(null);
+  const ensureService = useCallback(async (): Promise<FormService> => {
+    if (!fallbackServiceRef.current) {
+      // ISS-CORE-01：经 writerGate 单一 lazy 入口加载（pdf-lib 只被一个
+      // dynamic chunk 持有，避免被 Rollup 上提回首屏 entry）。
+      const { createEngine, createForms } = await import("../export/writerGate");
+      fallbackServiceRef.current = createForms({ engine: createEngine() });
+    }
+    return fallbackServiceRef.current;
+  }, []);
 
   const [formState, setFormState] = useState<PdfFormState | null>(null);
   const [loading, setLoading] = useState(false);
@@ -138,6 +146,7 @@ export function useFormController(reader: ReaderController, options: UseFormCont
       setErrorMessage("尚未打开 PDF，无法读取表单字段。");
       return;
     }
+    const service = options.service ?? (await ensureService());
     setLoading(true);
     setErrorMessage(null);
     setSuccessMessage(null);
@@ -154,7 +163,7 @@ export function useFormController(reader: ReaderController, options: UseFormCont
     } finally {
       setLoading(false);
     }
-  }, [getWorkingBytes, service]);
+  }, [ensureService, getWorkingBytes, options.service]);
 
   const openPanel = useCallback(
     (mode: Exclude<FormPanelMode, "none">) => {
@@ -209,6 +218,7 @@ export function useFormController(reader: ReaderController, options: UseFormCont
       setErrorMessage("尚未打开 PDF，无法填写字段。");
       return;
     }
+    const service = options.service ?? (await ensureService());
     setLoading(true);
     setErrorMessage(null);
     setSuccessMessage(null);
@@ -225,7 +235,7 @@ export function useFormController(reader: ReaderController, options: UseFormCont
     } finally {
       setLoading(false);
     }
-  }, [draftValue, getWorkingBytes, reader.getCurrentFileName, reader.saveUpdatedBytes, selectedFieldId, service, updateWorkingBytes]);
+  }, [draftValue, ensureService, getWorkingBytes, options.service, reader.getCurrentFileName, reader.saveUpdatedBytes, selectedFieldId, updateWorkingBytes]);
 
   const applySignature = useCallback(async () => {
     if (!selectedFieldId) {
@@ -241,6 +251,7 @@ export function useFormController(reader: ReaderController, options: UseFormCont
       setErrorMessage("尚未打开 PDF，无法签名。");
       return;
     }
+    const service = options.service ?? (await ensureService());
     setLoading(true);
     setErrorMessage(null);
     setSuccessMessage(null);
@@ -260,7 +271,7 @@ export function useFormController(reader: ReaderController, options: UseFormCont
     } finally {
       setLoading(false);
     }
-  }, [getWorkingBytes, reader.getCurrentFileName, reader.saveUpdatedBytes, selectedFieldId, service, signatureImageBytes, signatureImageType, updateWorkingBytes]);
+  }, [ensureService, getWorkingBytes, options.service, reader.getCurrentFileName, reader.saveUpdatedBytes, selectedFieldId, signatureImageBytes, signatureImageType, updateWorkingBytes]);
 
   const applyBatchAndSave = useCallback(
     async (operations: PdfFormOperation[], suggestedSuffix: string) => {
@@ -273,6 +284,7 @@ export function useFormController(reader: ReaderController, options: UseFormCont
         setErrorMessage("批量操作至少需要一条 operation。");
         return;
       }
+      const service = options.service ?? (await ensureService());
       setLoading(true);
       setErrorMessage(null);
       setSuccessMessage(null);
@@ -299,7 +311,7 @@ export function useFormController(reader: ReaderController, options: UseFormCont
         setLoading(false);
       }
     },
-    [getWorkingBytes, reader.getCurrentFileName, reader.saveUpdatedBytes, service, updateWorkingBytes],
+    [ensureService, getWorkingBytes, options.service, reader.getCurrentFileName, reader.saveUpdatedBytes, updateWorkingBytes],
   );
 
   const flattenAndSave = useCallback(async () => {
@@ -308,6 +320,7 @@ export function useFormController(reader: ReaderController, options: UseFormCont
       setErrorMessage("尚未打开 PDF，无法扁平化。");
       return;
     }
+    const service = options.service ?? (await ensureService());
     setLoading(true);
     setErrorMessage(null);
     setSuccessMessage(null);
@@ -323,7 +336,7 @@ export function useFormController(reader: ReaderController, options: UseFormCont
     } finally {
       setLoading(false);
     }
-  }, [getWorkingBytes, reader.getCurrentFileName, reader.saveUpdatedBytes, service, updateWorkingBytes]);
+  }, [ensureService, getWorkingBytes, options.service, reader.getCurrentFileName, reader.saveUpdatedBytes, updateWorkingBytes]);
 
   const clearMessages = useCallback(() => {
     setErrorMessage(null);

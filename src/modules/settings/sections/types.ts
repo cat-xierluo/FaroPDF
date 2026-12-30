@@ -1,6 +1,6 @@
 import type { AppSettings } from "../../../shared/settings/types";
 
-/** 设置页左侧导航 5 个 section id。 */
+/** OCR id 保留给冻结代码兼容；第一阶段生产导航不暴露该 section。 */
 export type SectionId = "general" | "reader" | "ocr" | "shortcuts" | "about";
 
 export interface SectionDescriptor {
@@ -12,12 +12,11 @@ export interface SectionDescriptor {
 export const SECTION_LIST: ReadonlyArray<SectionDescriptor> = [
   { id: "general", label: "常规" },
   { id: "reader", label: "阅读" },
-  { id: "ocr", label: "OCR provider" },
   { id: "shortcuts", label: "快捷键" },
   { id: "about", label: "关于" },
 ];
 
-/** 窄屏顶部 tab 形式：返回 SECTION_LIST 中前 5 个，按现有顺序渲染。 */
+/** 窄屏顶部 tab 形式：与第一阶段可见导航保持一致。 */
 export const TOP_TAB_LIST: ReadonlyArray<SectionDescriptor> = SECTION_LIST;
 
 /** section 组件统一 props：当前 AppSettings 草稿 + 必填的变更回调。

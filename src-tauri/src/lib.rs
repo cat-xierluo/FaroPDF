@@ -17,6 +17,7 @@ mod ocr_credentials;
 mod ocr_dispatch;
 mod ocr_queue;
 mod ocr_text_extract;
+mod review_copy;
 mod scan_preprocess;
 mod update_fallback;
 mod util;
@@ -49,7 +50,7 @@ struct NativeMenuCommandPayload<'a> {
 /// 后 emit 到前端的 payload。前端 `App.tsx` 顶层 `listen("faropdf://file-drop")` 消费。
 #[derive(Clone, Serialize)]
 struct FileDropPayload {
-    path: String,
+    paths: Vec<String>,
 }
 
 #[derive(Debug, Serialize)]
@@ -61,6 +62,8 @@ struct NativePdfFileResponse {
 
 /// ISS-NEW-F 第 2 步（2026-06-22）：tab drag detach 创建新窗口入口（IPC 公开）。
 /// 文档句柄表（多窗口共享同一文档状态）留 v0.2 占位：当前仅开空新窗口。
+/// 【FROZEN · ISS-RDR-04】菜单项「新建窗口」已不再注册、前端不再 invoke；command
+/// 保留冻结供 ISS-DOC-02 重新评估（DEC-203 单文档第一阶段隐藏多窗口入口）。
 #[tauri::command]
 fn create_faropdf_window(app_handle: AppHandle) -> tauri::Result<String> {
     let suffix = SystemTime::now()
@@ -891,13 +894,20 @@ pub fn run() {
             ))));
 
             // ISS-032 / ISS-039: macOS 菜单栏中文化，并把深层命令桥接到前端 command model。
+            // ISS-RDR-04（DEC-203 单文档第一阶段）：「新建窗口」菜单项不再注册——
+            // 多窗口/detach 入口从第一版隐藏（create_faropdf_window command 保留冻结，
+            // 供 ISS-DOC-02 重新评估）。
+            // CORE-01 冻结边界（2026-08-30，引用 DEC-203 第一版范围）：原生菜单整域隐藏冻结 surface——
+            // 整体移除「批注」「扫描」「编辑 PDF」「工具」4 个 submenu，及「文件」菜单的「另存为…」
+            // （ISS-OUT-01 冻结导出链）。仅隐藏入口：前端 command model、后端 command 定义与能力全部
+            // 保留；ISS-DOC-02 / OUT-01 恢复时按 git 历史（本注释所在 commit 的父提交）把对应
+            // SubmenuBuilder 块与 event handler arm 原样加回即可。
             let menu = MenuBuilder::new(app)
                 .item(&SubmenuBuilder::new(app, "文件")
-                    .text("file-new-window", "新建窗口")
                     .text("file-open", "打开…")
                     .separator()
-                    .text("file-save-as", "另存为…")
-                    .separator()
+                    // CORE-01 冻结边界：原此处注册「另存为…」（file-save-as，ISS-OUT-01 冻结导出链），
+                    // 入口隐藏、export 能力保留，恢复时见上方冻结边界说明。
                     // ISS-QA-06：原生菜单补「设置…」入口，emit settings-open → 前端 nativeMenuBridge 打开 SettingsPanel。
                     .text("settings-open", "设置…")
                     .separator()
@@ -912,65 +922,8 @@ pub fn run() {
                     .paste()
                     .select_all()
                     .build()?)
-                // ISS-NEW-D 阶段 1（2026-06-22）：macOS 批注菜单（8 工具 + 形状 submenu 6 形状）。
-                // command id 与 src/shared/app/commands.ts 一一对应，全部 native-menu only。
-                .item(&SubmenuBuilder::new(app, "批注")
-                    .text("annotation-highlight", "高亮")
-                    .text("annotation-underline", "下划线")
-                    .text("annotation-strikeout", "删除线")
-                    .separator()
-                    .text("annotation-text", "文本")
-                    .text("annotation-pen", "笔")
-                    .text("annotation-eraser", "橡皮擦")
-                    .text("annotation-note", "便签")
-                    .separator()
-                    // 形状 submenu（6 形状：矩形/椭圆/箭头/双向/直线/铅笔）。
-                    .item(&SubmenuBuilder::new(app, "形状")
-                        .text("annotation-shape-rectangle", "矩形")
-                        .text("annotation-shape-ellipse", "椭圆")
-                        .text("annotation-shape-arrow", "箭头")
-                        .text("annotation-shape-double-arrow", "双向箭头")
-                        .text("annotation-shape-line", "直线")
-                        .text("annotation-shape-pen", "铅笔")
-                        .build()?)
-                    .separator()
-                    // ISS-NEW-D 阶段 2（2026-06-22）：批注菜单补 9 辅助 command。
-                    .text("annotation-add-link", "链接")
-                    .text("annotation-outline", "内容表")
-                    .separator()
-                    .text("annotation-delete", "删除")
-                    .text("annotation-delete-all", "删除全部")
-                    .separator()
-                    .text("annotation-jump-to", "跳到批注")
-                    .text("annotation-previous", "上一项")
-                    .text("annotation-next", "下一项")
-                    .separator()
-                    .text("annotation-collapse-all", "全部折叠")
-                    .text("annotation-expand-all", "全部展开")
-                    .build()?)
-                // ISS-NEW-D 阶段 1（2026-06-22）：macOS 扫描菜单。
-                // 增强扫描 4 档质量 submenu（原始/标准/高级/自定义）+ 扫描至可搜索 + OCR 文字 + 调整为可搜索 + 增强所有扫描页。
-                .item(&SubmenuBuilder::new(app, "扫描")
-                    .item(&SubmenuBuilder::new(app, "增强扫描")
-                        .text("ocr-quality-original", "原始")
-                        .text("ocr-quality-standard", "标准")
-                        .text("ocr-quality-advanced", "高级")
-                        .text("ocr-quality-custom", "自定义")
-                        .build()?)
-                    .text("ocr-scan-to-searchable", "扫描至可搜索")
-                    .text("ocr-recognize-text", "OCR 文字")
-                    .text("ocr-make-searchable", "调整为可搜索")
-                    .separator()
-                    .text("ocr-enhance-all", "增强所有扫描页")
-                    .build()?)
-                // ISS-NEW-D 阶段 1（2026-06-22）：macOS 编辑 PDF 菜单（5 动作：编辑 / 添加图像 / 添加链接 / 添加文字 / 隐藏）。
-                .item(&SubmenuBuilder::new(app, "编辑 PDF")
-                    .text("pdf-edit-content", "编辑")
-                    .text("pdf-add-image", "添加图像")
-                    .text("pdf-add-link", "添加链接")
-                    .text("pdf-add-text", "添加文字")
-                    .text("pdf-redact", "隐藏")
-                    .build()?)
+                // CORE-01 冻结边界：原「批注」「扫描」「编辑 PDF」3 个 submenu 在此整域隐藏
+                // （annotation-* / ocr-* / pdf-* 全部 command id，见上方冻结边界说明）。
                 // ISS-NEW-D 阶段 1（2026-06-22）：macOS 前往菜单（首页 / 末页 / 上一页 / 下一页 / 历史 submenu / 返回）。
                 .item(&SubmenuBuilder::new(app, "前往")
                     .text("go-first-page", "首页")
@@ -989,57 +942,28 @@ pub fn run() {
                     .text("go-back", "返回")
                     .build()?)
                 .item(&SubmenuBuilder::new(app, "视图")
-                    .text("view-summary", "文档摘要")
-                    .text("view-pages", "页面管理")
-                    .text("view-settings", "视图设置")
+                    .text("view-summary", "缩略图与大纲")
+                    .text("view-settings", "阅读设置")
                     .separator()
-                    // ISS-NEW-H：缩放 submenu（5 项），id 与 src/shared/app/commands.ts 一一对应。
+                    // 第一阶段只注册已接通的阅读缩放，不显示占位工具。
                     .item(&SubmenuBuilder::new(app, "缩放")
                         .text("view-zoom-in", "放大")
                         .text("view-zoom-out", "缩小")
                         .separator()
                         .text("view-actual-size", "实际大小")
                         .text("view-fit-page", "适合页面")
-                        .separator()
-                        .text("view-zoom-tool", "缩放工具")
-                        .build()?)
-                    // ISS-NEW-H：缩略图 submenu（2 项，单列 / 双列 → setViewMode）。
-                    .item(&SubmenuBuilder::new(app, "缩略图")
-                        .text("view-thumbnails-single", "单列")
-                        .text("view-thumbnails-double", "双列")
                         .build()?)
                     .separator()
-                    // ISS-NEW-H：3 顶层命令（占位 + 反馈）。
-                    .text("view-go-current-page", "跳到当前页")
-                    .text("view-reload", "重新载入")
-                    .text("view-add-bookmark", "添加书签")
-                    .separator()
-                    // ISS-NEW-H 第 3 阶段（2026-06-23）：视图菜单 7 项补（滚动 / 翻页 / 工具栏 / 左侧边栏 / 适合屏幕 / 实际全屏）。
-                    .text("view-scroll-mode", "滚动模式")
-                    .text("view-page-mode", "翻页模式")
-                    .separator()
-                    .text("view-toolbar-toggle", "工具栏")
-                    .text("view-sidebar-toggle", "左侧边栏")
-                    .separator()
-                    .text("view-fit-screen", "适合屏幕")
+                    .text("view-scroll-mode", "连续阅读")
+                    .text("view-page-mode", "单页阅读")
                     .text("view-fullscreen", "全屏")
                     .build()?)
-                .item(&SubmenuBuilder::new(app, "工具")
-                    .text("export-page-number", "添加页码…")
-                    .text("export-bates", "Bates 编号…")
-                    .text("export-header-footer", "页眉页脚…")
-                    .separator()
-                    .text("export-watermark-text", "文字水印")
-                    .text("export-watermark-image", "图片水印")
-                    .text("export-compress", "压缩…")
-                    .separator()
-                    .text("annotations-flatten", "批注扁平化")
-                    .text("forms-flatten", "表单扁平化")
-                    .build()?)
+                // CORE-01 冻结边界：原「工具」submenu 在此整域隐藏（export-* / annotations-flatten /
+                // forms-flatten 全部 command id，见上方冻结边界说明）。
                 .item(&SubmenuBuilder::new(app, "窗口")
                     .minimize()
                     .separator()
-                    .close_window()
+                    // 主窗口仍可通过文件菜单关闭，⌘W 由前台文档会话处理。
                     .build()?)
                 .item(&SubmenuBuilder::new(app, "帮助")
                     .text("help-about", "关于 FaroPDF")
@@ -1061,65 +985,17 @@ pub fn run() {
                             }
                         }
                     }
-                    "file-new-window" => {
-                        let _ = create_faropdf_window(app_handle.clone());
-                    }
                     "file-open"
-                    | "file-save-as"
                     | "settings-open"
                     | "view-summary"
-                    | "view-pages"
                     | "view-settings"
                     | "view-zoom-in"
                     | "view-zoom-out"
                     | "view-actual-size"
                     | "view-fit-page"
-                    | "view-zoom-tool"
-                    | "view-thumbnails-single"
-                    | "view-thumbnails-double"
-                    | "view-go-current-page"
-                    | "view-reload"
-                    | "view-add-bookmark"
                     | "view-scroll-mode"
                     | "view-page-mode"
-                    | "view-toolbar-toggle"
-                    | "view-sidebar-toggle"
-                    | "view-fit-screen"
-                    | "annotation-highlight"
-                    | "annotation-underline"
-                    | "annotation-strikeout"
-                    | "annotation-text"
-                    | "annotation-pen"
-                    | "annotation-eraser"
-                    | "annotation-note"
-                    | "annotation-shape-rectangle"
-                    | "annotation-shape-ellipse"
-                    | "annotation-shape-arrow"
-                    | "annotation-shape-double-arrow"
-                    | "annotation-shape-line"
-                    | "annotation-shape-pen"
-                    | "annotation-add-link"
-                    | "annotation-outline"
-                    | "annotation-delete"
-                    | "annotation-delete-all"
-                    | "annotation-jump-to"
-                    | "annotation-previous"
-                    | "annotation-next"
-                    | "annotation-collapse-all"
-                    | "annotation-expand-all"
-                    | "ocr-quality-original"
-                    | "ocr-quality-standard"
-                    | "ocr-quality-advanced"
-                    | "ocr-quality-custom"
-                    | "ocr-scan-to-searchable"
-                    | "ocr-recognize-text"
-                    | "ocr-make-searchable"
-                    | "ocr-enhance-all"
-                    | "pdf-edit-content"
-                    | "pdf-add-image"
-                    | "pdf-add-link"
-                    | "pdf-add-text"
-                    | "pdf-redact"
+                    // CORE-01 冻结边界：原 annotation-* / ocr-* / pdf-* arm 在此隐藏（菜单项已移除）。
                     | "go-first-page"
                     | "go-last-page"
                     | "go-previous-page"
@@ -1130,14 +1006,7 @@ pub fn run() {
                     | "go-history-4"
                     | "go-history-5"
                     | "go-back"
-                    | "export-page-number"
-                    | "export-bates"
-                    | "export-header-footer"
-                    | "export-watermark-text"
-                    | "export-watermark-image"
-                    | "export-compress"
-                    | "annotations-flatten"
-                    | "forms-flatten"
+                    // CORE-01 冻结边界：原 export-* / annotations-flatten / forms-flatten arm 在此隐藏。
                     | "help-about" => {
                         let _ = app_handle.emit("faropdf://command", NativeMenuCommandPayload {
                             id: command_id,
@@ -1151,22 +1020,23 @@ pub fn run() {
         })
         // ISS-QA-01：系统 Finder 拖入 PDF 打开。
         // Tauri v2 webview 中系统文件拖拽不进入 HTML5 `dataTransfer.files`，必须由 Rust 监听
-        // `WindowEvent::DragDrop`，过滤首个 `.pdf` 后 emit `faropdf://file-drop`（payload { path }）
+        // `WindowEvent::DragDrop`，按原顺序发送全部 PDF 路径
         // 给前端。前端 `App.tsx` 顶层 listen 后走「路径 → read_pdf_file_from_path → openNativeFile」。
         // 仅处理 `Drop`；`Enter`/`Over`/`Leave` 忽略。emit_to 限定到接收拖拽的窗口（多窗口不串扰）。
         .on_window_event(|window, event| {
             if let tauri::WindowEvent::DragDrop(drag_event) = event {
                 if let tauri::DragDropEvent::Drop { paths, .. } = drag_event {
-                    let pdf_path = paths.iter().find(|p| {
-                        p.extension()
-                            .and_then(|ext| ext.to_str())
-                            .map(|ext| ext.eq_ignore_ascii_case("pdf"))
-                            .unwrap_or(false)
-                    });
-                    if let Some(path) = pdf_path {
-                        let payload = FileDropPayload {
-                            path: path.to_string_lossy().to_string(),
-                        };
+                    let paths: Vec<String> = paths
+                        .iter()
+                        .filter(|p| {
+                            p.extension()
+                                .and_then(|ext| ext.to_str())
+                                .is_some_and(|ext| ext.eq_ignore_ascii_case("pdf"))
+                        })
+                        .map(|p| p.to_string_lossy().into_owned())
+                        .collect();
+                    if !paths.is_empty() {
+                        let payload = FileDropPayload { paths };
                         let _ = window.emit_to(
                             tauri::EventTarget::labeled(window.label().to_string()),
                             "faropdf://file-drop",
@@ -1180,6 +1050,7 @@ pub fn run() {
             read_app_settings,
             write_app_settings,
             read_pdf_file_from_path,
+            review_copy::save_review_copy,
             create_faropdf_window,
             start_scan_preprocess_job,
             list_scan_preprocess_jobs,

@@ -1,5 +1,5 @@
 import { useRef, useState, type ChangeEvent, type CSSProperties, type DragEvent, type FormEvent } from "react";
-import { AlertTriangle, Lock } from "lucide-react";
+import { AlertTriangle, Lock } from "./MatrixIcons";
 import { useI18n } from "../../shared/i18n/useI18n";
 import "./ReaderErrorScreen.css";
 
@@ -14,16 +14,22 @@ import "./ReaderErrorScreen.css";
  *    「重新选择文件」入口（隐藏 file input + 拖拽 drop），复用 WelcomeScreen 的 file input 模式。
  */
 export interface ReaderErrorScreenProps {
+  onChooseFile?: () => void;
   /** 归一化后的中文错误文案（来自 `friendlyMessageForCode(normalizeError(error))`）。 */
   errorMessage: string;
-  /** 用户通过「重新选择文件」按钮 / drop zone 选中或拖入文件时回调，接回 reader.openFile。 */
-  onOpenFile?: (file: File) => void | Promise<void>;
+  /** 用户通过「重新选择文件」按钮 / drop zone 选中或拖入文件时回调，接回 open 命令。 */
+  onOpenFile?: (file: File) => void | Promise<unknown>;
   /** 加密 PDF 进入「等待密码」态；存在时渲染密码输入框而非错误文案。 */
   passwordChallenge?: { reason: number };
   /** 用户提交密码时回调，接回 reader.submitPassword（带密码重试加载）。 */
-  onSubmitPassword?: (password: string) => void | Promise<void>;
+  onSubmitPassword?: (password: string) => void | Promise<unknown>;
   /** 用户取消密码输入时回调，接回 reader.cancelPassword（回到错误态）。 */
   onCancelPassword?: () => void;
+  /**
+   * ISS-RDR-05：失败来源是最近文件时的「从最近移除」回调——移除失效条目
+   * 并回 Welcome（错误仍可经「重新选择文件」恢复，二者共存）。
+   */
+  onRemoveFromRecent?: () => void;
 }
 
 const fileInputStyle: CSSProperties = {
@@ -34,11 +40,13 @@ const fileInputStyle: CSSProperties = {
 };
 
 export function ReaderErrorScreen({
+  onChooseFile,
   errorMessage,
   onOpenFile,
   passwordChallenge,
   onSubmitPassword,
   onCancelPassword,
+  onRemoveFromRecent,
 }: ReaderErrorScreenProps) {
   const dict = useI18n();
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -84,7 +92,7 @@ export function ReaderErrorScreen({
           role="alert"
         >
           <span className="reader-error__icon" aria-hidden="true">
-            <Lock size={40} strokeWidth={1.5} />
+            <Lock size={40} />
           </span>
           <h2 className="reader-error__title">{dict.readerError.passwordTitle}</h2>
           <p className="reader-error__message" data-testid="reader-error-message">
@@ -140,7 +148,7 @@ export function ReaderErrorScreen({
         role="alert"
       >
         <span className="reader-error__icon" aria-hidden="true">
-          <AlertTriangle size={40} strokeWidth={1.5} />
+          <AlertTriangle size={40} />
         </span>
         <h2 className="reader-error__title">{dict.readerError.title}</h2>
         <p className="reader-error__message" data-testid="reader-error-message">
@@ -148,22 +156,33 @@ export function ReaderErrorScreen({
         </p>
         <input
           ref={fileInputRef}
+          tabIndex={-1}
           accept="application/pdf,.pdf"
           aria-label={dict.readerError.fileInputAria}
           className="reader-error__file-input"
           data-testid="reader-error-file-input"
           onChange={handleFileChange}
           style={fileInputStyle}
-          type="file"
+          type="file" multiple
         />
         <button
           className="reader-error__retry"
           data-testid="reader-error-retry"
-          onClick={() => fileInputRef.current?.click()}
+          onClick={onChooseFile ?? (() => fileInputRef.current?.click())}
           type="button"
         >
           {dict.readerError.retryButton}
         </button>
+        {onRemoveFromRecent ? (
+          <button
+            className="reader-error__remove-recent"
+            data-testid="reader-error-remove-recent"
+            onClick={onRemoveFromRecent}
+            type="button"
+          >
+            {dict.readerError.removeRecentButton}
+          </button>
+        ) : null}
       </section>
     </main>
   );

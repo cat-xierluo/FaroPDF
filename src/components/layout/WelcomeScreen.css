@@ -1,210 +1,252 @@
-/* ISS-NEW-G（Wave 3 W1）：Welcome 屏样式。
- * 独立 CSS 文件，不影响 app.css。3 段垂直布局：转换 / drop zone / 最近。 */
-
 .welcome {
+  position: relative;
+  isolation: isolate;
+  flex: 1;
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 32px;
-  padding: 48px 32px;
+  min-height: 100%;
   width: 100%;
-  height: 100%;
-  overflow-y: auto;
-  background: var(--surface);
+  padding: clamp(18px, 4vh, 48px) 24px;
+  gap: clamp(22px, 5vh, 44px);
+  background: var(--page-chrome);
   color: var(--fg);
-  box-sizing: border-box;
 }
 
-/* 段 1：转换卡片 */
-.welcome__convert {
-  width: 100%;
-  max-width: 720px;
+/* 点阵只出现在空白处。最近文件与选择按钮始终位于纯色底上。 */
+.welcome::before,
+.welcome::after {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  width: 46%;
+  height: 80%;
+  pointer-events: none;
+  background: var(--matrix-grid);
+  mask-image: radial-gradient(ellipse at left bottom, #000 0%, transparent 73%);
 }
 
-.welcome__convert-grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 16px;
+.welcome::before {
+  left: 0;
+  bottom: 0;
 }
 
-.welcome-convert-card {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 6px;
-  padding: 18px 20px;
-  border: 1px solid var(--border);
-  border-radius: 10px;
-  background: var(--surface-strong);
-  color: var(--fg);
-  text-align: left;
-  cursor: pointer;
-  transition: border-color 120ms ease, box-shadow 120ms ease, transform 80ms ease;
+.welcome::after {
+  right: 0;
+  top: 0;
+  transform: rotate(180deg);
 }
 
-.welcome-convert-card:hover {
-  border-color: var(--accent);
-  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.06);
-}
-
-.welcome-convert-card:active {
-  transform: translateY(1px);
-}
-
-.welcome-convert-card__icon {
-  font-size: 22px;
-  line-height: 1;
-}
-
-.welcome-convert-card__title {
-  font-size: 15px;
-  font-weight: 600;
-}
-
-.welcome-convert-card__subtitle {
-  font-size: 12px;
-  color: var(--muted);
-}
-
-/* 段 2：drop zone + 选择文件按钮 */
 .welcome__dropzone {
-  width: 100%;
-  max-width: 720px;
+  position: relative;
+  z-index: 1;
+  margin-block-start: auto;
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 14px;
-  padding: 36px 24px;
-  border: 2px dashed var(--border-strong);
-  border-radius: 12px;
-  background: var(--surface-soft);
+  text-align: center;
+}
+
+.welcome > :last-child {
+  margin-block-end: auto;
+}
+
+.matrix-book {
+  display: block;
+  height: clamp(125px, 24vh, 218px);
+  color: var(--accent);
+  overflow: visible;
+  pointer-events: none;
+  margin-bottom: 14px;
+}
+
+.welcome:has(.welcome__recent) .matrix-book {
+  height: clamp(80px, 17vh, 158px);
+}
+
+.welcome__wordmark {
+  margin: 0;
+  font-size: 34px;
+  font-weight: 700;
+  line-height: 1.15;
+  letter-spacing: -.045em;
+}
+
+.welcome__wordmark span {
+  color: var(--accent);
 }
 
 .welcome__dropzone-hint {
-  margin: 0;
   color: var(--muted);
   font-size: 14px;
+  margin: 12px 0 22px;
 }
 
-.welcome__primary-button {
-  appearance: none;
-  border: none;
-  border-radius: 8px;
-  background: var(--accent);
-  color: #ffffff;
-  padding: 12px 28px;
-  font-size: 15px;
+.welcome button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  background: transparent;
+  color: inherit;
+  border: 0;
+  border-radius: 7px;
+}
+
+.welcome .welcome__primary-button {
+  min-height: 42px;
+  padding: 10px 18px;
+  gap: 10px;
+  font-size: 14px;
   font-weight: 600;
-  cursor: pointer;
-  transition: background-color 120ms ease, transform 80ms ease;
+  border-radius: 8px;
+  color: var(--on-accent);
+  background:
+    linear-gradient(105deg, var(--accent) 40%, transparent),
+    radial-gradient(circle, color-mix(in srgb, var(--on-accent) 34%, transparent) .85px, transparent 1.1px)
+      right center / 4px 4px,
+    var(--accent);
+  box-shadow: 0 2px 5px rgb(19 50 139 / 15%);
+}
+
+.welcome .welcome__primary-button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
 }
 
 .welcome__primary-button:hover {
-  background: color-mix(in srgb, var(--accent) 88%, black 12%);
+  filter: brightness(1.09);
 }
 
-.welcome__primary-button:active {
-  transform: translateY(1px);
+@media (prefers-reduced-motion: no-preference) {
+  .matrix-book__turn {
+    transform-box: fill-box;
+    transform-origin: left bottom;
+    transition: transform 180ms ease-out;
+  }
+
+  .welcome__dropzone:has(.welcome__primary-button:is(:hover, :focus-visible)) .matrix-book__turn {
+    transform: rotate(-5deg);
+  }
 }
 
-/* 段 3：最近 */
+.welcome__primary-button kbd {
+  font: 500 13px var(--number-face);
+  padding-left: 12px;
+  margin-left: 6px;
+  border-left: 1px solid color-mix(in srgb, currentColor 48%, transparent);
+}
+
 .welcome__recent {
-  width: 100%;
-  max-width: 720px;
+  background: var(--page-chrome);
+  box-shadow: 0 0 24px 12px var(--page-chrome);
+  width: min(100%, 480px);
+  font-size: 13px;
 }
 
-.welcome__recent-header {
+.welcome__recent-header,
+.welcome-recent-tile {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  margin-bottom: 12px;
+}
+
+.welcome__recent-header {
+  border-bottom: 1px solid var(--border);
+  padding: 0 2px 8px 10px;
+}
+
+.welcome__recent-title::before {
+  content: "";
+  display: inline-block;
+  width: 8px;
+  height: 12px;
+  margin-right: 8px;
+  color: var(--accent);
+  background: var(--matrix-grip);
+  vertical-align: -1px;
 }
 
 .welcome__recent-title {
-  margin: 0;
-  font-size: 13px;
   font-weight: 600;
-  color: var(--muted);
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
+  font-size: inherit;
+  margin: 0;
 }
 
-.welcome__recent-clear {
-  appearance: none;
-  border: none;
-  background: transparent;
+.welcome .welcome__recent-clear {
+  padding: 4px 8px;
   color: var(--accent);
   font-size: 12px;
-  cursor: pointer;
-  padding: 4px 6px;
-}
-
-.welcome__recent-clear:hover {
-  text-decoration: underline;
 }
 
 .welcome__recent-grid {
   list-style: none;
-  margin: 0;
+  margin: 4px 0 0;
   padding: 0;
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 14px;
 }
 
 .welcome-recent-tile {
-  display: block;
-}
-
-.welcome-recent-tile__button {
-  appearance: none;
-  width: 100%;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 8px;
-  padding: 12px 8px;
-  border: 1px solid var(--border);
   border-radius: 8px;
-  background: var(--surface-strong);
-  color: var(--fg);
-  cursor: pointer;
-  transition: border-color 120ms ease, box-shadow 120ms ease;
+  padding-right: 6px;
 }
 
-.welcome-recent-tile__button:hover {
-  border-color: var(--accent);
-  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.06);
+.welcome-recent-tile:hover,
+.welcome__recent-clear:hover {
+  background: var(--control-bg);
 }
 
-.welcome-recent-tile__thumb {
-  width: 56px;
-  height: 72px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  border: 1px solid var(--border);
-  border-radius: 4px;
-  background: var(--paper);
-  color: var(--muted);
-  font-size: 22px;
-  font-weight: 700;
+.welcome .welcome-recent-tile__button {
+  min-width: 0;
+  flex: 1;
+  padding: 10px;
+  text-align: start;
+  justify-content: flex-start;
+}
+
+.welcome-recent-tile__button svg {
+  flex: none;
+  color: var(--accent);
 }
 
 .welcome-recent-tile__name {
-  font-size: 12px;
-  text-align: center;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  max-width: 100%;
+  margin-right: auto;
 }
 
-@media (max-width: 520px) {
-  .welcome__convert-grid {
-    grid-template-columns: 1fr;
+.welcome-recent-tile__position,
+.welcome .welcome-recent-tile__remove {
+  flex: none;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.welcome .welcome-recent-tile__remove {
+  padding: 6px;
+}
+
+.welcome .welcome-recent-tile__remove:hover {
+  color: var(--fg);
+  background: var(--control-hover);
+}
+
+@media (max-height: 655px) {
+  .welcome {
+    gap: 20px;
+    padding-block: 14px;
   }
-  .welcome__recent-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+
+  .welcome:has(.welcome__recent) .matrix-book {
+    height: 84px;
+    margin-bottom: 8px;
+  }
+
+  .welcome__wordmark {
+    font-size: 28px;
+  }
+
+  .welcome__dropzone-hint {
+    margin: 8px 0 14px;
   }
 }

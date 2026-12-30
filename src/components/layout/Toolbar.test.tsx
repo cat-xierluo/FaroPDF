@@ -1,41 +1,17 @@
-import { describe, expect, test, vi } from "vitest";
-import { render, screen, within } from "@testing-library/react";
+import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { TabProvider } from "../../state/tabStore";
+import { describe, expect, test, vi } from "vitest";
 import type { ReaderController } from "../../modules/reader";
 import type { TextSearchController } from "../../modules/search";
 import { Toolbar } from "./Toolbar";
-import type { AppModeId } from "./types";
+import { DocumentTitlebar } from "./DocumentTitlebar";
 
-function makeReader(overrides: Partial<ReaderController> = {}): ReaderController {
+function makeReader(loaded = false): ReaderController {
   return {
     state: {
       status: "ready",
       defaults: { viewMode: "continuous", zoom: 1 },
-      document: null,
-      pageViewports: [],
-      renderRange: { startPage: 0, endPage: 0, pageNumbers: [] },
-      errorMessage: undefined,
-    },
-    setCurrentPage: vi.fn(),
-    setZoom: vi.fn(),
-    setZoomPreset: vi.fn(),
-    setViewMode: vi.fn(),
-    openFile: vi.fn(),
-    rotateClockwise: vi.fn(),
-    rotateCounterClockwise: vi.fn(),
-    renderPageToCanvas: vi.fn().mockResolvedValue(undefined),
-    renderThumbnail: vi.fn().mockResolvedValue(undefined),
-    ...overrides,
-  } as unknown as ReaderController;
-}
-
-function makeReadyReader(viewMode: "continuous" | "single" | "double" | "fit-width" = "continuous"): ReaderController {
-  return makeReader({
-    state: {
-      status: "ready",
-      defaults: { viewMode, zoom: 1 },
-      document: {
+      document: loaded ? {
         documentId: "doc-toolbar-test",
         path: "/case/contract.pdf",
         fingerprint: "fp-toolbar-test",
@@ -43,246 +19,209 @@ function makeReadyReader(viewMode: "continuous" | "single" | "double" | "fit-wid
         currentPage: 2,
         pageCount: 10,
         zoom: 1.5,
-        viewMode,
+        viewMode: "continuous",
         rotation: 0,
         textLayerStatus: "available",
         ocrStatus: "not-needed",
         dirty: false,
-      },
-      pageViewports: [{ pageIndex: 0, width: 612, height: 792, rotation: 0, scale: 1 }],
-      renderRange: { startPage: 1, endPage: 10, pageNumbers: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10] },
+      } : null,
+      pageViewports: [],
+      renderRange: { startPage: 0, endPage: 0, pageNumbers: [] },
       errorMessage: undefined,
     },
-  });
+    openFile: vi.fn(),
+    closeCurrentDocument: vi.fn(),
+    goToPreviousPage: vi.fn(),
+    goToNextPage: vi.fn(),
+    setCurrentPage: vi.fn(),
+    zoomOut: vi.fn(),
+    zoomIn: vi.fn(),
+    setViewMode: vi.fn(),
+    rotateCounterClockwise: vi.fn(),
+    rotateClockwise: vi.fn(),
+  } as unknown as ReaderController;
 }
 
 function makeSearch(): TextSearchController {
   return {
-    state: { status: "idle", hits: [], query: "" },
+    state: {
+      status: "idle",
+      hits: [],
+      query: "",
+    },
     setQuery: vi.fn(),
-    selectHit: vi.fn(),
-    selectPreviousHit: vi.fn(),
-    selectNextHit: vi.fn(),
-    indexMore: vi.fn(),
-    requestOcr: vi.fn(),
   } as unknown as TextSearchController;
 }
 
-interface HarnessProps {
-  activeMode?: AppModeId;
-  reader?: ReaderController;
-  search?: TextSearchController;
-  utilityPanel?: import("./types").UtilityPanelId;
-  onCommand?: (commandId: import("../../shared/app/commands").AppCommandId) => void;
-  onModeChange?: (mode: AppModeId) => void;
-  onRightPanelChange?: (panel: import("./types").RightPanelId) => void;
-  onUtilityPanelChange?: (panel: import("./types").UtilityPanelId) => void;
-}
-
-function Harness({
-  activeMode = "read",
-  reader,
-  search,
-  utilityPanel = "none",
-  onCommand,
-  onModeChange,
-  onRightPanelChange,
-  onUtilityPanelChange,
-}: HarnessProps) {
-  return (
-    <TabProvider>
-      <Toolbar
-        activeMode={activeMode}
-        onCommand={onCommand ?? vi.fn()}
-        onModeChange={onModeChange ?? vi.fn()}
-        onRightPanelChange={onRightPanelChange}
-        onUtilityPanelChange={onUtilityPanelChange ?? vi.fn()}
-        reader={reader ?? makeReader()}
-        search={search ?? makeSearch()}
-        utilityPanel={utilityPanel}
-      />
-    </TabProvider>
+function renderToolbar({
+  loaded = false,
+  reader = makeReader(loaded),
+  search = makeSearch(),
+  utilityPanel = "none" as const,
+  onRightPanelChange = vi.fn(),
+  onUtilityPanelChange = vi.fn(),
+} = {}) {
+  const toolbar = (currentReader: ReaderController) => (
+    <Toolbar
+      activeMode="read"
+      onCommand={vi.fn()}
+      onModeChange={vi.fn()}
+      onRightPanelChange={onRightPanelChange}
+      onUtilityPanelChange={onUtilityPanelChange}
+      reader={currentReader}
+      search={search}
+      utilityPanel={utilityPanel}
+    />
   );
+  const result = render(toolbar(reader));
+  const updateReader = (next: ReaderController) => result.rerender(toolbar(next));
+  return { ...result, onRightPanelChange, onUtilityPanelChange, reader, search, updateReader };
 }
 
-describe("Toolbar M2.2：5 段语义层级", () => {
-  test("header 渲染 5 段，data-section 顺序固定", () => {
-    const { container } = render(<Harness />);
-    const toolbar = container.querySelector('[data-testid="app-toolbar"]');
-    expect(toolbar).not.toBeNull();
+describe("第一阶段生产工具栏", () => {
+  test("只渲染文件、页面导航、阅读视图、全文搜索、应用五段", () => {
+    const { container } = renderToolbar();
+    const sections = Array.from(container.querySelectorAll<HTMLElement>("[data-section]"));
 
-    const sections = Array.from(toolbar?.querySelectorAll<HTMLElement>("[data-section]") ?? []);
-    expect(sections.map((el) => el.dataset.section)).toEqual([
+    expect(sections.map((section) => section.dataset.section)).toEqual([
+      "file",
       "navigation",
-      "zoom",
-      "workflows",
-      "collaboration",
+      "reading",
       "search",
+      "application",
+    ]);
+    expect(sections.map((section) => section.getAttribute("aria-label"))).toEqual([
+      "文件",
+      "页面导航",
+      "阅读视图",
+      "全文搜索",
+      "应用",
     ]);
   });
 
-  test("5 段中每个段都有 aria-label，screen reader 友好", () => {
-    const { container } = render(<Harness />);
-    const expected = [
-      "导航与视图",
-      "缩放",
-      "核心工作流",
-      "协作与交付",
-      "全文搜索",
-    ];
-    for (const label of expected) {
-      const group = container.querySelector(`[data-section] [aria-label="${label}"]`)
-        ?? container.querySelector(`[data-section][aria-label="${label}"]`);
-      expect(group, `段 aria-label="${label}" 应在 DOM 中`).not.toBeNull();
+  test("冻结工作流既不启用，也不以禁用按钮露出", () => {
+    renderToolbar({ loaded: true });
+
+    for (const name of [
+      "页面管理",
+      "A 批注",
+      "T 编辑",
+      "导出",
+      "填写和签名",
+      "扫描和文本识别",
+      "工具",
+      "摘要面板",
+      "导出与交付",
+    ]) {
+      expect(screen.queryByRole("button", { name })).not.toBeInTheDocument();
     }
   });
 
-  test("5 段 DOM 严格 5 段（不能多不能少）", () => {
-    const { container } = render(<Harness />);
-    const toolbar = container.querySelector('[data-testid="app-toolbar"]');
-    const sections = toolbar?.querySelectorAll("[data-section]") ?? [];
-    expect(sections).toHaveLength(5);
-  });
-});
+  test("未打开文档时仅文件打开与设置可操作", () => {
+    renderToolbar();
 
-describe("Toolbar ISS-NEW-A 阶段 1：A 批注 / T 编辑 按钮", () => {
-  test("workflows 段保留 T 编辑功能地图，但在引擎接入前明确禁用", () => {
-    const { container } = render(<Harness />);
-    const modeSection = container.querySelector('[data-section="workflows"]');
-    expect(modeSection).not.toBeNull();
-    if (!modeSection) return;
-
-    expect(within(modeSection as HTMLElement).getByRole("button", { name: "A 批注" })).toBeInTheDocument();
-    expect(within(modeSection as HTMLElement).getByRole("button", { name: "T 编辑" })).toBeDisabled();
-    expect(within(modeSection as HTMLElement).getByRole("button", { name: "T 编辑" })).toHaveAttribute("title", "内容编辑引擎尚未接入");
+    expect(screen.getByRole("button", { name: "打开 PDF" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "设置" })).toBeEnabled();
+    expect(screen.queryByRole("button", { name: "关闭当前 PDF" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "缩略图与大纲" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "上一页" })).toBeDisabled();
+    expect(screen.getByRole("spinbutton", { name: "页码" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "下一页" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "缩小" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "放大" })).toBeDisabled();
+    expect(screen.getByRole("combobox", { name: "视图模式" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "逆时针旋转" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "顺时针旋转" })).toBeDisabled();
+    expect(screen.getByRole("searchbox", { name: "全文搜索" })).toBeDisabled();
   });
 
-  test("activeMode=annotate 时 A 批注按钮 aria-pressed=true,T 编辑 false", () => {
-    render(<Harness activeMode="annotate" />);
-    expect(screen.getByRole("button", { name: "A 批注" })).toHaveAttribute("aria-pressed", "true");
-    expect(screen.getByRole("button", { name: "T 编辑" })).toHaveAttribute("aria-pressed", "false");
-  });
-
-  test("activeMode=edit 时 T 编辑按钮 aria-pressed=true,A 批注 false", () => {
-    render(<Harness activeMode="edit" />);
-    expect(screen.getByRole("button", { name: "T 编辑" })).toHaveAttribute("aria-pressed", "true");
-    expect(screen.getByRole("button", { name: "A 批注" })).toHaveAttribute("aria-pressed", "false");
-  });
-
-  test("activeMode=pages 时页面管理激活，但 T 编辑保持未按下", () => {
-    render(<Harness activeMode="pages" />);
-    expect(screen.getByRole("button", { name: "页面管理" })).toHaveAttribute("aria-pressed", "true");
-    expect(screen.getByRole("button", { name: "T 编辑" })).toHaveAttribute("aria-pressed", "false");
-  });
-
-  test("activeMode=read 时两个按钮都 aria-pressed=false", () => {
-    render(<Harness activeMode="read" />);
-    expect(screen.getByRole("button", { name: "A 批注" })).toHaveAttribute("aria-pressed", "false");
-    expect(screen.getByRole("button", { name: "T 编辑" })).toHaveAttribute("aria-pressed", "false");
-  });
-
-  test("点击 A 批注 → onModeChange('annotate')", async () => {
+  test("打开文档后页面、缩放、视图与旋转都调用真实 reader 动作", async () => {
     const user = userEvent.setup();
-    const onModeChange = vi.fn();
-    render(<Harness activeMode="read" onModeChange={onModeChange} reader={makeReadyReader()} />);
+    const reader = makeReader(true);
+    renderToolbar({ loaded: true, reader });
 
-    await user.click(screen.getByRole("button", { name: "A 批注" }));
-    expect(onModeChange).toHaveBeenCalledWith("annotate");
+    expect(screen.getByRole("button", { name: "在新标签页打开 PDF" })).toBeEnabled();
+    expect(screen.getByText("150%")).toBeInTheDocument();
+    expect(screen.getByRole("spinbutton", { name: "页码" })).toHaveValue(2);
+    expect(screen.getByText("/ 10")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "上一页" }));
+    await user.click(screen.getByRole("button", { name: "下一页" }));
+    await user.click(screen.getByRole("button", { name: "缩小" }));
+    await user.click(screen.getByRole("button", { name: "放大" }));
+    await user.selectOptions(screen.getByRole("combobox", { name: "视图模式" }), "single");
+    await user.click(screen.getByRole("button", { name: "逆时针旋转" }));
+    await user.click(screen.getByRole("button", { name: "顺时针旋转" }));
+
+    expect(reader.goToPreviousPage).toHaveBeenCalledTimes(1);
+    expect(reader.goToNextPage).toHaveBeenCalledTimes(1);
+    expect(reader.zoomOut).toHaveBeenCalledTimes(1);
+    expect(reader.zoomIn).toHaveBeenCalledTimes(1);
+    expect(reader.setViewMode).toHaveBeenCalledWith("single");
+    expect(reader.rotateCounterClockwise).toHaveBeenCalledTimes(1);
+    expect(reader.rotateClockwise).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole("button", { name: "关闭当前 PDF" })).not.toBeInTheDocument();
+    expect(screen.queryByText("contract.pdf")).not.toBeInTheDocument();
   });
 
-  test("点击禁用的 T 编辑不会伪装成已进入 edit", async () => {
+  test("文件名是独立文档标签，只有关闭按钮能关闭文档", async () => {
     const user = userEvent.setup();
-    const onModeChange = vi.fn();
-    render(<Harness activeMode="read" onModeChange={onModeChange} reader={makeReadyReader()} />);
-
-    await user.click(screen.getByRole("button", { name: "T 编辑" }));
-    expect(onModeChange).not.toHaveBeenCalled();
+    const close = vi.fn();
+    const { rerender } = render(<DocumentTitlebar name="contract.pdf" onClose={close}/>);
+    await user.click(screen.getByText("contract.pdf"));
+    expect(close).not.toHaveBeenCalled();
+    await user.click(screen.getByRole("button", { name: "关闭当前 PDF" }));
+    expect(close).toHaveBeenCalledTimes(1);
+    rerender(<DocumentTitlebar name="contract.pdf" onClose={close} busy/>);
+    expect(screen.getByRole("button", { name: "关闭当前 PDF" })).toBeDisabled();
   });
 
-  test("再次点击同一 mode → toggle 回 read（不卡死在 mode 上）", async () => {
+  test("页码输入按文档边界收敛并提交", async () => {
     const user = userEvent.setup();
-    const onModeChange = vi.fn();
-    render(<Harness activeMode="annotate" onModeChange={onModeChange} reader={makeReadyReader()} />);
+    const reader = makeReader(true);
+    const { updateReader } = renderToolbar({ loaded: true, reader });
+    // 与控制器的实际行为一致，提交后由文档状态回传当前页。
+    vi.mocked(reader.setCurrentPage).mockImplementation((currentPage) => {
+      updateReader({
+        ...reader,
+        state: { ...reader.state, document: { ...reader.state.document!, currentPage } },
+      });
+    });
+    const pageInput = screen.getByRole("spinbutton", { name: "页码" });
 
-    await user.click(screen.getByRole("button", { name: "A 批注" }));
-    expect(onModeChange).toHaveBeenLastCalledWith("read");
-  });
-});
+    await user.clear(pageInput);
+    await user.type(pageInput, "99{Enter}");
+    expect(reader.setCurrentPage).toHaveBeenCalledWith(10);
+    expect(pageInput).toHaveValue(10);
 
-describe("Toolbar M2.2：密度与入口收口", () => {
-  test("视图模式从 L3 移入视图设置面板，L3 不再渲染 radio 堆叠", () => {
-    render(<Harness reader={makeReadyReader("continuous")} />);
-    expect(screen.queryAllByRole("radio")).toHaveLength(0);
-    expect(screen.getByRole("button", { name: "视图设置" })).toBeInTheDocument();
-  });
+    await user.clear(pageInput);
+    await user.type(pageInput, "0{Enter}");
+    expect(reader.setCurrentPage).toHaveBeenLastCalledWith(1);
+    expect(pageInput).toHaveValue(1);
 
-  test("缩放段只保留缩放值与 +/-", () => {
-    const { container } = render(<Harness reader={makeReadyReader()} />);
-    const zoomSection = container.querySelector('[data-section="zoom"]') as HTMLElement;
-    expect(within(zoomSection).getByText("150%")).toBeInTheDocument();
-    expect(within(zoomSection).getByRole("button", { name: "缩小" })).toBeInTheDocument();
-    expect(within(zoomSection).getByRole("button", { name: "放大" })).toBeInTheDocument();
-  });
-
-  test("核心工作流平铺导出、填写和签名、OCR，更多命令仍由工具菜单承载", () => {
-    render(<Harness reader={makeReadyReader()} />);
-    expect(screen.getByRole("button", { name: "导出" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "填写和签名" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "扫描和文本识别" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "工具" })).toBeInTheDocument();
+    await user.clear(pageInput);
+    await user.type(pageInput, "7{Escape}");
+    expect(reader.setCurrentPage).toHaveBeenCalledTimes(2);
+    expect(pageInput).toHaveValue(1);
   });
 
-  test("导航段只有三个稳定入口，不再把书签占位平铺到 L3", () => {
-    const { container } = render(<Harness reader={makeReadyReader()} />);
-    const navigation = container.querySelector('[data-section="navigation"]') as HTMLElement;
-    expect(within(navigation).getAllByRole("button")).toHaveLength(3);
-    expect(within(navigation).queryByRole("button", { name: "书签" })).not.toBeInTheDocument();
-  });
-
-  test("协作段入口名称与真实路由一致，不再把摘要/导出伪装成助手/共享", async () => {
+  test("导航、搜索与设置只控制对应面板", async () => {
     const user = userEvent.setup();
-    const onModeChange = vi.fn();
-    const onUtilityPanelChange = vi.fn();
-    render(
-      <Harness
-        onModeChange={onModeChange}
-        onUtilityPanelChange={onUtilityPanelChange}
-        reader={makeReadyReader()}
-      />,
-    );
-
-    expect(screen.queryByRole("button", { name: "文档助手" })).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "共享" })).not.toBeInTheDocument();
-
-    await user.click(screen.getByRole("button", { name: "摘要面板" }));
-    expect(onModeChange).toHaveBeenCalledWith("read");
-    expect(onUtilityPanelChange).toHaveBeenCalledWith("summary");
-
-    await user.click(screen.getByRole("button", { name: "导出与交付" }));
-    expect(onModeChange).toHaveBeenCalledWith("export");
-  });
-
-  test("聚焦或输入搜索时打开 measured 右侧搜索面板", async () => {
-    const user = userEvent.setup();
-    const onRightPanelChange = vi.fn();
+    const reader = makeReader(true);
     const search = makeSearch();
-    render(<Harness onRightPanelChange={onRightPanelChange} reader={makeReadyReader()} search={search} />);
+    const onRightPanelChange = vi.fn();
+    const onUtilityPanelChange = vi.fn();
+    renderToolbar({ loaded: true, reader, search, onRightPanelChange, onUtilityPanelChange });
 
+    await user.click(screen.getByRole("button", { name: "缩略图与大纲" }));
     const input = screen.getByRole("searchbox", { name: "全文搜索" });
     await user.click(input);
-    await user.type(input, "P");
+    await user.type(input, "证据");
+    await user.click(screen.getByRole("button", { name: "设置" }));
 
+    expect(onUtilityPanelChange).toHaveBeenNthCalledWith(1, "summary");
     expect(onRightPanelChange).toHaveBeenCalledWith("search");
-    expect(search.setQuery).toHaveBeenCalledWith("P");
-  });
-
-  test("工具菜单把未接入翻译标为禁用，而不是给出假动作", async () => {
-    const user = userEvent.setup();
-    render(<Harness reader={makeReadyReader()} />);
-
-    await user.click(screen.getByRole("button", { name: "工具" }));
-    const translate = screen.getByRole("menuitem", { name: "翻译" });
-    expect(translate).toBeDisabled();
-    expect(translate).toHaveAttribute("title", "翻译尚未接入真实功能");
+    expect(search.setQuery).toHaveBeenLastCalledWith("据");
+    expect(onUtilityPanelChange).toHaveBeenLastCalledWith("settings");
   });
 });

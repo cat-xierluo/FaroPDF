@@ -99,4 +99,76 @@ describe("SearchResultsPanel (ISS-NEW-I 段 1-4)", () => {
     render(<SearchResultsPanel query="关键词" results={[]} />);
     expect(screen.getByTestId("search-results-empty").textContent).toContain("暂无命中");
   });
+
+  /* ───────── ISS-RDR-03 全卷索引进度 / 停止 / 恢复 ───────── */
+
+  test("索引中：进度条 + 「索引中 X / N 页」+ 停止按钮", () => {
+    render(
+      <SearchResultsPanel
+        indexingProgress={{ indexed: 8, total: 20, active: true }}
+        onStopIndexing={() => undefined}
+        query="PDF"
+        results={HITS}
+      />,
+    );
+    expect(screen.getByTestId("search-index-progress")).toBeTruthy();
+    expect(screen.getByTestId("search-index-count").textContent).toContain("索引中 8 / 20 页");
+    expect(screen.getByTestId("search-index-stop")).toBeTruthy();
+  });
+
+  test("停止后（active=false 且未到全卷）：显示「已索引 X / N 页」+ 继续索引按钮；点击触发 onIndexMore", () => {
+    const onIndexMore = vi.fn();
+    render(
+      <SearchResultsPanel
+        indexingProgress={{ indexed: 8, total: 20, active: false }}
+        onIndexMore={onIndexMore}
+        query="PDF"
+        results={HITS}
+      />,
+    );
+    expect(screen.getByTestId("search-index-count").textContent).toContain("已索引 8 / 20 页");
+    fireEvent.click(screen.getByTestId("search-index-more"));
+    expect(onIndexMore).toHaveBeenCalledTimes(1);
+  });
+
+  test("索引完成（indexed ≥ total）：进度区不渲染（无常驻噪音）", () => {
+    render(
+      <SearchResultsPanel
+        indexingProgress={{ indexed: 20, total: 20, active: false }}
+        query="PDF"
+        results={HITS}
+      />,
+    );
+    expect(screen.queryByTestId("search-index-progress")).toBeNull();
+  });
+
+  test("OCR 提示只在有真实回调时显示动作入口", () => {
+    const hint = { visible: true, message: "当前 PDF 缺少文字层", actionLabel: "转到 OCR" };
+    const { rerender } = render(<SearchResultsPanel ocrHint={hint} />);
+    expect(screen.getByText("当前 PDF 缺少文字层")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "转到 OCR" })).not.toBeInTheDocument();
+
+    const onRequestOcr = vi.fn();
+    rerender(<SearchResultsPanel ocrHint={hint} onRequestOcr={onRequestOcr} />);
+    fireEvent.click(screen.getByRole("button", { name: "转到 OCR" }));
+    expect(onRequestOcr).toHaveBeenCalledTimes(1);
+  });
+
+  test("单页读取失败时显示重试入口，其他页面的结果仍可跳转", () => {
+    const onIndexMore = vi.fn();
+    const onSelectHit = vi.fn();
+    render(<SearchResultsPanel
+      errorMessage="有 1 页文字读取失败，搜索结果可能不完整。"
+      indexingProgress={{ indexed: 7, total: 8, active: false }}
+      onIndexMore={onIndexMore}
+      onSelectHit={onSelectHit}
+      query="PDF"
+      results={HITS}
+    />);
+    expect(screen.getByRole("status")).toHaveTextContent("1 页文字读取失败");
+    fireEvent.click(screen.getAllByTestId("search-results-item")[1]);
+    expect(onSelectHit).toHaveBeenCalledWith("h2");
+    fireEvent.click(screen.getByRole("button", { name: "重试读取失败的页面" }));
+    expect(onIndexMore).toHaveBeenCalledTimes(1);
+  });
 });

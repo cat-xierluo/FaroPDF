@@ -24,8 +24,8 @@ const defaultLoader: FontBytesLoader = {
     }
     // Vite 不提供 `?arraybuffer` 资源查询；浏览器构建必须先拿 `?url`，再 fetch 真字节。
     const isJsdom = typeof navigator !== "undefined" && navigator.userAgent.toLowerCase().includes("jsdom");
-    if (typeof window !== "undefined" && typeof window.fetch === "function" && !isJsdom) {
-      const response = await window.fetch(shsFontUrl);
+    if (typeof location !== "undefined" && typeof globalThis.fetch === "function" && !isJsdom) {
+      const response = await globalThis.fetch(shsFontUrl);
       if (!response.ok) {
         throw new Error(`中文字体加载失败：HTTP ${response.status}`);
       }

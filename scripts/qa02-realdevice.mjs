@@ -9,14 +9,20 @@
 
 import { chromium } from "playwright";
 import { spawn } from "node:child_process";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { setTimeout as sleep } from "node:timers/promises";
 
+// 相对仓库根解析，env var 兜底可覆盖（本脚本当前不可运行，保留作 wry 支持
+// inspector 后的真机验证参考——路径写死会导致换机 / CI 直接失效）。
+const REPO_ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 const APP =
-  "/Users/maoking/Library/Application Support/maoscripts/FaroPDF/src-tauri/target/release/bundle/macos/FaroPDF.app/Contents/MacOS/faropdf";
+  process.env.FAROPDF_APP ??
+  join(REPO_ROOT, "src-tauri/target/release/bundle/macos/FaroPDF.app/Contents/MacOS/faropdf");
 const REFERENCE =
-  "/Users/maoking/Library/Application Support/maoscripts/FaroPDF/tests/fixtures/expert/reference.pdf";
+  process.env.FAROPDF_REFERENCE ?? join(REPO_ROOT, "tests/fixtures/expert/reference.pdf");
 const INSPECTOR = "127.0.0.1:9222";
-const SHOT = "/Users/maoking/Library/Application Support/maoscripts/FaroPDF/qa02-realdevice.png";
+const SHOT = process.env.FAROPDF_SHOT ?? join(REPO_ROOT, "qa02-realdevice.png");
 
 const child = spawn(APP, [], {
   env: { ...process.env, WEBKIT_INSPECTOR_SERVER: INSPECTOR },

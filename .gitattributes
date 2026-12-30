@@ -1,0 +1,2 @@
+# PDF fixtures contain binary streams and significant cross-reference whitespace.
+*.pdf binary

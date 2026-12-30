@@ -1,6 +1,7 @@
 import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, test, vi } from "vitest";
+import { listen, type Event } from "@tauri-apps/api/event";
 import App, { ActiveTabPageSync, PendingDetachRestore } from "./App";
 import type { ReaderController } from "./modules/reader";
 import type { NativePdfFile } from "./modules/reader/tauriPdfFileService";
@@ -9,7 +10,7 @@ import type { ReactElement } from "react";
 
 const appMocks = vi.hoisted(() => ({
   nativeMenuHandler: null as null | ((id: string) => void),
-  openNativePdfFileDialog: vi.fn(async () => null as NativePdfFile | null),
+  openNativePdfFileDialog: vi.fn(async () => null as string | string[] | null),
   readPdfFileFromPath: vi.fn(async (_path: string) => null as NativePdfFile | null),
   subscribeNativeMenuCommands: vi.fn(async (handler: (id: string) => void) => {
     appMocks.nativeMenuHandler = handler;
@@ -32,30 +33,10 @@ vi.mock("@tauri-apps/api/event", () => ({
   listen: vi.fn(async () => () => undefined),
 }));
 
-/**
- * ISS-QA-12 回归修复：launcher「+」二级菜单按 QA-12 去重（不再重复 L3 一级 mode 按钮），
- * `mode-*` 项不再从 launcher 进入；模式改经工具栏一级按钮（A 批注 / 导出 / 填写和签名 / OCR）。
- * 但一级按钮 `disabled={!document}`，且文档存在时 ReaderCanvas 会在 jsdom 里渲染 canvas 挂起。
- * 因此测试不 mock 文档，改走原生菜单命令路由（真实 executeCommand → targetMode → onModeChange），
- * 与「mode-*」命令一致：requiresDocument=false、无文档也能进模式，且 ReaderCanvas 保持空态不渲染。
- * 用 enterModeViaNativeMenu() 触发，复用 appMocks.nativeMenuHandler。
- */
-async function enterModeViaNativeMenu(user: ReturnType<typeof userEvent.setup>, commandId: string) {
-  // 原生菜单命令经 subscribeNativeMenuCommands → setCommandSignal → AppShell executeCommand 路由。
+async function emitNativeCommand(commandId: string) {
   await act(async () => {
     appMocks.nativeMenuHandler?.(commandId);
   });
-  void user;
-}
-
-async function chooseTool(user: ReturnType<typeof userEvent.setup>, label: string | RegExp) {
-  await user.click(screen.getByRole("button", { name: "工具" }));
-  const menu = screen.getByRole("menu", { name: "PDF 工具菜单" });
-  await user.click(within(menu).getByRole("menuitem", { name: label }));
-}
-
-async function openSettings(user: ReturnType<typeof userEvent.setup>) {
-  await chooseTool(user, "设置");
 }
 
 describe("FaroPDF app shell", () => {
@@ -64,7 +45,7 @@ describe("FaroPDF app shell", () => {
     appMocks.nativeMenuHandler = null;
     // mockReset 清掉实现 + 调用记录，置回默认（null 返回值）
     appMocks.openNativePdfFileDialog.mockReset();
-    appMocks.openNativePdfFileDialog.mockResolvedValue(null as NativePdfFile | null);
+    appMocks.openNativePdfFileDialog.mockResolvedValue(null);
     appMocks.readPdfFileFromPath.mockReset();
     appMocks.readPdfFileFromPath.mockResolvedValue(null as NativePdfFile | null);
     appMocks.subscribeNativeMenuCommands.mockClear();
@@ -81,21 +62,85 @@ describe("FaroPDF app shell", () => {
     expect(appMocks.openNativePdfFileDialog).toHaveBeenCalledTimes(1);
   });
 
+  test("首次显示即监听原生拖入，卸载后迟到的事件不会读取下一份文件", async () => {
+    let drop!: (event: Event<{ path: string }>) => void;
+    const detach = vi.fn();
+    vi.mocked(listen).mockImplementationOnce(async (name, handler) => {
+      expect(name).toBe("faropdf://file-drop");
+      drop = handler as typeof drop;
+      return detach;
+    });
+    appMocks.readPdfFileFromPath.mockImplementationOnce(() => new Promise(() => {}));
+    const { unmount } = render(<App />);
+    const emit = (path: string) => drop({ event: "faropdf://file-drop", id: 1, payload: { path } });
+    await act(async () => emit("/fixtures/instant.pdf"));
+    expect(screen.getByTestId("reader-loading-file-name")).toHaveTextContent("instant.pdf");
+    expect(appMocks.readPdfFileFromPath).toHaveBeenCalledWith("/fixtures/instant.pdf");
+    unmount();
+    await act(async () => emit("/fixtures/obsolete.pdf"));
+    expect(appMocks.readPdfFileFromPath).toHaveBeenCalledTimes(1);
+    expect(detach).toHaveBeenCalledOnce();
+  });
+
+  test("原生菜单一次选择多份 PDF，重复打开只激活原标签", async () => {
+    appMocks.openNativePdfFileDialog.mockResolvedValueOnce(["/a/卷.pdf", "/b/卷.pdf"])
+      .mockResolvedValueOnce(["/b/卷.pdf"]);
+    appMocks.readPdfFileFromPath.mockImplementation(() => new Promise(() => {}));
+    render(<App />);
+    await emitNativeCommand("file-open");
+    expect(appMocks.openNativePdfFileDialog).toHaveBeenCalledWith(true);
+    expect(screen.getAllByRole("tab")).toHaveLength(2);
+    await emitNativeCommand("file-open");
+    expect(screen.getByRole("tab", { selected: true })).toHaveTextContent("卷.pdf2");
+    expect(appMocks.readPdfFileFromPath).toHaveBeenCalledTimes(2);
+  });
+
+  test("原生批量拖入有序去重，关闭后台后迟到的读盘失败不抢前台", async () => {
+    let drop!: (event: Event<{ paths: string[] }>) => void;
+    vi.mocked(listen).mockImplementationOnce(async (_, handler) => {
+      drop = handler as typeof drop;
+      return () => undefined;
+    });
+    let fail!: (error: Error) => void;
+    appMocks.readPdfFileFromPath
+      .mockImplementationOnce(() => new Promise(() => {}))
+      .mockImplementationOnce(() => new Promise((_, reject) => { fail = reject; }));
+    render(<App />);
+    const paths = ["/fixtures/a.pdf", "/fixtures/b.pdf", "/fixtures/a.pdf"];
+    await act(async () => drop({ event: "faropdf://file-drop", id: 2, payload: { paths } }));
+    expect(appMocks.readPdfFileFromPath.mock.calls).toEqual([[paths[0]], [paths[1]]]);
+    expect(screen.getAllByRole("tab")).toHaveLength(2);
+    await userEvent.setup().click(screen.getByRole("button", { name: "关闭 b.pdf" }));
+    await act(async () => fail(new Error("文件已移动")));
+    expect(screen.getAllByRole("tab")).toHaveLength(1);
+    expect(screen.getByTestId("reader-loading-file-name")).toHaveTextContent("a.pdf");
+    expect(screen.queryByTestId("reader-error-screen")).not.toBeInTheDocument();
+  });
+
+  test("原生菜单选定路径即可取消读盘，过期失败不进入错误页", async () => {
+    const user = userEvent.setup();
+    let rejectRead!: (error: Error) => void;
+    appMocks.openNativePdfFileDialog.mockResolvedValueOnce("/fixtures/slow.pdf");
+    appMocks.readPdfFileFromPath.mockImplementationOnce(() => new Promise((_, reject) => { rejectRead = reject; }));
+    render(<App />);
+    await emitNativeCommand("file-open");
+    expect(appMocks.readPdfFileFromPath).toHaveBeenCalledWith("/fixtures/slow.pdf");
+    expect(screen.getByTestId("reader-loading-file-name")).toHaveTextContent("slow.pdf");
+    await user.click(screen.getByTestId("reader-loading-cancel"));
+    await act(async () => { rejectRead(new Error("读取失败")); });
+    expect(screen.getByTestId("welcome-dropzone")).toBeInTheDocument();
+    expect(screen.queryByTestId("reader-error-screen")).not.toBeInTheDocument();
+  });
+
   test("renders a reading workspace as the first screen", () => {
     render(<App />);
 
     expect(
       screen.getByRole("application", { name: "FaroPDF PDF 工作台" }),
     ).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "工具" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "导出" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "A 批注" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "填写和签名" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "扫描和文本识别" })).toBeInTheDocument();
-    // ISS-030：侧边栏默认关闭，未打开 PDF 时不显示空侧边栏
-    expect(screen.queryByRole("complementary", { name: "文档摘要" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "打开 PDF" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "设置" })).toBeInTheDocument();
     expect(screen.getByRole("main", { name: "PDF 阅读区" })).toBeInTheDocument();
-    expect(screen.queryByRole("complementary", { name: "任务面板" })).not.toBeInTheDocument();
     expect(screen.getByRole("searchbox", { name: "全文搜索" })).toBeInTheDocument();
     expect(screen.getByRole("region", { name: "打开 PDF 文档" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "选择文件" })).toBeInTheDocument();
@@ -103,97 +148,42 @@ describe("FaroPDF app shell", () => {
     expect(screen.queryByRole("button", { name: "Word 转成 PDF" })).not.toBeInTheDocument();
     // ISS-034：无真实最近文件时"最近"区域不显示
     expect(screen.queryByRole("region", { name: "最近文件" })).not.toBeInTheDocument();
-    expect(screen.getByText("文字层：未知")).toBeInTheDocument();
+    expect(screen.getByTestId("status-bar-file")).toHaveTextContent("未打开文档");
+    expect(screen.getByTestId("status-bar")).not.toHaveTextContent(/文字层|缩放|页码/);
+    for (const name of ["工具", "页面管理", "A 批注", "T 编辑", "导出", "填写和签名", "扫描和文本识别"]) {
+      expect(screen.queryByRole("button", { name })).not.toBeInTheDocument();
+    }
   });
 
-  test("uses contextual toolbars and task workspaces instead of a permanent inspector", async () => {
+  test("ignores frozen workflow commands instead of mounting stale workspaces", async () => {
+    render(<App />);
+
+    for (const command of ["mode-annotate", "mode-edit", "mode-pages", "mode-export", "mode-forms", "mode-ocr"]) {
+      await emitNativeCommand(command);
+    }
+
+    expect(screen.getByRole("main", { name: "PDF 阅读区" })).toBeInTheDocument();
+    expect(screen.queryByRole("toolbar", { name: /工具条/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("main", { name: /工作区/ })).not.toBeInTheDocument();
+  });
+
+  test("opens reader settings and app settings in a modal without OCR entry", async () => {
     const user = userEvent.setup();
     render(<App />);
 
-    // ISS-QA-12：launcher 去重后，mode-* 不再从「+」菜单进入，改走原生菜单命令路由
-    // （真实 executeCommand → targetMode → onModeChange），无需文档、不触发 canvas 渲染。
-    await enterModeViaNativeMenu(user, "mode-annotate");
-
-    expect(screen.getByRole("toolbar", { name: "批注工具条" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "高亮" })).toBeInTheDocument();
-    expect(screen.queryByRole("complementary", { name: "任务面板" })).not.toBeInTheDocument();
-
-    await user.click(screen.getByRole("button", { name: "页面管理" }));
-
-    expect(screen.getByRole("main", { name: "页面管理工作台" })).toBeInTheDocument();
-    expect(screen.getByRole("heading", { name: "打开 PDF 后管理页面" })).toBeInTheDocument();
-    expect(screen.queryByRole("toolbar", { name: "编辑工具条" })).not.toBeInTheDocument();
-    expect(screen.queryByRole("complementary", { name: "文档摘要" })).not.toBeInTheDocument();
-
-    const editButton = screen.getByRole("button", { name: "T 编辑" });
-    expect(editButton).toBeDisabled();
-    await user.click(editButton);
-    expect(screen.queryByRole("toolbar", { name: "编辑工具条" })).not.toBeInTheDocument();
-    expect(screen.getByRole("main", { name: "页面管理工作台" })).toBeInTheDocument();
-  });
-
-  test("uses mode toolbars for export, signing, and OCR", async () => {
-    const user = userEvent.setup();
-    render(<App />);
-
-    // ISS-QA-12：launcher 去重后 mode-* 改走原生菜单命令路由（真实 executeCommand）。
-    await enterModeViaNativeMenu(user, "mode-export");
-    const exportToolbar = screen.getByRole("toolbar", { name: "导出工具条" });
-    expect(exportToolbar).toBeInTheDocument();
-    expect(screen.getByRole("group", { name: "交付工具" })).toBeInTheDocument();
-    expect(screen.getByRole("complementary", { name: "交付设置面板" })).toBeInTheDocument();
-    expect(within(exportToolbar).getByRole("button", { name: "文字水印" })).toBeInTheDocument();
-    expect(within(exportToolbar).getByRole("button", { name: "图片水印" })).toBeInTheDocument();
-    expect(within(exportToolbar).queryByRole("button", { name: "Bates 编号" })).not.toBeInTheDocument();
-    expect(screen.queryByRole("group", { name: "格式转换" })).not.toBeInTheDocument();
-
-    await enterModeViaNativeMenu(user, "mode-forms");
-    const formsToolbar = screen.getByRole("toolbar", { name: "填写和签名工具条" });
-    expect(formsToolbar).toBeInTheDocument();
-    expect(within(formsToolbar).getByRole("group", { name: "表单工具" })).toBeInTheDocument();
-    expect(within(formsToolbar).getByRole("button", { name: "读取字段" })).toBeInTheDocument();
-    expect(within(formsToolbar).getByRole("button", { name: "填写" })).toBeInTheDocument();
-    expect(within(formsToolbar).getByRole("button", { name: "签名" })).toBeInTheDocument();
-    expect(within(formsToolbar).getByRole("button", { name: "扁平化导出" })).toBeInTheDocument();
-    expect(within(formsToolbar).queryByRole("button", { name: "日期" })).not.toBeInTheDocument();
-    expect(within(formsToolbar).queryByRole("button", { name: "钩号" })).not.toBeInTheDocument();
-
-    await enterModeViaNativeMenu(user, "mode-ocr");
-    // OCR 模式 context toolbar 挂 OcrModeToolbar 组件：识别文本 / 输出双层 PDF / 质量检查
-    expect(screen.getByRole("toolbar", { name: "OCR 工具条" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "识别文本" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "输出双层 PDF" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "质量检查" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "任务列表" })).toBeInTheDocument();
-    // OCR 工作区主区域：OcrJobList + OcrQualityReportView
-    expect(screen.getByRole("main", { name: "OCR 工作区" })).toBeInTheDocument();
-  });
-
-  test("opens view settings and app settings in the left utility area", async () => {
-    const user = userEvent.setup();
-    render(<App />);
-
-    await user.click(screen.getByRole("button", { name: "视图设置" }));
-
-    expect(screen.getByRole("complementary", { name: "视图设置" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "连续" })).toHaveAttribute("aria-pressed", "true");
-    expect(screen.getByRole("button", { name: "单页" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "单页" })).toHaveAttribute("aria-pressed", "false");
-    expect(screen.getByRole("button", { name: "双页" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "双页" })).toHaveAttribute("aria-pressed", "false");
-
-    await openSettings(user);
-
-    // 设置浮层走 Portal 浮层，role="dialog" + aria-modal="true"；不再是侧栏 aside。
+    await emitNativeCommand("view-settings");
     const dialog = screen.getByRole("dialog", { name: "设置对话框" });
     expect(dialog).toBeInTheDocument();
     expect(within(dialog).getByRole("heading", { name: "设置" })).toBeInTheDocument();
+    expect(within(dialog).getByRole("tab", { name: "阅读" })).toHaveAttribute("aria-selected", "true");
+    expect(within(dialog).queryByRole("tab", { name: "OCR provider" })).not.toBeInTheDocument();
 
-    // 默认进入「常规」section；切到 OCR provider 才能看到 OCR 控件。
-    expect(within(dialog).queryByLabelText("默认 OCR 后端")).not.toBeInTheDocument();
-    await user.click(within(dialog).getByRole("tab", { name: "OCR provider" }));
-    expect(await within(dialog).findByLabelText("默认 OCR 后端")).toHaveValue("local-ocrmypdf");
-    expect(await within(dialog).findByText("联网 OCR 需要确认")).toBeInTheDocument();
+    await user.click(within(dialog).getByRole("button", { name: "关闭设置" }));
+    await user.click(screen.getByRole("button", { name: "设置" }));
+    expect(within(screen.getByRole("dialog", { name: "设置对话框" })).getByRole("tab", { name: "常规" })).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByLabelText("页码指示符")).toBeEnabled();
+    expect(screen.queryByLabelText("默认 PDF 查看应用")).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("外部 PDF 打开方式")).not.toBeInTheDocument();
   });
 
   test("applies theme preference from settings without adding toolbar noise", async () => {
@@ -203,13 +193,13 @@ describe("FaroPDF app shell", () => {
     expect(document.documentElement).toHaveAttribute("data-theme", "light");
     expect(screen.queryByRole("button", { name: "深色模式" })).not.toBeInTheDocument();
 
-    await openSettings(user);
+    await user.click(screen.getByRole("button", { name: "设置" }));
     const dialog = screen.getByRole("dialog", { name: "设置对话框" });
     await user.selectOptions(within(dialog).getByLabelText("外观"), "dark");
 
     expect(document.documentElement).toHaveAttribute("data-theme", "dark");
     expect(screen.queryByRole("button", { name: "深色模式" })).not.toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "工具" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "设置" })).toBeInTheDocument();
   });
 });
 

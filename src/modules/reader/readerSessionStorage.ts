@@ -1,4 +1,4 @@
-import type { PageRotation, PdfViewMode, ReaderSession } from "../../shared/pdf/types";
+import type { PageRotation, PdfViewMode, ReaderPoint, ReaderSession } from "../../shared/pdf/types";
 
 export const READER_SESSION_STORAGE_KEY_PREFIX = "faropdf:reader-session:";
 
@@ -22,6 +22,14 @@ function isPdfViewMode(value: unknown): value is PdfViewMode {
   return typeof value === "string" && allowedViewModes.has(value as PdfViewMode);
 }
 
+function normalizePoint(value: unknown): ReaderPoint | undefined {
+  if (!value || typeof value !== "object" || !("x" in value) || !("y" in value)) return;
+  const { x, y } = value;
+  if (typeof x === "number" && x >= 0 && x <= 1 && typeof y === "number" && y >= 0 && y <= 1) {
+    return { x, y };
+  }
+}
+
 export function normalizeReaderSession(value: unknown): ReaderSession | null {
   if (!value || typeof value !== "object") {
     return null;
@@ -29,8 +37,8 @@ export function normalizeReaderSession(value: unknown): ReaderSession | null {
   const record = value as Record<string, unknown>;
   if (
     typeof record.fingerprint !== "string" ||
-    typeof record.currentPage !== "number" ||
-    typeof record.zoom !== "number" ||
+    typeof record.currentPage !== "number" || !Number.isFinite(record.currentPage) ||
+    typeof record.zoom !== "number" || !Number.isFinite(record.zoom) ||
     !isPdfViewMode(record.viewMode) ||
     !isPageRotation(record.rotation) ||
     typeof record.savedAt !== "string"
@@ -38,7 +46,9 @@ export function normalizeReaderSession(value: unknown): ReaderSession | null {
     return null;
   }
 
+  const point = normalizePoint(record.point);
   return {
+    ...(point ? { point } : {}),
     fingerprint: record.fingerprint,
     currentPage: Math.max(1, Math.trunc(record.currentPage)),
     zoom: Math.min(Math.max(record.zoom, 0.25), 4),
@@ -95,8 +105,12 @@ export function createLocalStorageReaderSessionStorage(storage: Storage): Reader
 
 /** 默认 storage 探测：优先 localStorage，不可用时回退到内存 */
 export function createDefaultReaderSessionStorage(): ReaderSessionStorage {
-  if (typeof window !== "undefined" && window.localStorage) {
-    return createLocalStorageReaderSessionStorage(window.localStorage);
+  try {
+    if (typeof window !== "undefined" && window.localStorage) {
+      return createLocalStorageReaderSessionStorage(window.localStorage);
+    }
+  } catch {
+    // 部分隐私环境在访问 localStorage 属性时就会抛错，保留本次会话。
   }
   return createMemoryReaderSessionStorage();
 }

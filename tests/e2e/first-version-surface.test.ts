@@ -1,0 +1,871 @@
+/**
+ * ISS-CORE-01 验收弹药 · 第一版 surface 门禁（e2e）。
+ *
+ * 与 scripts/verify-frozen-surface.mjs（bundle eager 门禁，对应验收条目
+ * 「被冻结模块不在首屏 bundle 中 eager 执行」）配对，本文件覆盖：
+ *
+ *   - 「第一版 UI 中不存在可点击但无结果的入口」
+ *     —— Toolbar / 工具启动器 / UtilityPanel / 模式 workspace / PageOrganizer 等
+ *        可见 DOM 节点中，冻结条目（A 批注 / 页面管理 / OCR / 填写签名 /
+ *        T 编辑 / 签名 / 水印 / Bates / 压缩 / 密码 / Tab 切换 / 新建 Tab /
+ *        detach）必须直接缺省，不能以禁用占位的方式进入第一版界面。
+ *
+ * 默认链行为（pnpm run test:e2e 默认）：
+ *   - describe.bundleCheck —— 默认必跑；冻结模块进入首屏 eager chunk 直接失败。
+ *   - describe.surfaceGate —— 默认必跑；只有显式 FAROPDF_SURFACE_GATE=0 才跳过。
+ *
+ * 验收条目对应（CORE-01 卡片）：
+ *   卡片条目 1：被冻结模块不在首屏 bundle 中 eager 执行 —— describe.bundleCheck
+ *              + scripts/verify-frozen-surface.mjs
+ *   卡片条目 2：第一版 UI 中不存在可点击但无结果的入口 —— describe.surfaceGate
+ *   DEC-203 冻结面（多 Tab / 新建 Tab / 拖离窗口 / 批注 / 页面管理 / OCR / 表单
+ *   / 内容编辑 / 签名 / 水印 / Bates / 压缩 / 密码写入 / 高级导出）—— 两者覆盖：
+ *   - 多 Tab / 新建 Tab / 拖离窗口：surfaceGate.tabBar / .newTab / .detach 断言
+ *     （对应 ISS-RDR-04 已隐藏，复验）。
+ *   - 其余冻结条目：surfaceGate.toolbarAnnotations / .toolbarPages / .toolbarOcr
+ *     / .toolbarForms / .toolbarEdit / .toolbarSignAndWatermark 等断言。
+ */
+import { execFile } from "node:child_process";
+import { access, constants, readFile } from "node:fs/promises";
+import { createServer } from "node:net";
+import { spawn, type ChildProcess } from "node:child_process";
+import { resolve } from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
+import { beforeAll, describe, expect, test } from "vitest";
+import { createMixedChineseSample, createReadingSample } from "./readingSample";
+import { exerciseBoard, exerciseReview, exerciseThinStroke, exerciseVolatile } from "./reviewInteractions";
+import { registerPreviewCleanup } from "./previewCleanup";
+import { chromium, type Browser } from "playwright";
+
+const PROJECT_ROOT = process.cwd();
+const REFERENCE_PDF = resolve(PROJECT_ROOT, "tests/fixtures/expert/reference.pdf");
+const VERIFY_SCRIPT = resolve(PROJECT_ROOT, "scripts/verify-frozen-surface.mjs");
+const VITE_BIN = resolve(PROJECT_ROOT, "node_modules/.bin/vite");
+let previewPort = 0;
+let previewUrl = "";
+
+const RUN_SURFACE_GATE = process.env.FAROPDF_SURFACE_GATE !== "0";
+
+async function distReady(): Promise<boolean> {
+  try {
+    await access(resolve(PROJECT_ROOT, "dist/index.html"), constants.F_OK);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * describe.bundleCheck —— 默认链必跑、必绿。
+ *
+ * spawn 现有 verify 脚本拿 stdout 透传；exit 非 0 直接让 vitest 变红。
+ */
+describe("CORE-01 bundle eager check · scripts/verify-frozen-surface.mjs", () => {
+  test(
+    "exit 0 + 输出模块→chunk 映射",
+    { timeout: 60_000 },
+    async () => {
+      if (!(await distReady())) {
+        await buildIfNeeded();
+      }
+      await new Promise<void>((resolveDone, rejectDone) => {
+        execFile(
+          process.execPath,
+          [VERIFY_SCRIPT],
+          { cwd: PROJECT_ROOT, env: { ...process.env } },
+          (err, stdout, stderr) => {
+            const combined = `${stdout ?? ""}${stderr ?? ""}`;
+            // 透传 verify 脚本输出（证据链）
+            console.log(combined);
+            if (err && err.code !== 0) {
+              rejectDone(err);
+              return;
+            }
+            resolveDone();
+          },
+        );
+      });
+    },
+  );
+});
+
+// ============================================================
+// surfaceGate — production preview + chromium 真实 UI 断言
+// ============================================================
+
+let previewProc: ChildProcess | null = null;
+let browser: Browser | null = null;
+
+async function isPreviewUp(): Promise<boolean> {
+  try {
+    const res = await fetch(previewUrl, { signal: AbortSignal.timeout(1500) });
+    return res.ok;
+  } catch {
+    return false;
+  }
+}
+async function waitForPreview(timeoutMs = 60_000): Promise<void> {
+  for (let i = 0; i < timeoutMs / 500; i += 1) {
+    if (await isPreviewUp()) return;
+    await delay(500);
+  }
+  throw new Error(`vite preview 未在 ${timeoutMs}ms 内就绪：${previewUrl}`);
+}
+function reserveFreePort(): Promise<number> {
+  return new Promise((resolvePort, rejectPort) => {
+    const server = createServer();
+    server.unref();
+    server.on("error", rejectPort);
+    server.listen(0, "127.0.0.1", () => {
+      const address = server.address();
+      if (!address || typeof address === "string") {
+        server.close();
+        rejectPort(new Error("无法分配预览端口"));
+        return;
+      }
+      const port = address.port;
+      server.close((error) => error ? rejectPort(error) : resolvePort(port));
+    });
+  });
+}
+function buildIfNeeded(): Promise<void> {
+  return new Promise((resolveBuild, rejectBuild) => {
+    const child = spawn(VITE_BIN, ["build", "--config", "config/vite.config.ts"], {
+      cwd: PROJECT_ROOT,
+      stdio: ["ignore", "inherit", "inherit"],
+    });
+    child.on("exit", (code) => {
+      if (code === 0) resolveBuild();
+      else rejectBuild(new Error(`vite build 退出码 ${code}`));
+    });
+    child.on("error", rejectBuild);
+  });
+}
+function spawnPreview(): ChildProcess {
+  return spawn(
+    VITE_BIN,
+    ["preview", "--config", "config/vite.config.ts", "--host", "127.0.0.1", "--port", String(previewPort), "--strictPort"],
+    { cwd: PROJECT_ROOT, stdio: ["ignore", "ignore", "inherit"], detached: true },
+  );
+}
+
+beforeAll(async () => {
+  if (!RUN_SURFACE_GATE) return;
+  previewPort = await reserveFreePort();
+  previewUrl = `http://127.0.0.1:${previewPort}/`;
+  const ready = await distReady();
+  if (!ready) {
+    await buildIfNeeded();
+  }
+  previewProc = spawnPreview();
+  await waitForPreview();
+  browser = await chromium.launch();
+}, 240_000);
+
+registerPreviewCleanup(() => ({ browser, previewProc }));
+
+describe.skipIf(!RUN_SURFACE_GATE)(
+  "CORE-01 surface gate · production preview · 冻结入口完全缺省",
+  () => {
+    test("Welcome 屏 Toolbar 无冻结活入口（A 批注 / 页面管理 / OCR / 填写签名 / T 编辑 / 工具启动器高级）", async () => {
+      if (!browser) throw new Error("browser 未就绪");
+      const context = await browser.newContext();
+      const page = await context.newPage();
+      try {
+        await page.goto(previewUrl, { waitUntil: "domcontentloaded" });
+        await delay(1500);
+        const sections = await page.locator('[data-testid="app-toolbar"] [data-section]').evaluateAll((nodes) =>
+          nodes.map((node) => node.getAttribute("data-section")),
+        );
+        expect(sections).toEqual(["file", "navigation", "reading", "search", "application"]);
+        const toolbar = page.getByTestId("app-toolbar");
+        expect(await toolbar.locator("[data-section]:visible").evaluateAll(nodes =>
+          nodes.map(node => node.getAttribute("data-section")),
+        )).toEqual(["file", "application"]);
+        expect(await toolbar.locator(".zoom-control").isVisible()).toBe(false);
+        for (const name of ["A 批注", "页面管理", "扫描和文本识别", "填写和签名", "T 编辑", "导出", "工具"]) {
+          expect(await page.getByRole("button", { name }).count(), `冻结项「${name}」不应出现`).toBe(0);
+        }
+      } finally {
+        await context.close();
+      }
+    }, 60_000);
+
+    test("顶部文件选择 input 存在；无 Tab 切换 / 新建 Tab / detach 入口（ISS-RDR-04 复验）", async () => {
+      if (!browser) throw new Error("browser 未就绪");
+      const context = await browser.newContext();
+      const page = await context.newPage();
+      try {
+        await page.goto(previewUrl, { waitUntil: "domcontentloaded" });
+        await delay(1500);
+        // 顶部 file input 必须存在（RDR-05 统一打开入口）
+        const topInput = page.locator('input[type="file"][aria-label="选择本地 PDF 文件"]');
+        expect(await topInput.count()).toBeGreaterThan(0);
+
+        // Tab 切换 / 新建 Tab / detach 必须不出现（ISS-RDR-04 复验）
+        // TitlebarTabs 已冻结不挂载，data-testid="titlebar-tabs" 不应存在。
+        const titlebarTabs = page.getByTestId("titlebar-tabs");
+        expect(await titlebarTabs.count()).toBe(0);
+        // 新建 Tab / detach 等 button 不应出现
+        for (const name of ["新建标签", "新建 Tab", "detach", "拖离窗口", "新窗口"]) {
+          const c = await page.getByRole("button", { name }).count();
+          expect(c, `冻结项「${name}」不应作为可见 button 出现`).toBe(0);
+        }
+      } finally {
+        await context.close();
+      }
+    }, 60_000);
+
+    test("高级交付入口在第一版 DOM 中完全缺省", async () => {
+      if (!browser) throw new Error("browser 未就绪");
+      const context = await browser.newContext();
+      const page = await context.newPage();
+      try {
+        await page.goto(previewUrl, { waitUntil: "domcontentloaded" });
+        await delay(1500);
+        for (const adv of ["文字水印", "图片水印", "Bates 编号", "压缩", "设置密码", "移除密码", "添加页码", "页眉页脚", "签名"] as const) {
+          expect(await page.getByRole("button", { name: adv }).count(), `冻结项「${adv}」不应出现`).toBe(0);
+        }
+      } finally {
+        await context.close();
+      }
+    }, 60_000);
+
+    test("左右面板通过 grid 挤压阅读区，关闭后宽度原样恢复", async () => {
+      if (!browser) throw new Error("browser 未就绪");
+      const context = await browser.newContext({ viewport: { width: 1280, height: 820 } });
+      const page = await context.newPage();
+      try {
+        await page.goto(previewUrl, { waitUntil: "domcontentloaded" });
+        await page.getByTestId("welcome-file-input").setInputFiles(REFERENCE_PDF);
+        await page.getByTestId("status-bar-file").filter({ hasText: "reference.pdf" }).waitFor({ state: "visible" });
+
+        const main = page.locator(".reading-workspace__main");
+        const initial = await main.boundingBox();
+        expect(initial).not.toBeNull();
+
+        await page.getByRole("button", { name: "缩略图与大纲" }).click();
+        const left = page.getByTestId("reader-navigation-panel");
+        await left.waitFor({ state: "visible" });
+        const withLeftMain = await main.boundingBox();
+        const leftBox = await left.boundingBox();
+        expect(leftBox).not.toBeNull();
+        expect(withLeftMain).not.toBeNull();
+        expect(Math.abs((leftBox?.width ?? 0) - 272)).toBeLessThanOrEqual(1);
+        expect(Math.abs((withLeftMain?.x ?? 0) - ((leftBox?.x ?? 0) + (leftBox?.width ?? 0)))).toBeLessThanOrEqual(1);
+        expect(Math.abs((initial?.width ?? 0) - (withLeftMain?.width ?? 0) - 272)).toBeLessThanOrEqual(1);
+
+        await page.getByRole("searchbox", { name: "全文搜索" }).focus();
+        const right = page.locator(".reading-workspace__search");
+        await right.waitFor({ state: "visible" });
+        const withBothMain = await main.boundingBox();
+        const rightBox = await right.boundingBox();
+        expect(rightBox).not.toBeNull();
+        expect(withBothMain).not.toBeNull();
+        expect(Math.abs((rightBox?.width ?? 0) - 240)).toBeLessThanOrEqual(1);
+        expect(Math.abs((rightBox?.x ?? 0) - ((withBothMain?.x ?? 0) + (withBothMain?.width ?? 0)))).toBeLessThanOrEqual(1);
+        expect(Math.abs((withLeftMain?.width ?? 0) - (withBothMain?.width ?? 0) - 240)).toBeLessThanOrEqual(1);
+
+        await page.getByRole("button", { name: "关闭搜索结果" }).click();
+        expect(Math.abs(((await main.boundingBox())?.width ?? 0) - (withLeftMain?.width ?? 0))).toBeLessThanOrEqual(1);
+        await page.getByRole("button", { name: "关闭阅读导航" }).click();
+        expect(Math.abs(((await main.boundingBox())?.width ?? 0) - (initial?.width ?? 0))).toBeLessThanOrEqual(1);
+      } finally {
+        await context.close();
+      }
+    }, 60_000);
+  },
+);
+
+describe.skipIf(!RUN_SURFACE_GATE)("点阵批注和整理 · 构建产物", () => {
+  test("窄窗扫描件可拖动细轮廓，橡皮不误删空心图形", async () => {
+    const page = await browser!.newPage({ viewport: { width: 960, height: 662 }, deviceScaleFactor: 2 });
+    try {
+      await page.goto(previewUrl);
+      await exerciseThinStroke(page);
+    } finally {
+      await page.close();
+    }
+  }, 90_000);
+
+  test("预览、拖动复制页、范围提取、另存重开与放弃整理", async () => {
+    const page = await browser!.newPage({ viewport: { width: 1140, height: 760 } });
+    try {
+      await page.goto(previewUrl);
+      await exerciseBoard(page);
+    } finally {
+      await page.close();
+    }
+  }, 90_000);
+
+  test("本地存储受限或文本框超出页面时保留修改，可转成便笺另存", async () => {
+    const page = await browser!.newPage({ viewport: { width: 960, height: 660 } });
+    try {
+      await page.addInitScript(() => {
+        Object.defineProperty(window, "localStorage", {
+          get() { throw new DOMException("Storage disabled", "SecurityError"); },
+        });
+      });
+      await page.goto(previewUrl);
+      await exerciseVolatile(page);
+    } finally {
+      await page.close();
+    }
+  }, 90_000);
+
+  test("拖选中文、改色、旋转、检索、筛选导出及换稿重读", async () => {
+    const page = await browser!.newPage({ viewport: { width: 1280, height: 840 }, deviceScaleFactor: 2 });
+    try {
+      await page.goto(previewUrl);
+      await exerciseReview(page);
+    } finally {
+      await page.close();
+    }
+  }, 90_000);
+});
+
+describe.skipIf(!RUN_SURFACE_GATE)("单文档阅读路径 · 构建产物", () => {
+  test("未嵌入中文字体的混排文档按需读取本地映射，正文可见、可选择并能回读", async () => {
+    const page = await browser!.newPage({ viewport: { width: 1100, height: 760 } });
+    const requests: URL[] = [];
+    page.on("request", (request) => {
+      const url = new URL(request.url());
+      if (url.pathname.endsWith(".bcmap")) requests.push(url);
+    });
+    try {
+      await page.goto(previewUrl);
+      const open = page.locator('input[type="file"][aria-label="选择本地 PDF 文件"]');
+      await open.setInputFiles(REFERENCE_PDF);
+      await page.locator(".pdf-text-layer span").first().waitFor();
+      expect(requests).toHaveLength(0);
+      await open.setInputFiles({
+        name: "中文样张.pdf", mimeType: "application/pdf", buffer: await createMixedChineseSample(),
+      });
+      const first = page.locator('.pdf-page[data-page-number="1"]');
+      const title = first.locator(".pdf-text-layer span").filter({ hasText: "全文检索目录" });
+      await title.waitFor();
+      expect(await title.evaluate((node) => {
+        const range = document.createRange();
+        range.selectNodeContents(node);
+        const selection = getSelection()!;
+        selection.removeAllRanges();
+        selection.addRange(range);
+        return selection.toString();
+      })).toContain("全文检索目录");
+      // 只检验纸面上半部。空白的中文主体不能借助英文页脚通过。
+      expect(await first.locator("canvas").first().evaluate((canvas: HTMLCanvasElement) => {
+        const rgba = canvas.getContext("2d")!.getImageData(0, 0, canvas.width, canvas.height / 2).data;
+        let ink = 0;
+        for (let i = 0; i < rgba.length; i += 4) {
+          if (rgba[i + 3] > 200 && rgba[i] < 160 && rgba[i + 1] < 160 && rgba[i + 2] < 160) ink++;
+        }
+        return ink;
+      })).toBeGreaterThan(100);
+      expect(requests.map((url) => url.pathname)).toContain("/cmaps/UniGB-UCS2-H.bcmap");
+      expect(requests.every((url) => url.origin === new URL(previewUrl).origin)).toBe(true);
+      await page.getByRole("searchbox").fill("检索");
+      await page.getByTestId("search-results-item").nth(2).click();
+      await page.locator('.pdf-page[data-page-number="3"] .page-search-rect.is-active').first().waitFor();
+      expect(await page.locator('input[aria-label="页码"]').inputValue()).toBe("3");
+      await page.keyboard.press("Escape");
+      await page.keyboard.press("Alt+ArrowLeft");
+      await page.waitForFunction(() => document.querySelector<HTMLInputElement>('input[aria-label="页码"]')?.value === "1");
+    } finally {
+      await page.close();
+    }
+  }, 90_000);
+
+  test("点阵阅读界面在明暗两色下保留键盘焦点、选中对比和纸面像素", async () => {
+    const page = await browser!.newPage({
+      viewport: { width: 960, height: 640 },
+      deviceScaleFactor: 1,
+      colorScheme: "light",
+      reducedMotion: "reduce",
+    });
+    try {
+      await page.goto(previewUrl);
+      const book = page.locator(".matrix-book");
+      await book.waitFor();
+      const choose = page.getByTestId("welcome-choose-file");
+      await choose.hover();
+      expect(await book.locator(".matrix-book__turn").evaluate((el) => getComputedStyle(el).transform)).toBe("none");
+      expect(await book.getAttribute("aria-hidden")).toBe("true");
+      const button = (name: string) => page.getByRole("button", { name, exact: true });
+      await page.getByTestId("welcome-file-input").setInputFiles(REFERENCE_PDF);
+      const paper = page.locator('.pdf-page[data-page-number="1"]');
+      await paper.locator(".pdf-text-layer span").first().waitFor();
+      const signature = async () => paper.locator("canvas").evaluate(async (canvas: HTMLCanvasElement) => {
+        const { width, height } = canvas;
+        const { data } = canvas.getContext("2d")!.getImageData(0, 0, width, height);
+        return Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", data.buffer)));
+      });
+
+      const toggle = button("缩略图与大纲");
+      await toggle.click();
+      await page.getByTestId("reader-navigation-panel").waitFor();
+      await page.getByRole("searchbox").focus();
+      await page.getByTestId("search-results-panel").waitFor();
+      const initial = await signature();
+      for (const theme of ["light", "dark"]) {
+        if (theme === "dark") {
+          await button("设置").click();
+          await page.locator("#theme-preference").selectOption("dark");
+          await button("关闭设置").click();
+          await page.waitForFunction(() => document.documentElement.dataset.theme === "dark");
+        }
+        await toggle.hover();
+        expect(await toggle.getAttribute("aria-pressed")).toBe("true");
+        const colors = await toggle.evaluate((el) => {
+          const buttonStyle = getComputedStyle(el);
+          const icon = el.querySelector(".matrix-icon")!;
+          const luminance = (css: string) => {
+            const [r, g, b] = css.match(/\d+/g)!.map(Number).map((n) => n / 255)
+              .map((s) => s <= 0.04045 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4);
+            return r * 0.2126 + g * 0.7152 + b * 0.0722;
+          };
+          const fg = luminance(getComputedStyle(icon).fill);
+          const bg = luminance(buttonStyle.backgroundColor);
+          return (Math.max(fg, bg) + 0.05) / (Math.min(fg, bg) + 0.05);
+        });
+        expect(colors).toBeGreaterThanOrEqual(3);
+        await page.keyboard.press("Control+f");
+        expect(await page.getByRole("searchbox").evaluate((el) => el === document.activeElement)).toBe(true);
+        expect(await paper.evaluate((el) => {
+          const style = getComputedStyle(el);
+          return [style.backgroundColor, style.backgroundImage, el.querySelectorAll(".matrix-icon").length];
+        })).toEqual(["rgb(255, 255, 255)", "none", 0]);
+        expect(await signature()).toEqual(initial);
+      }
+    } finally {
+      await page.close();
+    }
+  }, 90_000);
+
+  test("首屏适配与键盘查找、跳页、返回、前进共用同一位置", async () => {
+    const page = await browser!.newPage({ viewport: { width: 1280, height: 832 }, deviceScaleFactor: 2 });
+    try {
+      await page.goto(previewUrl);
+      const welcome = await page.getByTestId("welcome-dropzone").boundingBox();
+      expect(Math.abs(welcome!.y + welcome!.height / 2 - 416)).toBeLessThan(24);
+      await page.getByTestId("welcome-file-input").setInputFiles(REFERENCE_PDF);
+      await page.locator(".pdf-text-layer span").first().waitFor();
+      const rect = await page.locator(".pdf-page").first().boundingBox();
+      const reader = await page.locator(".reader").boundingBox();
+      expect(rect!.y).toBeGreaterThan(reader!.y);
+      expect(rect!.y + rect!.height).toBeLessThan(reader!.y + reader!.height);
+      expect(rect!.height).toBeGreaterThan(reader!.height * 0.9);
+      expect(await page.getByTestId("document-titlebar").getByTestId("status-bar-file").textContent()).toBe("reference.pdf");
+      const atPage = (num: number) => page.waitForFunction((target) =>
+        document.querySelector<HTMLInputElement>('input[aria-label="页码"]')?.value === String(target), num);
+      await page.keyboard.press("Meta+f");
+      const field = page.getByRole("searchbox");
+      await page.getByTestId("search-results-panel").waitFor();
+      expect(await field.count()).toBe(1);
+      expect(await field.evaluate((input) => document.activeElement === input)).toBe(true);
+      await field.fill("Purpose");
+      await page.getByTestId("search-results-item").nth(1).waitFor();
+      await field.press("Enter");
+      await field.press("Enter");
+      await atPage(2);
+      await page.locator('.pdf-page[data-page-number="2"] .page-search-rect.is-active').first().waitFor();
+      await field.press("Escape");
+      await page.getByTestId("search-results-panel").waitFor({ state: "detached" });
+      await atPage(2);
+      await page.keyboard.press("Alt+ArrowLeft");
+      await atPage(1);
+      await page.keyboard.press("Alt+ArrowRight");
+      await atPage(2);
+      await page.keyboard.press("Control+l");
+      const number = page.locator('input[aria-label="页码"]');
+      expect(await number.evaluate((input) => document.activeElement === input)).toBe(true);
+      await number.fill("4");
+      await number.press("Escape");
+      await atPage(2);
+      await page.keyboard.press("Control+f");
+      expect(await field.evaluate((input: HTMLInputElement) => input.selectionEnd! - input.selectionStart!)).toBe(7);
+      await field.fill("definitely-no-such-phrase-7289");
+      await page.getByTestId("search-results-empty").waitFor();
+      expect(await page.getByTestId("search-results-count").textContent()).toBe("0");
+      await atPage(2);
+    } finally {
+      await page.close();
+    }
+  }, 90_000);
+
+  test("原生选择器的各入口共用路径，取消与错误保留文档，最近记录可恢复和移除", async () => {
+    const page = await browser!.newPage();
+    try {
+      await page.addInitScript((bytes) => {
+        let picks = 0;
+        const path = "/fixtures/example.pdf";
+        let saved: unknown = null;
+        Object.assign(window, {
+          __TAURI_INTERNALS__: {
+            transformCallback: () => 1,
+            invoke: async (command: string, args: Record<string, unknown>) => {
+              if (command.startsWith("plugin:event|")) return 1;
+              if (command === "read_app_settings") return saved;
+              if (command === "write_app_settings") return (saved = args.settings);
+              if (command === "plugin:dialog|open") {
+                picks++;
+                if (picks === 2) return null;
+                if (picks === 3) throw new Error(path);
+                return path;
+              }
+              if (command === "read_pdf_file_from_path" && args.path === path) {
+                return { name: "example.pdf", path, bytes };
+              }
+              throw new Error("unexpected IPC");
+            },
+          },
+          __TAURI_EVENT_PLUGIN_INTERNALS__: { unregisterListener() {} },
+          countPicks: () => picks,
+        });
+      }, Array.from(await readFile(REFERENCE_PDF)));
+      await page.goto(previewUrl);
+      await page.getByTestId("welcome-choose-file").click();
+      await page.locator(".pdf-text-layer span").first().waitFor();
+      const number = page.locator('input[aria-label="页码"]');
+      await number.fill("4");
+      await number.press("Enter");
+      await page.getByRole("button", { name: "在新标签页打开 PDF" }).click();
+      await page.keyboard.press("Control+o");
+      await page.getByRole("alert").filter({ hasText: "无法打开文件选择器" }).waitFor();
+      expect(await page.locator(".reading-notice").textContent()).not.toContain("/fixtures");
+      expect(await number.inputValue()).toBe("4");
+      await page.getByRole("button", { name: "关闭提示" }).click();
+      await page.getByRole("button", { name: "关闭当前 PDF" }).click();
+      const recent = page.getByTestId("welcome-recent-tile");
+      await recent.filter({ hasText: "上次读到第 4 页" }).waitFor();
+      await recent.click();
+      await page.waitForFunction(() => document.querySelector<HTMLInputElement>('input[aria-label="页码"]')?.value === "4");
+      expect(await page.evaluate(() => (window as Window & { countPicks?: () => number }).countPicks!())).toBe(3);
+      await page.getByRole("button", { name: "关闭当前 PDF" }).click();
+      await page.getByTestId("welcome-recent-remove").click();
+      await recent.waitFor({ state: "detached" });
+    } finally {
+      await page.close();
+    }
+  }, 90_000);
+
+  test("高倍率阅读可以回到原段，检索同页与跨页可逐步返回，重开和禁用恢复互不干扰", async () => {
+    const page = await browser!.newPage({ viewport: { width: 1120, height: 748 } });
+    const button = (name: string) => page.getByRole("button", { name, exact: true });
+    const scroller = page.locator("main.reader");
+    const number = page.locator('input[aria-label="页码"]');
+    const open = async () => {
+      await page.getByTestId("welcome-file-input").setInputFiles(REFERENCE_PDF);
+      await page.locator(".pdf-text-layer span").first().waitFor();
+    };
+    const go = async (target: number) => {
+      await number.fill(String(target));
+      await number.press("Enter");
+      await page.locator(`.pdf-page[data-page-number="${target}"] .pdf-text-layer span`).first().waitFor();
+    };
+    type Point = { n: number; x: number; y: number };
+    const move = (point: Point) => scroller.evaluate((area, { n, x, y }) => {
+      const sheet = area.querySelector(`.pdf-page[data-page-number="${n}"]`)!.getBoundingClientRect();
+      const viewport = area.getBoundingClientRect();
+      area.scrollLeft += sheet.left - viewport.left + x * sheet.width - area.clientWidth / 2;
+      area.scrollTop += sheet.top - viewport.top + y * sheet.height - area.clientHeight / 2;
+    }, point);
+    const check = async (point: Point) => {
+      await expect.poll(() => scroller.evaluate((area, { n, x, y }) => {
+        const sheet = area.querySelector(`.pdf-page[data-page-number="${n}"]`)?.getBoundingClientRect();
+        if (!sheet || sheet.width < 1600 || document.querySelector<HTMLInputElement>('input[aria-label="页码"]')?.value !== String(n)) return Infinity;
+        const viewport = area.getBoundingClientRect();
+        return Math.max(
+          Math.abs(sheet.left - viewport.left + x * sheet.width - area.clientWidth / 2),
+          Math.abs(sheet.top - viewport.top + y * sheet.height - area.clientHeight / 2),
+        );
+      }, point), { timeout: 15_000 }).toBeLessThan(2);
+    };
+    try {
+      await page.goto(previewUrl);
+      await open();
+      await page.locator('select[aria-label="缩放预设"]').selectOption("3");
+      const third = { n: 3, x: 0.63, y: 0.24 };
+      const last = { n: 5, x: 0.4, y: 0.79 };
+      await go(3);
+      await move(third);
+      await check(third);
+      await page.locator('input[aria-label="选择本地 PDF 文件"]').first()
+        .setInputFiles(resolve(PROJECT_ROOT, "tests/fixtures/forms/reference-form.pdf"));
+      await page.getByRole("tab", { name: "reference-form.pdf", exact: true, selected: true }).waitFor();
+      await page.getByRole("tab", { name: "reference.pdf", exact: true }).click();
+      await check(third);
+      await button("关闭 reference-form.pdf").click();
+      await check(third);
+      await go(5);
+      await move(last);
+      await check(last);
+      await button("返回上一处").click();
+      await check(third);
+      await button("前进到下一处").click();
+      await check(last);
+      await button("关闭当前 PDF").click();
+      await open();
+      await check(last);
+      await button("缩略图与大纲").click();
+      await check(last);
+      await button("关闭阅读导航").click();
+      await check(last);
+      const origin = { n: 1, x: 0.42, y: 0.73 };
+      await go(1);
+      await move(origin);
+      await button("关闭当前 PDF").click();
+      const savedPoint = () => page.evaluate(() => {
+        const key = Object.keys(window.localStorage).find(value => value.startsWith("faropdf:reader-session:"));
+        if (!key) throw new Error("阅读记录没有写入");
+        const record = JSON.parse(window.localStorage.getItem(key)!);
+        return { x: record.point?.x, y: record.point?.y, currentPage: record.currentPage };
+      });
+      const before = await savedPoint();
+      expect(before.currentPage).toBe(1);
+      expect(before.x).toBeCloseTo(origin.x, 3);
+      expect(before.y).toBeCloseTo(origin.y, 3);
+      await open();
+      await check(origin);
+      expect((await savedPoint()).y).toBeCloseTo(origin.y, 3);
+      await page.keyboard.press("Meta+f");
+      const search = page.getByRole("searchbox");
+      await search.fill("Purpose");
+      await page.getByTestId("search-results-item").nth(1).waitFor();
+      await search.press("Enter");
+      const first = page.locator('.pdf-page[data-page-number="1"] .page-search-rect.is-active').first();
+      await expect.poll(() => first.evaluate(el => el.getBoundingClientRect().top), { timeout: 10_000 })
+        .toBeGreaterThanOrEqual(39);
+      await search.press("Enter");
+      await page.locator('.pdf-page[data-page-number="2"] .page-search-rect.is-active').first().waitFor();
+      await search.press("Escape");
+      await button("返回上一处").click();
+      expect(await number.inputValue()).toBe("1");
+      await button("返回上一处").click();
+      await check(origin);
+      await go(3);
+      await button("设置").click();
+      await page.locator("#resume-last-page").uncheck();
+      await button("关闭设置").click();
+      await button("关闭当前 PDF").click();
+      await open();
+      expect(await number.inputValue()).toBe("1");
+      expect(await page.locator(".pdf-page").first().evaluate(node => node.clientHeight)).toBeLessThan(748);
+    } finally {
+      await page.close();
+    }
+  }, 120_000);
+
+  test("300 页的缩略图与命中只渲染一小段，鼠标和键盘都能到达首尾", async () => {
+    const page = await browser!.newPage({ viewport: { width: 1280, height: 832 } });
+    try {
+      await page.goto(previewUrl);
+      await page.getByTestId("welcome-file-input").setInputFiles(
+        resolve(PROJECT_ROOT, "tests/fixtures/legal-corpus/judgment-text-300pages.pdf"),
+      );
+      const atPage = (number: number) => page.waitForFunction((num) =>
+        document.querySelector<HTMLInputElement>('input[aria-label="页码"]')?.value === String(num), number);
+      await atPage(1);
+      await page.getByRole("button", { name: "缩略图与大纲" }).click();
+      const thumbnails = page.locator(".reader-navigation__thumbnails");
+      await thumbnails.evaluate(el => { el.scrollTop = el.scrollHeight; });
+      await thumbnails.locator('[data-page="300"]').click();
+      await atPage(300);
+      await page.locator('.pdf-page[data-page-number="300"] .pdf-text-layer span').first().waitFor();
+      expect(await thumbnails.locator("button").count()).toBeLessThanOrEqual(12);
+      await page.keyboard.press("Control+f");
+      const search = page.getByRole("searchbox");
+      await search.fill("PAGE");
+      await page.waitForFunction(() =>
+        !document.querySelector('[data-testid="search-index-progress"]')
+        && document.querySelector('[data-testid="search-results-count"]')?.textContent === "300",
+      undefined, { timeout: 80_000 });
+      const results = page.getByRole("list", { name: "搜索命中列表" });
+      expect(await results.getByTestId("search-results-item").count()).toBeLessThanOrEqual(20);
+      await results.evaluate(el => { el.scrollTop = el.scrollHeight; });
+      await results.locator('[aria-posinset="300"] button').click();
+      await page.locator('.pdf-page[data-page-number="300"] .page-search-rect.is-active').first().waitFor();
+      await page.keyboard.press("Control+g");
+      await atPage(1);
+      await results.locator('[aria-posinset="1"] button[aria-pressed="true"]').waitFor();
+      await search.press("Shift+Enter");
+      await atPage(300);
+      await results.locator('[aria-posinset="300"] button[aria-pressed="true"]').waitFor();
+      await search.press("Enter");
+      await atPage(1);
+      await search.fill("no-match-1836");
+      await page.getByTestId("search-results-empty").waitFor();
+      expect(await page.getByTestId("search-results-item").count()).toBe(0);
+    } finally {
+      await page.close();
+    }
+  }, 150_000);
+
+  test("浏览器拒绝本地存储时仍可阅读、切页和使用临时书签", async () => {
+    const page = await browser!.newPage();
+    const errors: string[] = [];
+    page.on("pageerror", error => errors.push(error.name));
+    try {
+      await page.addInitScript(() => {
+        Object.defineProperty(window, "localStorage", {
+          get() { throw new DOMException("Storage disabled", "SecurityError"); },
+        });
+      });
+      await page.goto(previewUrl);
+      await page.getByTestId("welcome-file-input").setInputFiles(REFERENCE_PDF);
+      await page.locator(".pdf-text-layer span").first().waitFor();
+      await page.keyboard.press("Control+d");
+      await page.getByRole("button", { name: "移除当前页书签" }).waitFor();
+      const number = page.locator('input[aria-label="页码"]');
+      await number.fill("5");
+      await number.press("Enter");
+      await page.locator('.pdf-page[data-page-number="5"] .pdf-text-layer span').first().waitFor();
+      expect(await number.inputValue()).toBe("5");
+      await page.getByRole("button", { name: "关闭当前 PDF" }).click();
+      await page.getByTestId("welcome-dropzone").waitFor();
+      expect(errors).toEqual([]);
+    } finally {
+      await page.close();
+    }
+  }, 90_000);
+
+  test("设置隐藏未接入项，可重开第五条记录、切换页码和清理列表，不丢失旧设置", async () => {
+    const page = await browser!.newPage();
+    try {
+      await page.addInitScript((bytes) => {
+        const recentFiles = Array.from({ length: 5 }, (_, index) => ({
+          name: "sample-" + (index + 1) + ".pdf",
+          path: "/fixtures/sample-" + (index + 1) + ".pdf",
+          lastOpenedAt: "2026-06-0" + (5 - index) + "T02:00:00.000Z",
+        }));
+        let saved: unknown = { recentFiles, documentAuthor: "Reader", defaultSavePolicy: "ask-each-time" };
+        Object.assign(window, {
+          __TAURI_INTERNALS__: {
+            transformCallback: () => 1,
+            invoke: async (command: string, args: Record<string, unknown>) => {
+              if (command.startsWith("plugin:event|")) return 1;
+              if (command === "read_app_settings") return saved;
+              if (command === "write_app_settings") return (saved = args.settings);
+              if (command === "read_pdf_file_from_path" && args.path === recentFiles[4].path) {
+                return { name: recentFiles[4].name, path: args.path, bytes };
+              }
+              throw new Error("unexpected IPC");
+            },
+          },
+          __TAURI_EVENT_PLUGIN_INTERNALS__: { unregisterListener() {} },
+          savedSettings: () => saved,
+        });
+      }, Array.from(await readFile(REFERENCE_PDF)));
+      await page.goto(previewUrl);
+      await page.getByTestId("welcome-recent-tile").nth(3).waitFor();
+      expect(await page.getByTestId("welcome-recent-tile").count()).toBe(4);
+      const button = (name: string) => page.getByRole("button", { name, exact: true });
+      const settings = button("设置");
+      const dialog = page.getByRole("dialog");
+      await settings.click();
+      const recent = dialog.locator(".settings-recent__open");
+      await recent.nth(4).waitFor();
+      expect(await dialog.locator("#default-save-policy, #default-save-directory, #default-document-author, #default-pdf-viewer, #pdf-open-mode").count()).toBe(0);
+      await page.keyboard.press("Shift+Tab");
+      expect(await dialog.locator(".settings-recent__remove").last().evaluate(el => el === document.activeElement)).toBe(true);
+      await page.keyboard.press("Tab");
+      expect(await button("关闭设置").evaluate(el => el === document.activeElement)).toBe(true);
+      await dialog.locator("#page-number-indicator").selectOption("page-prefix");
+      await recent.filter({ hasText: "sample-5.pdf" }).click();
+      await dialog.waitFor({ state: "detached" });
+      await page.locator(".pdf-text-layer span").first().waitFor();
+      expect(await page.getByTestId("document-titlebar").getByTestId("status-bar-file").textContent()).toBe("sample-5.pdf");
+      await page.getByTestId("status-bar").getByText("第 1 页", { exact: true }).waitFor();
+      await button("缩略图与大纲").click();
+      const thumbnails = page.locator(".reader-navigation__thumbnails");
+      await thumbnails.waitFor();
+      await settings.click();
+      await dialog.locator("#page-number-indicator").selectOption("current-only");
+      await dialog.locator(".settings-recent__remove").last().click();
+      expect(await recent.count()).toBe(4);
+      await dialog.locator(".settings-recent__clear").click();
+      expect(await recent.count()).toBe(0);
+      await page.keyboard.press("Escape");
+      await dialog.waitFor({ state: "detached" });
+      await thumbnails.waitFor();
+      await page.getByTestId("status-bar").getByText("1", { exact: true }).waitFor();
+      expect(await settings.evaluate(el => el === document.activeElement)).toBe(true);
+      await page.waitForFunction(() => {
+        const get = (window as Window & { savedSettings: () => { recentFiles: unknown[] } }).savedSettings;
+        return get().recentFiles.length === 0;
+      });
+      expect(await page.evaluate(() => (window as Window & { savedSettings: () => unknown }).savedSettings())).toMatchObject({
+        defaultSavePolicy: "ask-each-time", documentAuthor: "Reader", pageNumberIndicator: "current-only", recentFiles: [],
+      });
+    } finally {
+      await page.close();
+    }
+  }, 90_000);
+
+  test("目录与内部链接可返回，旋转缩放后仍对齐，书签重开可用且不串卷", async () => {
+    const bytes = await createReadingSample();
+    const page = await browser!.newPage({ viewport: { width: 960, height: 680 }, deviceScaleFactor: 2 });
+    try {
+      const openSample = () => page.getByTestId("welcome-file-input").setInputFiles({
+        name: "jump.pdf", mimeType: "application/pdf", buffer: bytes,
+      });
+      const button = (name: string) => page.getByRole("button", { name, exact: true });
+      const current = (pageNumber: number) => page.waitForFunction((num) =>
+        document.querySelector<HTMLInputElement>('input[aria-label="页码"]')?.value === String(num), pageNumber);
+      await page.goto(previewUrl);
+      await openSample();
+      const link = page.locator(".pdf-page-link");
+      await link.waitFor();
+      expect(await link.count()).toBe(1);
+      expect(await link.getAttribute("aria-label")).toBe("跳到第 3 页");
+      await page.keyboard.press("Control+0");
+      await button("顺时针旋转").click();
+      await button("放大").click();
+      const check = await link.evaluate((node) => {
+        const r = node.getBoundingClientRect();
+        const parent = node.closest(".page-container")!.getBoundingClientRect();
+        return [r.x - parent.x, r.y - parent.y, r.width, r.height];
+      });
+      // 400 × 600 页面，顺时针后 (448, 40, 22, 120)，再放大至 110%。
+      [448, 40, 22, 120].forEach((value, i) => expect(Math.abs(check[i] - value * 1.1)).toBeLessThan(1));
+      await link.click();
+      await current(3);
+      await page.keyboard.press("Meta+d");
+      await button("移除当前页书签").waitFor();
+      await button("返回上一处").click();
+      await current(1);
+      await button("缩略图与大纲").click();
+      await page.getByRole("tab", { name: "大纲" }).click();
+      await page.getByRole("button", { name: /Second section/ }).click();
+      await current(2);
+      await page.getByRole("tab", { name: "书签" }).click();
+      await button("跳到书签第 3 页").click();
+      await current(3);
+      await button("关闭当前 PDF").click();
+      await page.getByTestId("welcome-file-input").setInputFiles(REFERENCE_PDF);
+      await current(1);
+      await button("添加当前页书签").waitFor();
+      await button("缩略图与大纲").click();
+      await page.getByRole("tab", { name: "书签" }).click();
+      expect(await button("跳到书签第 3 页").count()).toBe(0);
+      await button("关闭当前 PDF").click();
+      await openSample();
+      await current(3);
+      await button("移除当前页书签").waitFor();
+      await button("缩略图与大纲").click();
+      await page.getByRole("tab", { name: "书签" }).click();
+      await button("删除第 3 页书签").click();
+      await button("添加当前页书签").waitFor();
+      await button("关闭当前 PDF").click();
+      await openSample();
+      await current(3);
+      await button("添加当前页书签").waitFor();
+      const stored = await page.evaluate(() => Object.entries(localStorage)
+        .filter(([key]) => key.startsWith("faropdf:bookmark-sidecar:")).map(([, value]) => JSON.parse(value)));
+      expect(stored).toHaveLength(1);
+      expect(stored[0].bookmarks).toEqual([]);
+      expect(JSON.stringify(stored)).not.toContain("jump.pdf");
+    } finally {
+      await page.close();
+    }
+  }, 90_000);
+});

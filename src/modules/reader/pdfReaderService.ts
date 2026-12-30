@@ -1,13 +1,22 @@
+import { internalPageLinks, resolveDestination, type ReadPageLinks } from "./internalPageLinks";
 import { computeTextItemRects, type TextItemRect } from "../search/textSearchService";
 import type { OutlineNode, ReaderByteLoadInput, ReaderLoadedMetadata } from "../../shared/pdf/reader";
+import { joinTextItemsForSearch } from "../../shared/pdf/text";
 import type { PdfPageText } from "../../shared/pdf/text";
-import type { PdfPageViewport, TextLayerStatus } from "../../shared/pdf/types";
+import type { PageRotation, PdfPageViewport, TextLayerStatus } from "../../shared/pdf/types";
 import { configurePdfjsWorker } from "./pdfjsWorker";
+import { getDocumentSecurely, PDF_SECURITY_BASELINE, type SecurePdfDocumentParams } from "./pdfDocumentFactory";
 
-type PdfJsDist = typeof import("pdfjs-dist");
-type PdfDocumentInit = NonNullable<Parameters<PdfJsDist["getDocument"]>[0]>;
+/**
+ * ISS-SEC-01：getDocument 参数统一走安全 factory 的类型（含 enableScripting /
+ * isEvalSupported 本地补声明）。任何 adapter 都必须接受并尊重该基线。
+ */
+type PdfDocumentInit = SecurePdfDocumentParams;
 
 interface PdfJsViewportLike {
+  viewBox?: readonly number[];
+  userUnit?: number;
+  convertToViewportPoint?: (x: number, y: number) => number[];
   width: number;
   height: number;
   rotation?: number;
@@ -17,12 +26,22 @@ interface PdfJsViewportLike {
 
 interface PdfJsTextContentLike {
   items?: unknown[];
+  styles?: Record<string, unknown>;
+  lang?: string | null;
 }
 
 interface PdfJsPageLike {
+  getAnnotations?: (options: { intent: "display" }) => Promise<unknown[]>;
   rotate: number;
-  getViewport(params: { scale: number }): PdfJsViewportLike;
+  getViewport(params: { scale: number; rotation?: number }): PdfJsViewportLike;
   getTextContent?: () => Promise<PdfJsTextContentLike>;
+  streamTextContent?: () => ReadableStream<PdfJsTextContentLike>;
+}
+
+/** render / 文字层调用的可选参数：中止信号 + ISS-RDR-02 用户阅读旋转。 */
+export interface RenderViewportOptions {
+  signal?: AbortSignal;
+  rotation?: PageRotation;
 }
 
 interface PdfJsRenderTaskLike {
@@ -65,17 +84,25 @@ export interface PdfJsReaderAdapter {
 }
 
 export interface LoadedPdfDocument {
+  getPageLinks?: ReadPageLinks;
+  getPageAnnotations?: (pageIndex: number) => Promise<unknown[]>;
   metadata: ReaderLoadedMetadata;
   getPageViewport: (pageIndex: number, scale?: number) => Promise<PdfPageViewport>;
+  /**
+   * ISS-RDR-02：全卷逐页 viewport（按 pageIndex 升序，长度 = pageCount）。
+   * 打开文档后按需补全（每页一次 getPage，服务层缓存），供布局 / 虚拟化 /
+   * 批注 overlay 共享同一几何真值；读取失败由调用方兜底（首页尺寸降级）。
+   */
+  getAllPageViewports: () => Promise<PdfPageViewport[]>;
   getPageText: (pageIndex: number) => Promise<PdfPageText>;
   /** 暴露 PDF.js 原始 TextContent（含 items / 字号 / transform）。auto-toc 等需要位置感知的算法使用。 */
   getRawTextContent: (pageIndex: number) => Promise<PdfRawTextContent | null>;
-  /** 将指定页渲染到 canvas 上 */
+  /** 将指定页渲染到 canvas 上（ISS-RDR-02：rotation 为用户阅读旋转，与页面自身 /Rotate 合成单一变换） */
   renderPageToCanvas: (
     pageIndex: number,
     canvas: HTMLCanvasElement,
     zoom: number,
-    options?: { signal?: AbortSignal },
+    options?: RenderViewportOptions,
   ) => Promise<void>;
   /** 将指定页以缩略图尺寸渲染到 canvas；maxWidth 约束最长边。失败时抛出错误。 */
   renderThumbnail: (pageIndex: number, canvas: HTMLCanvasElement, maxWidth: number) => Promise<void>;
@@ -85,17 +112,18 @@ export interface LoadedPdfDocument {
    * viewport.scale，CSS px；canvas backing store 的 DPR 放大不影响本层）。
    * 页面无文字层（纯扫描）或 pdfjs 页对象不支持 streamTextContent 时抛错，
    * 由调用方 fail-closed 跳过（阅读区仍可看 canvas）。
+   * ISS-RDR-02：接受 rotation，span 与 canvas 共用同一 rotated viewport。
    */
   renderTextLayer: (
     pageIndex: number,
     container: HTMLDivElement,
     zoom: number,
-    options?: { signal?: AbortSignal },
+    options?: RenderViewportOptions,
   ) => Promise<void>;
   /**
    * 真实搜索高亮矩形（2026-08-15）：在指定页的原始 text items 里匹配 query，
-   * 返回 pt 域命中包围盒（页面左上原点）。v1 为 item 级匹配；空 query /
-   * 无文字层返回空数组。
+   * 返回 pt 域命中包围盒（页面左上原点）。ISS-RDR-03 起为**字符级**匹配，
+   * 跨 item 词组命中产出多个同 matchIndex 矩形；空 query / 无文字层返回空数组。
    */
   findTextRects: (pageIndex: number, query: string) => Promise<TextItemRect[]>;
   /** ISS-NEW-M M4：读取 PDF outline（书签 destination）并归一化为树。无 outline 时返回空数组。 */
@@ -105,29 +133,10 @@ export interface LoadedPdfDocument {
 
 const defaultAdapter: PdfJsReaderAdapter = {
   configureWorker: configurePdfjsWorker,
-  getDocument: async (params) => {
-    // ISS-QA-02 第 4 版（2026-08-15）：与 pdfjsWorker.ts 同步切 legacy 构建——
-    // 现代构建用 `Map.prototype.getOrInsertComputed`（Safari 26 才有），
-    // macOS 15 WKWebView 下 render/getTextContent 直接 TypeError。worker 与
-    // 主线程 API 必须同构建版本。
-    const { getDocument } = await import("pdfjs-dist/legacy/build/pdf.mjs");
-    // ISS-QA-02 真机修复（2026-08-05）：真机 Tauri WKWebView 下
-    // `getTextContent()` 抛 "UnknownErrorException: Ensure that the
-    // standardFontDataUrl API parameter is provided"——`textLayerStatus`
-    // 因此被 `readTextLayerStatus` catch 吞错返回 `unknown`，状态栏「文字层未知」。
-    // `/standard_fonts/` 由 vite.config.ts `provideStandardFonts` plugin 提供：
-    // dev 用中间件映射 node_modules 真实文件，build 复制到 dist/standard_fonts/。
-    //
-    // ISS-QA-02 第 3 版补充（2026-08-14，真机复测「文字层未知」）：worker 改为
-    // `?worker&inline`（blob: URL）后，pdfjs 在 worker 里 fetch 根相对路径
-    // "/standard_fonts/…" 会以 **blob URL** 为 base 解析——`blob:tauri://…` 不是
-    // 层级 URL，解析失败 → 字体拿不到 → getTextContent 抛错（http origin 的
-    // chromium 下永远复现不了，dev/preview 都过）。必须在主线程（页面 origin）
-    // 先解析成**绝对 URL** 再传给 pdfjs：tauri://localhost/standard_fonts/、
-    // http://localhost:1420/standard_fonts/ 一致可达。
-    const standardFontDataUrl = new URL("/standard_fonts/", document.baseURI).href;
-    return getDocument({ ...params, standardFontDataUrl }) as unknown as PdfJsLoadingTaskLike;
-  },
+  // ISS-SEC-01（2026-08-29）：getDocument 收敛到 pdfDocumentFactory 的安全
+  // factory（全仓唯一出口）：enableScripting / isEvalSupported 硬性 false，
+  // standardFontDataUrl 主线程绝对 URL（ISS-QA-02 第 3 版修复保留在 factory 内）。
+  getDocument: (params) => getDocumentSecurely(params),
 };
 
 function normalizeRotation(rotation: number): PdfPageViewport["rotation"] {
@@ -139,13 +148,73 @@ function normalizeRotation(rotation: number): PdfPageViewport["rotation"] {
   return 0;
 }
 
+/**
+ * ISS-RDR-02：把页面自身 /Rotate 与用户阅读旋转合成传给 PDF.js 的绝对 rotation。
+ * PDF.js `getViewport({ rotation })` 的 rotation 是绝对值（缺省 = page.rotate），
+ * 因此叠加用户旋转必须显式传 (page.rotate + userRotation) mod 360，
+ * 旋转在 PDF.js 单一变换内完成——容器 / canvas / 文字层共享同一 rotated viewport。
+ */
+function composeViewportRotation(pageRotate: number, userRotation: number): PdfPageViewport["rotation"] {
+  return normalizeRotation(pageRotate + userRotation);
+}
+
+/**
+ * 收集 PDF.js 文字流，兼容不支持 `ReadableStream[Symbol.asyncIterator]` 的
+ * WKWebView。
+ *
+ * pdfjs-dist 6 的 `PDFPageProxy.getTextContent()` 内部使用
+ * `for await (const value of readableStream)`。macOS 15 的 WKWebView 虽然支持
+ * ReadableStream#getReader，却没有把 ReadableStream 暴露为 async iterable，
+ * 因而真机直接抛 `undefined is not a function (near '...i of e...')`。这里优先
+ * 使用同一条 `streamTextContent()` 数据流，但通过 reader.read() 明确泵取；
+ * 没有 stream API 的测试 adapter / 旧实现再回退 getTextContent。
+ */
+async function readTextContentCompat(page: PdfJsPageLike): Promise<PdfJsTextContentLike> {
+  if (typeof page.streamTextContent === "function") {
+    const stream = page.streamTextContent();
+    const reader = stream.getReader();
+    const textContent: Required<PdfJsTextContentLike> = {
+      items: [],
+      styles: Object.create(null) as Record<string, unknown>,
+      lang: null,
+    };
+
+    try {
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) {
+          break;
+        }
+        if (!value) {
+          continue;
+        }
+        if (Array.isArray(value.items)) {
+          textContent.items.push(...value.items);
+        }
+        if (value.styles) {
+          Object.assign(textContent.styles, value.styles);
+        }
+        textContent.lang ??= value.lang ?? null;
+      }
+    } finally {
+      reader.releaseLock();
+    }
+    return textContent;
+  }
+
+  if (typeof page.getTextContent === "function") {
+    return page.getTextContent();
+  }
+  throw new Error("pdfjs 页对象不支持文字层读取");
+}
+
 async function readTextLayerStatus(page: PdfJsPageLike): Promise<TextLayerStatus> {
-  if (!page.getTextContent) {
+  if (!page.getTextContent && !page.streamTextContent) {
     return "unknown";
   }
 
   try {
-    const textContent = await page.getTextContent();
+    const textContent = await readTextContentCompat(page);
     return extractTextItems(textContent).length > 0 ? "available" : "missing";
   } catch (error) {
     // ISS-QA-02 诊断：textLayer 探测失败的真因（如有）打到 console，
@@ -162,10 +231,49 @@ async function readPageViewport(document: PdfJsDocumentLike, pageIndex: number, 
 
   return {
     pageIndex,
+    ...(viewport.viewBox && { viewBox: [...viewport.viewBox] }),
     width: viewport.width,
     height: viewport.height,
     rotation: normalizeRotation(viewport.rotation ?? page.rotate),
     scale,
+  };
+}
+
+/**
+ * ISS-RDR-02 viewport registry：按 pageIndex 缓存的逐页几何真值。
+ * - 缓存 scale=1 的默认 viewport（含页面自身 /Rotate）；其他 scale 由线性缩放
+ *   派生（PDF.js viewport 宽高与 scale 严格线性）。
+ * - getPageViewport 单页按需（页面管理等已有消费方）；
+ *   getAllPageViewports 一次性补全全卷（阅读布局 / 虚拟化 / overlay 用）。
+ */
+function createViewportRegistry(document: PdfJsDocumentLike) {
+  const cache = new Map<number, PdfPageViewport>();
+
+  async function readCached(pageIndex: number): Promise<PdfPageViewport> {
+    const cached = cache.get(pageIndex);
+    if (cached) {
+      return cached;
+    }
+    const viewport = await readPageViewport(document, pageIndex, 1);
+    cache.set(pageIndex, viewport);
+    return viewport;
+  }
+
+  return {
+    getPageViewport: async (pageIndex: number, scale: number = 1): Promise<PdfPageViewport> => {
+      if (scale === 1) {
+        return readCached(pageIndex);
+      }
+      const base = await readCached(pageIndex);
+      return { ...base, width: base.width * scale, height: base.height * scale, scale };
+    },
+    getAllPageViewports: async (): Promise<PdfPageViewport[]> => {
+      const viewports: PdfPageViewport[] = [];
+      for (let pageIndex = 0; pageIndex < document.numPages; pageIndex += 1) {
+        viewports.push(await readCached(pageIndex));
+      }
+      return viewports;
+    },
   };
 }
 
@@ -175,12 +283,15 @@ async function renderPageToCanvas(
   pageIndex: number,
   canvas: HTMLCanvasElement,
   zoom: number,
-  options: { signal?: AbortSignal } = {},
+  options: RenderViewportOptions = {},
 ): Promise<void> {
   throwIfAborted(options.signal);
   const page = await document.getPage(pageIndex + 1);
   throwIfAborted(options.signal);
-  const viewport = page.getViewport({ scale: zoom });
+  const viewport = page.getViewport({
+    scale: zoom,
+    rotation: composeViewportRotation(page.rotate, options.rotation ?? 0),
+  });
   // Retina/HiDPI（ISS-QA-17，2026-08-15 真机反馈「渲染成模糊图片」）：
   // backing store 按 devicePixelRatio 放大 + pdfjs render transform 同步缩放，
   // CSS 尺寸钉在 viewport（CSS px）。否则 1x 位图被浏览器拉伸显示，Retina 真
@@ -259,7 +370,7 @@ async function renderTextLayer(
   pageIndex: number,
   container: HTMLDivElement,
   zoom: number,
-  options: { signal?: AbortSignal } = {},
+  options: RenderViewportOptions = {},
 ): Promise<void> {
   throwIfAborted(options.signal);
   const page = await document.getPage(pageIndex + 1);
@@ -270,15 +381,31 @@ async function renderTextLayer(
   if (typeof streamTextContent !== "function") {
     throw new Error("pdfjs 页对象不支持 streamTextContent，无法渲染文字层");
   }
-  const viewport = page.getViewport({ scale: zoom });
-  container.style.setProperty("--total-scale-factor", String(viewport.scale ?? zoom));
+  const viewport = page.getViewport({
+    scale: zoom,
+    rotation: composeViewportRotation(page.rotate, options.rotation ?? 0),
+  });
+  container.style.setProperty("--total-scale-factor", String((viewport.scale ?? zoom) * (viewport.userUnit ?? 1)));
   const { TextLayer } = await import("pdfjs-dist/legacy/build/pdf.mjs");
   const textLayer = new TextLayer({
     textContentSource: streamTextContent.call(page),
     container,
     viewport: viewport as never,
   });
-  await textLayer.render();
+  // signal 中止时取消进行中的 TextLayer，避免其向已脱离 DOM 的容器继续写 span
+  //（zoom / 翻页快速连续触发时的 CPU 浪费与内存滞留）。
+  const signal = options.signal;
+  if (signal?.aborted) {
+    textLayer.cancel();
+    throwIfAborted(signal);
+  }
+  const handleAbort = () => textLayer.cancel();
+  signal?.addEventListener("abort", handleAbort);
+  try {
+    await textLayer.render();
+  } finally {
+    signal?.removeEventListener("abort", handleAbort);
+  }
 }
 
 /** 读取原始 TextContent（auto-toc / 搜索高亮矩形共用）。 */
@@ -287,10 +414,10 @@ async function readRawTextContent(
   pageIndex: number,
 ): Promise<PdfRawTextContent | null> {
   const page = await document.getPage(pageIndex + 1);
-  if (!page.getTextContent) {
+  if (!page.getTextContent && !page.streamTextContent) {
     return null;
   }
-  return (await page.getTextContent()) as PdfRawTextContent;
+  return (await readTextContentCompat(page)) as PdfRawTextContent;
 }
 
 /**
@@ -302,36 +429,6 @@ interface PdfJsOutlineItemLike {
   title?: string;
   dest?: string | unknown[];
   items?: PdfJsOutlineItemLike[];
-}
-
-async function resolveDestination(
-  document: PdfJsDocumentLike,
-  item: PdfJsOutlineItemLike,
-): Promise<number | undefined> {
-  const dest = item.dest;
-  if (dest == null || !document.getPageIndex) {
-    return undefined;
-  }
-  let explicitDest: unknown[] | null = null;
-  if (typeof dest === "string") {
-    explicitDest = document.getDestination ? await document.getDestination(dest) : null;
-  } else if (Array.isArray(dest)) {
-    explicitDest = dest;
-  }
-  const pageRef = Array.isArray(explicitDest) ? explicitDest[0] : undefined;
-  if (pageRef == null) {
-    return undefined;
-  }
-  try {
-    // getPageIndex 接受 page ref，返回 0-based；+1 转为展示用 1-based 页码。
-    const index = await document.getPageIndex(pageRef);
-    if (Number.isInteger(index) && index >= 0 && index < document.numPages) {
-      return index + 1;
-    }
-  } catch {
-    // 损坏的 destination ref：忽略，保持 undefined。
-  }
-  return undefined;
 }
 
 async function readOutlineTree(
@@ -351,7 +448,7 @@ async function readOutlineTree(
   ): Promise<OutlineNode[]> {
     const nodes: OutlineNode[] = [];
     for (const item of items) {
-      const pageNumber = await resolveDestination(document, item);
+      const pageNumber = await resolveDestination(document, item.dest);
       const children = Array.isArray(item.items) && item.items.length > 0
         ? await buildNodes(item.items, depth + 1)
         : [];
@@ -371,7 +468,7 @@ async function readOutlineTree(
 async function readPageText(document: PdfJsDocumentLike, pageIndex: number): Promise<PdfPageText> {
   const page = await document.getPage(pageIndex + 1);
 
-  if (!page.getTextContent) {
+  if (!page.getTextContent && !page.streamTextContent) {
     return {
       pageIndex,
       text: "",
@@ -382,7 +479,7 @@ async function readPageText(document: PdfJsDocumentLike, pageIndex: number): Pro
   }
 
   try {
-    const textItems = extractTextItems(await page.getTextContent());
+    const textItems = extractTextItems(await readTextContentCompat(page));
     const text = joinTextItemsForSearch(textItems);
 
     return {
@@ -392,13 +489,16 @@ async function readPageText(document: PdfJsDocumentLike, pageIndex: number): Pro
       itemCount: textItems.length,
       charCount: text.length,
     };
-  } catch {
+  } catch (error) {
+    // ISS-RDR-03：单页读取失败带上错误信息——与「本页无文字」（missing）区分，
+    // 页级 UI 据此展示「读取失败 · 可重试」，且失败只落在本页不污染整卷。
     return {
       pageIndex,
       text: "",
       status: "unknown",
       itemCount: 0,
       charCount: 0,
+      errorMessage: error instanceof Error ? error.message : "本页文字层读取失败",
     };
   }
 }
@@ -413,48 +513,6 @@ function extractTextItems(textContent: PdfJsTextContentLike) {
       return "";
     })
     .filter((text) => text.length > 0);
-}
-
-function joinTextItemsForSearch(textItems: string[]) {
-  return textItems.reduce((text, item) => {
-    if (!text) {
-      return item;
-    }
-
-    if (hasVisibleBoundaryWhitespace(text, item) || !shouldSeparateTextItems(text, item)) {
-      return `${text}${item}`;
-    }
-
-    return `${text} ${item}`;
-  }, "");
-}
-
-function hasVisibleBoundaryWhitespace(left: string, right: string) {
-  return /\s$/.test(left) || /^\s/.test(right);
-}
-
-function shouldSeparateTextItems(left: string, right: string) {
-  const leftChar = left.trimEnd().at(-1) ?? "";
-  const rightChar = right.trimStart().at(0) ?? "";
-
-  if (!leftChar || !rightChar) {
-    return false;
-  }
-
-  if (!isAsciiWordChar(leftChar) || !isAsciiWordChar(rightChar)) {
-    return false;
-  }
-
-  return (
-    /\d/.test(leftChar) ||
-    /\d/.test(rightChar) ||
-    (/[a-z]/.test(leftChar) && /[A-Z]/.test(rightChar)) ||
-    (/[A-Z]/.test(leftChar) && /[A-Z]/.test(rightChar))
-  );
-}
-
-function isAsciiWordChar(character: string) {
-  return /^[A-Za-z0-9]$/.test(character);
 }
 
 async function waitForRenderTask(renderTask: PdfJsRenderTaskLike, signal?: AbortSignal): Promise<void> {
@@ -514,26 +572,98 @@ function createAbortError(): DOMException {
   return error as unknown as DOMException;
 }
 
-export async function loadPdfFromBytes(
+function createLoadAbortError(): DOMException {
+  if (typeof DOMException !== "undefined") {
+    return new DOMException("PDF 文档加载已取消。", "AbortError");
+  }
+
+  const error = new Error("PDF 文档加载已取消。") as Error & { name: string };
+  error.name = "AbortError";
+
+  return error as unknown as DOMException;
+}
+
+/** 文档加载的可选中止参数（ISS-RDR-05：loading 取消 / 新请求抢占旧加载）。 */
+export interface LoadPdfOptions {
+  password?: string;
+  /**
+   * abort 时销毁在途 loadingTask（PDF.js worker 侧解析立即终止并释放资源），
+   * loadingTask.promise 的 reject 归一为 AbortError。已 resolve 后的余下步骤
+   * （首页 / 文字层探测）同样检查 signal，取消不再产出半成品 document。
+   */
+  signal?: AbortSignal;
+}
+
+/**
+ * 共享 workerPort 在异步销毁期间不能创建下一份文档。队列只保存完成信号，
+ * 不能把上一次返回的 LoadedPdfDocument 及其缓存一直留到下一次打开。
+ */
+let loadCriticalChain: Promise<void> = Promise.resolve();
+
+export function loadPdfFromBytes(
   input: ReaderByteLoadInput,
   adapter: PdfJsReaderAdapter = defaultAdapter,
-  options?: { password?: string },
+  options: LoadPdfOptions = {},
 ): Promise<LoadedPdfDocument> {
+  const run = loadCriticalChain.then(() => performLoadPdfFromBytes(input, adapter, options));
+  loadCriticalChain = run.then(() => undefined, () => undefined);
+  return run;
+}
+
+async function performLoadPdfFromBytes(
+  input: ReaderByteLoadInput,
+  adapter: PdfJsReaderAdapter = defaultAdapter,
+  options: LoadPdfOptions = {},
+): Promise<LoadedPdfDocument> {
+  const { signal } = options;
+  if (signal?.aborted) throw createLoadAbortError();
   await adapter.configureWorker();
+  if (signal?.aborted) throw createLoadAbortError();
+  // ISS-SEC-01：安全基线随参数显式下发——即使调用方换用自定义 adapter，
+  // 也必须拿到 enableScripting=false / isEvalSupported=false（defaultAdapter
+  // 侧的 factory 还会做最终硬覆盖，双层防线）。
   const loadingTask = await adapter.getDocument({
     data: input.data,
-    ...(options?.password ? { password: options.password } : {}),
+    ...(options.password ? { password: options.password } : {}),
+    ...PDF_SECURITY_BASELINE,
   });
-  let document: PdfJsDocumentLike;
+  // 销毁 PDF.js 任务后，解析或首页读取的 Promise 可能不再结算。
+  // 取消须覆盖整个初始化阶段；仅在成功交付后才把销毁责任交给控制器。
+  let onAbort: (() => void) | undefined;
   try {
-    document = await loadingTask.promise;
+    const preparing = prepareDocument(input, loadingTask, signal);
+    if (!signal) return await preparing;
+    const aborted = new Promise<never>((_, reject) => {
+      onAbort = () => reject(createLoadAbortError());
+      if (signal.aborted) onAbort();
+      else signal.addEventListener("abort", onAbort, { once: true });
+    });
+    const loaded = await Promise.race([preparing, aborted]);
+    if (signal.aborted) throw createLoadAbortError();
+    return loaded;
   } catch (error) {
-    // ISS-QA-02 诊断：pdfjs 加载失败（worker 死 / 损坏 / 加密）的真因打到 console。
-    // 否则 UI 只归一化成「损坏 / 未知」，真机 devtools 看不到根因，陷入盲改循环。
-    console.error("[FaroPDF] pdfjs 文档加载失败（loadingTask.promise reject）：", error);
+    // 在本次队列项内等待释放，避免下一次 getDocument 撞上 _pendingDestroy。
+    try {
+      await loadingTask.destroy?.();
+    } catch {
+      console.warn("[FaroPDF] 未完成的 PDF 加载任务释放失败。");
+    }
+    if (signal?.aborted) throw createLoadAbortError();
     throw error;
+  } finally {
+    if (onAbort) signal?.removeEventListener("abort", onAbort);
   }
+}
+
+async function prepareDocument(
+  input: ReaderByteLoadInput,
+  loadingTask: PdfJsLoadingTaskLike,
+  signal?: AbortSignal,
+): Promise<LoadedPdfDocument> {
+  const document = await loadingTask.promise;
+  if (signal?.aborted) throw createLoadAbortError();
   const firstPage = await document.getPage(1);
+  if (signal?.aborted) throw createLoadAbortError();
   const firstViewport = firstPage.getViewport({ scale: 1 });
   const initialViewport: PdfPageViewport = {
     pageIndex: 0,
@@ -543,6 +673,10 @@ export async function loadPdfFromBytes(
     scale: 1,
   };
   const textLayerStatus = await readTextLayerStatus(firstPage);
+  if (signal?.aborted) throw createLoadAbortError();
+  // ISS-RDR-02：逐页 viewport registry（按 pageIndex 缓存；首屏仍用 initialViewport，
+  // 全卷尺寸由 controller 打开后异步补全，避免大文档阻塞首帧）。
+  const viewportRegistry = createViewportRegistry(document);
 
   return {
     metadata: {
@@ -553,7 +687,8 @@ export async function loadPdfFromBytes(
       initialViewport,
       textLayerStatus,
     },
-    getPageViewport: (pageIndex, scale = 1) => readPageViewport(document, pageIndex, scale),
+    getPageViewport: (pageIndex, scale = 1) => viewportRegistry.getPageViewport(pageIndex, scale),
+    getAllPageViewports: () => viewportRegistry.getAllPageViewports(),
     getPageText: (pageIndex) => readPageText(document, pageIndex),
     getRawTextContent: (pageIndex) => readRawTextContent(document, pageIndex),
     renderPageToCanvas: (pageIndex, canvas, zoom, options) => renderPageToCanvas(document, pageIndex, canvas, zoom, options),
@@ -570,6 +705,18 @@ export async function loadPdfFromBytes(
       const viewportPt = await readPageViewport(document, pageIndex, 1);
       return computeTextItemRects(content.items, query, viewportPt.height);
     },
+    getPageLinks: async (pageIndex, signal) => {
+      if (signal?.aborted) return [];
+      const page = await document.getPage(pageIndex + 1);
+      if (signal?.aborted || !page.getAnnotations) return [];
+      const items = await page.getAnnotations({ intent: "display" });
+      if (!items?.length || signal?.aborted) return [];
+      return internalPageLinks(document, page.getViewport({ scale: 1 }), items, signal);
+    },
+    getPageAnnotations: async (pageIndex) => {
+      const page = await document.getPage(pageIndex + 1);
+      return page.getAnnotations?.({ intent: "display" }) ?? [];
+    },
     getOutline: () => readOutlineTree(document),
     destroy: () => loadingTask.destroy?.() ?? Promise.resolve(),
   };
@@ -578,8 +725,13 @@ export async function loadPdfFromBytes(
 export async function loadPdfFromFile(
   file: File,
   adapter: PdfJsReaderAdapter = defaultAdapter,
+  options: LoadPdfOptions & { onSourceRead?: (bytes: Uint8Array) => void } = {},
 ): Promise<LoadedPdfDocument> {
+  if (options.signal?.aborted) throw createLoadAbortError();
   const data = new Uint8Array(await file.arrayBuffer());
+  if (options.signal?.aborted) throw createLoadAbortError();
+  // PDF.js 会把 data 转移至 Worker。缓存独立副本供密码重试，文件只读一次。
+  options.onSourceRead?.(data.slice());
 
   return loadPdfFromBytes(
     {
@@ -587,5 +739,6 @@ export async function loadPdfFromFile(
       fileName: file.name,
     },
     adapter,
+    options,
   );
 }
