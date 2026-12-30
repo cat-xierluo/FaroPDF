@@ -14,7 +14,8 @@ FaroPDF 是一个清亮、快速、法律材料友好的 PDF 阅读器。它要�
 | 历史 v0.1/v0.2 原型 | 阅读、批注、OCR、页面整理、导出、表单、Tab 等大范围能力 | **保留代码、撤回整体完成声明**：功能面过宽，基础阅读与组合链路未达到可日用标准 |
 | 第一阶段：单文档可用版 | 安全打开一份 PDF、连续阅读、缩放旋转、导航、选择复制、搜索、最近文件、阅读恢复和错误处理 | **机器侧 DELIVERED**：自动化与打包 WKWebView 代表性交互通过；待用户实际材料持续试用后关闭 ISS-CORE-01 |
 | 第二阶段：真实使用反馈 | 用户以单文档版本处理实际材料，记录阻断、性能和工作流需求 | 可开始试用；反馈进入 TASKS 后重新排序，不用历史功能数量决定优先级 |
-| 第三阶段：逐项恢复 | 在同一窗口对照多份 PDF，分别批注、汇总、整理和另存 | ISS-CORE-20 与 ISS-DOC-02 分别核对 PDF 往返、标签切换与阅读状态隔离。OCR、表单、多窗口仍冻结 |
+| 第三阶段：逐项恢复 | 在同一窗口对照多份 PDF，分别批注、汇总、整理和另存 | ISS-CORE-20 与 ISS-DOC-02 分别核对 PDF 往返、标签切换与阅读状态隔离。v0.3.1 已正式发布；同窗多标签、批注和整理继续试用 |
+| 第四阶段：阅读工作流体验修订 | 常用工具可辨识、空白工作区、定位缩放、扫描识别、图片和填写交付、版本简报 | v0.4.0 体验候选，剩余范围及验证见 ISS-UX-02 至 09 |
 
 ## 当前 P0：单文档阅读内核与可用版本
 
@@ -107,8 +108,10 @@ FaroPDF 是一个清亮、快速、法律材料友好的 PDF 阅读器。它要�
 - [x] 提供 OCR bridge，优先连接本地 Legal Skills / `ocrmypdf`（`start_ocr_job` 按 provider 分发到 `ocrmypdf` 子进程，DEC-030 / PR #18）。
 - [x] PaddleOCR / MinerU 等联网 OCR 需用户明确确认（`ocrPrivacyConsentGuard` notice/consent 双匹配 + 桥接 fingerprint/nonce/有效期，DEC-010 / PR #47）。
 - [x] OCR 任务后台运行，显示进度、后端、输出路径和失败原因（`createTauriOcrJobController` + `OcrJobList`，DEC-042 / PR #29）。
+- [x] 取消 OCR 实际停止本地进程、阻止迟到发布并保留终态（ISS-AUD-OCR-CANCEL-20261229，DEC-220，随 v0.4.0 候选合入）。
+- [ ] OCR 新输出安全硬化：无覆盖发布、解析校验与真实页数（ISS-AUD-OCR-20261229，候选已验证，待 PR 审查）。
 - [x] OCR 后生成双层 PDF，并执行文字搜索质量抽查（`extract_ocr_text` 调 `pdftotext` 抽取 + `OcrQualityReportView`，DEC-030 / DEC-050 / PR #33）。
-- [x] 支持只 OCR 指定页码范围（`startOcrJob` 请求体 `pageRange` 字段）。
+- [x] 支持只 OCR 指定页码范围（`startOcrJob` 请求体 `pageRange` 字段）。；联网 provider 仅支持整份输入，指定页需先导出新 PDF（ISS-AUD-CLOUD-RANGE-20261229，候选待审）。
 - [x] 在设置页配置 PaddleOCR / MinerU 等外部 OCR provider 的 API 参数（`SettingsService` + `OcrProviderSection`，DEC-014 / PR #25）。
 
 ### 7. 表单与签署

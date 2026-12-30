@@ -15,6 +15,7 @@ import "./SettingsPanel.css";
 
 interface SettingsPanelProps {
   readerActions?: ReaderSettingsActions;
+  onOpenReleaseLog?: () => void;
   /** 打开时默认定位到的 section；原生“关于”菜单会直接进入 about。 */
   initialSection?: SectionId;
   /** 是否打开；为 false 时组件不渲染 portal。 */
@@ -29,7 +30,7 @@ interface SettingsPanelProps {
 
 const NARROW_BREAKPOINT = 768;
 const sectionIcons: Partial<Record<SectionId, typeof Settings>> = {
-  general: Settings, reader: Book, shortcuts: Keyboard, about: Info,
+  general: Settings, reader: Book, ocr: Settings, shortcuts: Keyboard, about: Info,
 };
 
 function SectionIcon({ id }: { id: SectionId }) {
@@ -41,12 +42,12 @@ function SectionIcon({ id }: { id: SectionId }) {
  * 设置浮层：左侧导航 + 右侧内容，通过 createPortal 渲染到 document.body。
  *
  * 设计要点：
- * - 第一阶段只显示常规 / 阅读 / 快捷键 / 关于；OCR provider 保持冻结不挂入口；
+ * - 常规 / 阅读 / OCR 服务 / 快捷键 / 关于；识别任务独立进入扫描与 OCR 面板；
  * - Esc 与点遮罩关闭；
  * - 打开时把焦点送到关闭按钮，便于键盘用户；
  * - 窄屏（< NARROW_BREAKPOINT）时左侧导航折叠为顶部 tab。
  */
-export function SettingsPanel({ initialSection = "general", open, onClose, settings, onSettingsChange, readerActions }: SettingsPanelProps) {
+export function SettingsPanel({ initialSection = "general", open, onClose, settings, onSettingsChange, readerActions, onOpenReleaseLog }: SettingsPanelProps) {
   const [activeSection, setActiveSection] = useState<SectionId>("general");
   const [isNarrow, setIsNarrow] = useState<boolean>(() =>
     typeof window === "undefined" ? false : window.innerWidth < NARROW_BREAKPOINT,
@@ -219,7 +220,7 @@ export function SettingsPanel({ initialSection = "general", open, onClose, setti
           ) : null}
           {activeSectionDescriptor.id === "about" ? (
             <Suspense fallback={<div className="settings-section-skeleton" />}>
-              <LazyAboutSection onChange={handleChange} settings={settings} />
+              <LazyAboutSection onChange={handleChange} settings={settings} onOpenReleaseLog={onOpenReleaseLog}/>
             </Suspense>
           ) : null}
         </section>

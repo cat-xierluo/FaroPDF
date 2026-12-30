@@ -8,6 +8,7 @@ import { readPdfFileFromPath } from "./modules/reader/tauriPdfFileService";
 import { useTextSearchController } from "./modules/search";
 import type { AppCommandSignal } from "./shared/app/commands";
 import { subscribeNativeMenuCommands } from "./shared/app/nativeMenuBridge";
+import { listenOptions } from "./shared/app/windowTarget";
 import { normalizeError } from "./shared/error";
 import { friendlyMessageForCode } from "./shared/errorMessages";
 import type { RecentPdfFile } from "./shared/settings/types";
@@ -15,6 +16,9 @@ import type { AppSettings } from "./shared/settings/types";
 import { createDefaultAppSettings } from "./shared/settings/defaults";
 import { createRuntimeSettingsBackend, createSettingsService } from "./shared/settings/service";
 import "./styles/app.css";
+import { setCurrentLanguage } from "./shared/i18n/useI18n";
+import { readAppMetadata } from "./shared/app/metadata";
+import { compareReleaseVersions, loadReleaseLog, shouldShowReleaseLog } from "./shared/app/releaseLog";
 import { createDocumentKeys, type AcquireDocumentKey } from "./modules/reader/tabIdentity";
 import { initialDeck, tabReducer, type DocumentTab, type TabControls, type TabHandle } from "./modules/reader/documentTabs";
 import { useTabStore } from "./state/tabStore";
@@ -170,6 +174,8 @@ function App() {
   // 浏览器（dev / Playwright）→ localStorage（production reload spec 可验证）。
   const settingsService = useMemo(() => createSettingsService(createRuntimeSettingsBackend()), []);
   const [settings, setSettings] = useState<AppSettings>(() => createDefaultAppSettings());
+  const [settingsLoaded, setSettingsLoaded] = useState(false);
+  const hadPreviousSettings = useRef(false);
   // render 期镜像：异步回调（打开成功写最近 / 阅读位置回写）读最新 settings，
   // 避免闭包过期导致连续两次写入互相覆盖。
   const settingsRef = useRef(settings);
@@ -178,13 +184,15 @@ function App() {
   useEffect(() => {
     let disposed = false;
     settingsService
-      .readSettings()
-      .then((hydrated) => {
+      .readSettingsWithPresence()
+      .then(({ settings: hydrated, hadPersistedSettings }) => {
         if (disposed) {
           return;
         }
+        hadPreviousSettings.current = hadPersistedSettings;
         settingsRef.current = hydrated;
         setSettings(hydrated);
+        setSettingsLoaded(true);
       })
       .catch((error: unknown) => {
         // 读失败（后端 IO 异常）：保持默认值运行，不阻断启动。
@@ -193,6 +201,24 @@ function App() {
     return () => {
       disposed = true;
     };
+  }, [settingsService]);
+  // Another window saved shared preferences or recent files: adopt them without
+  // touching this window's tabs, drafts or pending writes.
+  useEffect(() => {
+    let disposed = false;
+    let unlisten: (() => void) | undefined;
+    void listen("faropdf://settings-changed", () => {
+      if (disposed) return;
+      void settingsService.readSettings().then((next) => {
+        if (disposed) return;
+        settingsRef.current = next;
+        setSettings(next);
+      }).catch(() => undefined);
+    }, listenOptions()).then((nextUnlisten) => {
+      if (disposed) nextUnlisten();
+      else unlisten = nextUnlisten;
+    }).catch(() => undefined);
+    return () => { disposed = true; unlisten?.(); };
   }, [settingsService]);
   const [acquireKey] = useState(createDocumentKeys);
   const [deck, dispatch] = useReducer(tabReducer, initialDeck);
@@ -211,27 +237,30 @@ function App() {
     },
     close: id => handles.current.get(id)?.close(),
     move: (id, to) => dispatch({ type: "move", id, to }),
-    add: () => handles.current.get(current.current.active)?.choose(),
+    add: () => {
+      if (!document.querySelector('[data-testid="settings-overlay"]') && handles.current.get(current.current.active)?.allowSwitch()) dispatch({ type: "new" });
+    },
   };
   const open = useCallback((requests: OpenDocumentRequest[]) => {
     const { active, tabs } = current.current;
-    if (!requests.length || !handles.current.get(active)?.allowSwitch()) return;
-    const failed = tabs.find(t => t.id === active && t.state === "error");
+    if (!requests.length || !handles.current.get(active)?.allowSwitch()) return false;
+    const failed = tabs.find(t => t.id === active && (t.state === "error" || t.state === "empty"));
     dispatch({ type: "open", requests, replace: failed?.id });
+    return true;
   }, []);
 
   useLayoutEffect(() => {
     function shortcut(event: KeyboardEvent) {
-      if (event.defaultPrevented || event.isComposing || event.altKey || !deck.tabs.length) return;
+      if (event.defaultPrevented || event.isComposing || event.altKey) return;
       const key = event.key.toLowerCase();
       const mod = event.metaKey || event.ctrlKey;
       const index = deck.tabs.findIndex(t => t.id === deck.active);
-      if (event.ctrlKey && key === "tab" || mod && event.shiftKey && ["[", "]", "{", "}"].includes(key)) {
+      if (deck.tabs.length && (event.ctrlKey && key === "tab" || mod && event.shiftKey && ["[", "]", "{", "}"].includes(key))) {
         const back = key === "tab" ? event.shiftKey : (key === "[" || key === "{");
         controls.activate(deck.tabs[(index + (back ? -1 : 1) + deck.tabs.length) % deck.tabs.length].id);
       } else if (mod && !event.shiftKey && key === "w") {
         controls.close(deck.active);
-      } else if (mod && !event.shiftKey && key === "t") {
+      } else if (mod && !event.shiftKey && (key === "t" || key === "n")) {
         controls.add();
       } else return;
       event.preventDefault();
@@ -247,6 +276,10 @@ function App() {
       document.documentElement.removeAttribute("data-theme");
     };
   }, [settings.themePreference]);
+  useEffect(() => {
+    setCurrentLanguage(settings.language);
+    document.documentElement.lang = settings.language;
+  }, [settings.language]);
 
   useEffect(() => {
     let disposed = false;
@@ -254,6 +287,10 @@ function App() {
 
     void subscribeNativeMenuCommands((id) => {
       if (disposed) return;
+      if (id === "file-new-workspace") {
+        if (handles.current.get(current.current.active)?.allowSwitch()) dispatch({ type: "new" });
+        return;
+      }
       if (id === "file-open") {
         handles.current.get(current.current.active)?.choose(true);
         return;
@@ -284,7 +321,7 @@ function App() {
       if (disposed) return;
       const paths = event.payload?.paths ?? (event.payload?.path ? [event.payload.path] : []);
       open(paths.filter(Boolean).map(path => ({ source: "tauri-file-drop", path })));
-    }).then((nextUnlisten) => {
+    }, listenOptions()).then((nextUnlisten) => {
       if (disposed) {
         nextUnlisten();
       } else {
@@ -348,22 +385,62 @@ function App() {
     [settingsService],
   );
 
+  const releaseVersion = readAppMetadata().version;
+  const fetchingLog = useRef(false);
+  const releaseChecked = useRef(false);
+  const [releaseLogError, setReleaseLogError] = useState("");
+  const openReleaseLog = useCallback(async (automatic = false) => {
+    if (fetchingLog.current) return false;
+    fetchingLog.current = true;
+    try {
+      const file = await loadReleaseLog(releaseVersion);
+      if (automatic && current.current.tabs.length) return false;
+      return open([{ source: "welcome", file }]);
+    } catch {
+      setReleaseLogError("无法打开本版本的值班记录，请稍后从关于页面重试。");
+      return false;
+    } finally { fetchingLog.current = false; }
+  }, [open, releaseVersion]);
+
+  useEffect(() => {
+    if (!settingsLoaded || releaseChecked.current || !/^\d+\.\d+\.\d+$/.test(releaseVersion)) return;
+    // Browser previews are used for isolated document tests. A production desktop tracks its own upgrade history.
+    if (!("__TAURI_INTERNALS__" in window) || deck.tabs.length || !handles.current.get(deck.active)) return;
+    const previous = settingsRef.current.lastReleaseLogVersion;
+    releaseChecked.current = true;
+    const remember = () => {
+      const current = settingsRef.current;
+      if (!current.lastReleaseLogVersion || compareReleaseVersions(current.lastReleaseLogVersion, releaseVersion) < 0) {
+        handleSettingsChange({ ...current, lastReleaseLogVersion: releaseVersion });
+      }
+    };
+    // Versions before the log feature had no marker. Existing persisted settings
+    // identify an upgrade. A fresh install remembers its version without a popup.
+    const baseline = previous ?? (hadPreviousSettings.current ? "0.0.0" : undefined);
+    void import("@tauri-apps/api/app").then(api => api.getVersion()).then(actual => {
+      if (actual !== releaseVersion) return;
+      if (shouldShowReleaseLog(baseline, releaseVersion, settingsRef.current.showReleaseLog !== false)) {
+        if (!current.current.tabs.length) void openReleaseLog(true).then(opened => { if (opened) remember(); });
+      } else remember();
+    }).catch(() => undefined);
+  }, [settingsLoaded, deck.tabs.length, deck.active, releaseVersion, handleSettingsChange, openReleaseLog]);
+
   // 限制同时解析的文件数，前台优先；未显示的会话不挂载页面画布。
   const pending = deck.tabs.filter(t => t.state === "loading");
   const starters = new Set([deck.active, ...pending.slice(0, 2).map(t => t.id)]);
   const panes: (DocumentTab | null)[] = deck.tabs.length ? deck.tabs : [null];
-  return panes.map(tab => {
+  return <>{releaseLogError && <div className="release-log-error reading-notice" role="alert">{releaseLogError}<button onClick={() => setReleaseLogError("")}>关闭</button></div>}{panes.map(tab => {
     const id = tab?.id ?? 0;
     return <DocumentPane key={id} acquireKey={acquireKey} tab={tab} controls={controls} start={starters.has(id)}
       command={commandSignal?.tab === id ? commandSignal : null}
       settings={settings} onSettingsChange={handleSettingsChange} updateRecentFiles={updateRecentFiles}
-      open={open} register={handle => {
+      open={open} onOpenReleaseLog={() => void openReleaseLog()} register={handle => {
         if (handle) handles.current.set(id, handle);
         else handles.current.delete(id);
       }}
       remove={() => dispatch({ type: "close", id })}
       report={state => dispatch({ type: "state", id, state })}/>;
-  });
+  })}</>;
 }
 
 interface PaneProps {
@@ -376,13 +453,14 @@ interface PaneProps {
   onSettingsChange: (settings: AppSettings) => void;
   updateRecentFiles: (mutate: (entries: RecentPdfFile[]) => RecentPdfFile[]) => void;
   open: (requests: OpenDocumentRequest[]) => void;
+  onOpenReleaseLog: () => void;
   register: (handle: TabHandle | null) => void;
   remove: () => void;
   report: (state: DocumentTab["state"]) => void;
 }
 
 function DocumentPane({ acquireKey, tab, controls, start, settings, onSettingsChange, updateRecentFiles,
-  open, register, remove, report, command }: PaneProps) {
+  open, register, remove, report, command, onOpenReleaseLog }: PaneProps) {
   const [panel, setPanel] = useState<UtilityPanelId>("none");
   const reader = useReaderController(settings, { tabId: tab?.id, acquireKey });
   const search = useTextSearchController({
@@ -411,7 +489,7 @@ function DocumentPane({ acquireKey, tab, controls, start, settings, onSettingsCh
   }, [request, start]);
   const status = reader.state.status;
   useLayoutEffect(() => {
-    if (!tab) return;
+    if (!tab || tab.state === "empty") return;
     const state = reader.state.document ? "ready" : reader.state.passwordChallenge ? "password"
       : status === "error" ? "error" : "loading";
     if (tab.state !== state) report(state);
@@ -419,9 +497,9 @@ function DocumentPane({ acquireKey, tab, controls, start, settings, onSettingsCh
 
   return <ReadingShell commandSignal={command} openDocument={coordinator}
     onSettingsChange={onSettingsChange} onUtilityPanelChange={setPanel}
-    reader={reader} search={search} settings={settings} utilityPanel={panel}
+    reader={reader} search={search} settings={settings} utilityPanel={panel} onOpenReleaseLog={onOpenReleaseLog}
     workspace={{ active: (tab?.id ?? 0) === controls.active, controls, register, remove, open,
-      waiting: tab && status === "idle" ? tab.name : undefined }}/>
+      waiting: tab && tab.state !== "empty" && status === "idle" ? tab.name : undefined }}/>
 }
 
 export default App;

@@ -55,7 +55,7 @@ function createDefaultOcrProviders(): OcrProviderConfig[] {
     {
       id: "legal-skills",
       type: "legal-skills",
-      displayName: "本地 Legal Skills",
+      displayName: "PDF Processor · RapidOCR（本机）",
       enabled: true,
       requiresNetworkConsent: false,
     },
@@ -88,10 +88,11 @@ export function createDefaultAppSettings(): AppSettings {
     defaultSavePolicy: "always-export-copy",
     themePreference: "light",
     recentFiles: [],
-    defaultOcrProviderId: "local-ocrmypdf",
+    defaultOcrProviderId: "legal-skills",
     requireNetworkOcrConfirmation: true,
     ocrProviders: createDefaultOcrProviders(),
     autoUpdateCheck: true,
+    showReleaseLog: true,
     language: "zh-CN",
     // ISS-NEW-G（2026-06-22 收口）：外部 PDF 打开方式偏好等 4 字段默认值。
     pdfOpenMode: "ask-each-time",
@@ -176,6 +177,8 @@ export function normalizeAppSettings(input: unknown): AppSettings {
     recentFiles: normalizeRecentFiles(input.recentFiles),
     defaultOcrProviderId:
       typeof input.defaultOcrProviderId === "string" ? input.defaultOcrProviderId : defaults.defaultOcrProviderId,
+    pdfProcessorDir: typeof input.pdfProcessorDir === "string" && input.pdfProcessorDir.trim() ? input.pdfProcessorDir : undefined,
+    ocrPythonPath: typeof input.ocrPythonPath === "string" && input.ocrPythonPath.trim() ? input.ocrPythonPath : undefined,
     ocrProviders: normalizeOcrProviders(input.ocrProviders),
     requireNetworkOcrConfirmation:
       typeof input.requireNetworkOcrConfirmation === "boolean"
@@ -183,6 +186,8 @@ export function normalizeAppSettings(input: unknown): AppSettings {
         : defaults.requireNetworkOcrConfirmation,
     autoUpdateCheck:
       typeof input.autoUpdateCheck === "boolean" ? input.autoUpdateCheck : defaults.autoUpdateCheck,
+    showReleaseLog: typeof input.showReleaseLog === "boolean" ? input.showReleaseLog : true,
+    lastReleaseLogVersion: typeof input.lastReleaseLogVersion === "string" && /^\d+\.\d+\.\d+$/.test(input.lastReleaseLogVersion) ? input.lastReleaseLogVersion : undefined,
     language:
       input.language === "en" || input.language === "zh-CN" ? input.language : defaults.language,
     documentAuthor:

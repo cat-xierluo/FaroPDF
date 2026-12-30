@@ -7,7 +7,7 @@ import { boardReducer, chosenPages, sourceSheets, startBoard, type Sheet } from 
 import { parsePageRange } from "../../modules/pages/pageRange";
 import { runReviewJob } from "../../modules/export/reviewWriter";
 import { ArrowLeft, ChevronLeft, ChevronRight, FolderOpen, RotateCcw, RotateCw, X } from "../layout/MatrixIcons";
-import { DocumentTitlebar, macTitleRegion } from "../layout/DocumentTitlebar";
+import { DocumentTitlebar } from "../layout/DocumentTitlebar";
 import { Copy, Export, Insert, Paste, Redo, Save, Trash, Undo } from "./ReviewIcons";
 import { SheetGrid, SheetImage, type Attachment } from "./SheetGrid";
 import { useCurrentReview } from "./useReview";
@@ -92,6 +92,17 @@ function BoardEditor() {
     else if (dirty) setConfirm(true);
     else r.closeBoard();
   }
+  function visitOriginal(index: number) {
+    const page = s.pages[index];
+    if (busy || !page) return;
+    if (page.source !== "original") { show(index); return; }
+    show(null);
+    setConfirm(false);
+    // PageBoard stays mounted via boardUsed. The staged sequence and selection survive reading.
+    r.closeBoard();
+    r.reader.setCurrentPage(page.pageIndex + 1);
+  }
+
   async function insert(file?: File) {
     if (busy) return;
     setInserting(true);
@@ -221,7 +232,7 @@ function BoardEditor() {
         <button type="button" className="danger" title={amount === n ? "至少保留一页" : "从整理稿删除，可撤销"}
           disabled={busy || amount === n} onClick={() => dispatch({ type: "delete" })}><Trash/>删除</button>
       </div>
-      <SheetGrid state={s} dispatch={dispatch} attachments={files.current} scale={scale} show={show} draggingDisabled={busy}/>
+      <SheetGrid state={s} dispatch={dispatch} attachments={files.current} scale={scale} show={show} visit={visitOriginal} draggingDisabled={busy}/>
       <footer className="board-bottom">
         <strong>已选 {amount} / {n} 页</strong>
         <button type="button" onClick={() => dispatch({ type: "all" })} disabled={busy}>全选</button>
@@ -238,7 +249,7 @@ function BoardEditor() {
           <input value={range} onChange={e => setRange(e.target.value)} placeholder="如 1, 3-5" aria-label="选择页码范围" disabled={busy}/>
           <button type="submit" disabled={!range.trim() || busy}>选取</button>
         </form>
-        <span title="按保留页面重建目录与内部链接，文档级附件和元数据不迁入新文件">拖动排序 · ⌘ 多选 · ⇧ 连选 · 双击预览</span>
+        <span title="按保留页面重建目录与内部链接，文档级附件和元数据不迁入新文件">点缩略图阅读 · 点页码选择 · ⌘ 多选 · ⇧ 连选 · 拖动排序</span>
         <label>缩略图<input aria-label="调整缩略图大小" type="range" value={scale} min={130} max={330} step={2}
           onChange={e => setScale(+e.target.value)}/></label>
       </footer>
@@ -249,15 +260,10 @@ function BoardEditor() {
         {r.notice?.error && <button type="button" onClick={() => r.tell("")}>关闭</button>}
       </div>}
       {preview !== null && active && <div className="sheet-preview" role="dialog" aria-modal="true" aria-label="页面预览" onDoubleClick={() => show(null)}>
-        <header data-tauri-drag-region={macTitleRegion}><strong>第 {preview + 1} / {n} 页</strong>
+        <header><strong>第 {preview + 1} / {n} 页</strong>
           <button type="button" disabled={!preview} aria-label="预览上一页" onClick={() => show(preview - 1)}><ChevronLeft/></button>
           <button type="button" disabled={preview === n - 1} aria-label="预览下一页" onClick={() => show(preview + 1)}><ChevronRight/></button>
-          {active.source === "original" && <button type="button" onClick={() => {
-            show(null);
-            if (dirty) { setConfirm(true); return; }
-            r.closeBoard();
-            r.reader.setCurrentPage(active.pageIndex + 1);
-          }}>阅读原页</button>}
+          {active.source === "original" && <button type="button" onClick={() => visitOriginal(preview)}>阅读原页</button>}
           <button autoFocus type="button" aria-label="关闭预览" onClick={() => show(null)}><X/></button>
         </header>
         <SheetImage key={active.id} sheet={active} attachment={active.source ? files.current.get(active.source) : undefined} preview/>

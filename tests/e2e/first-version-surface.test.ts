@@ -27,6 +27,7 @@
  */
 import { execFile } from "node:child_process";
 import { access, constants, readFile } from "node:fs/promises";
+import { degrees, PDFDict, PDFDocument, PDFName } from "pdf-lib";
 import { createServer } from "node:net";
 import { spawn, type ChildProcess } from "node:child_process";
 import { resolve } from "node:path";
@@ -423,6 +424,199 @@ describe.skipIf(!RUN_SURFACE_GATE)("单文档阅读路径 · 构建产物", () =
     } finally {
       await page.close();
     }
+  }, 90_000);
+
+  test("工具面板接入：图片真实下载、表单另存与未保存保护、OCR 服务设置", async () => {
+    const page = await browser!.newPage({ viewport: { width: 1280, height: 820 } });
+    try {
+      const pdf = await PDFDocument.create();
+      const sheet = pdf.addPage([595,842]);
+      pdf.getForm().createTextField("fixture_name").addToPage(sheet,{x:50,y:700,width:150,height:22});
+      sheet.drawText("SYNTHETIC FORM",{x:50,y:750});
+      const input = Buffer.from(await pdf.save());
+      await page.goto(previewUrl);
+      await page.getByTestId("welcome-file-input").setInputFiles({ name:"delivery-fixture.pdf",mimeType:"application/pdf",buffer:input });
+      await page.locator(".pdf-page canvas").first().waitFor();
+      const showTool = async (name: RegExp) => {
+        await page.getByRole("button",{name:"更多文档工具",exact:true}).click();
+        await page.getByRole("button",{name}).click();
+      };
+      await showTool(/导出为图片/);
+      const imagePanel = page.getByRole("complementary",{name:"页面导出图片"});
+      await imagePanel.waitFor();
+      await imagePanel.getByLabel("分辨率 DPI").fill("72");
+      const png = page.waitForEvent("download");
+      await imagePanel.getByRole("button",{name:"逐页另存图片"}).click();
+      const image = await png;
+      const imagePath=await image.path();
+      if(!imagePath)throw Error("未下载页面图片");
+      const raster=await readFile(imagePath);
+      expect(raster.subarray(0,8).toString("hex")).toBe("89504e470d0a1a0a");
+      expect([raster.readUInt32BE(16),raster.readUInt32BE(20)]).toEqual([595,842]);
+      await imagePanel.getByRole("button",{name:"关闭",exact:true}).click();
+
+      await showTool(/填写与签名/);
+      const form = page.getByRole("complementary",{name:"填写和签名"});
+      await form.getByLabel(/fixture_name/).waitFor();
+      await form.getByRole("button",{name:"关闭",exact:true}).click();
+      await form.waitFor({state:"detached"});
+      await showTool(/填写与签名/);
+      await form.getByLabel(/fixture_name/).fill("Verification");
+      await form.getByLabel("放置内容").selectOption("signature");
+      const syntheticSignature = await page.evaluate(() => {
+        const canvas = document.createElement("canvas");
+        canvas.width = 100; canvas.height = 40;
+        const ctx = canvas.getContext("2d")!;
+        ctx.strokeStyle = "#142541"; ctx.lineWidth = 3;
+        ctx.beginPath(); ctx.moveTo(8, 30); ctx.lineTo(35, 8); ctx.lineTo(68, 26); ctx.lineTo(93, 12); ctx.stroke();
+        return canvas.toDataURL("image/png").split(",")[1];
+      });
+      await form.getByLabel("导入签名图片").setInputFiles({
+        name: "synthetic-signature.png", mimeType: "image/png", buffer: Buffer.from(syntheticSignature, "base64"),
+      });
+      await form.getByRole("button", { name: "清除待放置签名" }).waitFor();
+      await form.getByLabel("点击页面放置").click({ position: { x: 30, y: 60 } });
+      await form.getByText("已放置 1 项").waitFor();
+      await page.getByRole("button",{name:"新建标签页",exact:true}).click();
+      expect(await page.getByRole("tab",{name:"delivery-fixture.pdf",selected:true}).count()).toBe(1);
+      const saved = page.waitForEvent("download");
+      await form.getByRole("button",{name:"另存新 PDF"}).click();
+      const output = await saved;const path=await output.path();
+      if(!path)throw Error("未下载填写副本");
+      const reopened = await PDFDocument.load(new Uint8Array(await readFile(path)));
+      expect(reopened.getForm().getTextField("fixture_name").getText()).toBe("Verification");
+      const imageResources = reopened.getPage(0).node.Resources()?.lookup(PDFName.of("XObject"), PDFDict);
+      expect(imageResources?.keys().length).toBeGreaterThan(0);
+      expect((await PDFDocument.load(new Uint8Array(input))).getForm().getTextField("fixture_name").getText()).toBeUndefined();
+      await form.getByRole("button",{name:"关闭",exact:true}).click();
+      await form.getByRole("button",{name:"放弃修改并关闭"}).click();
+      await form.waitFor({state:"detached"});
+      await showTool(/扫描与 OCR/);
+      await page.getByRole("complementary",{name:"扫描与 OCR"}).getByRole("button",{name:"OCR 服务设置"}).click();
+      await page.getByRole("tabpanel",{name:"OCR 服务"}).waitFor();
+      await page.getByLabel("PaddleOCR API Key 引用").waitFor();
+    } finally { await page.close(); }
+  }, 90_000);
+
+  test("旋转页面上放置的文字按显示坐标写入 PDF，重开后位置一致", async () => {
+    const page = await browser!.newPage({ viewport: { width: 1280, height: 820 } });
+    try {
+      const pdf = await PDFDocument.create();
+      pdf.addPage([595, 842]).drawText("PAGE ONE", { x: 50, y: 750 });
+      const rotated = pdf.addPage([595, 842]);
+      rotated.setRotation(degrees(90));
+      rotated.drawText("PAGE TWO", { x: 50, y: 750 });
+      pdf.getForm().createTextField("fixture_name").addToPage(rotated, { x: 300, y: 600, width: 150, height: 22 });
+      const input = Buffer.from(await pdf.save());
+      await page.goto(previewUrl);
+      await page.getByTestId("welcome-file-input").setInputFiles({ name: "rotated-form.pdf", mimeType: "application/pdf", buffer: input });
+      await page.locator('.pdf-page[data-page-number="2"] canvas').first().waitFor({ timeout: 20000 });
+      await page.getByRole("button", { name: "更多文档工具", exact: true }).click();
+      await page.getByRole("button", { name: /填写与签名/ }).click();
+      const form = page.getByRole("complementary", { name: "填写和签名" });
+      await form.getByLabel(/fixture_name/).waitFor();
+      await form.getByLabel("页面", { exact: true }).fill("2");
+      await form.getByLabel("放置内容").selectOption("text");
+      await form.getByLabel("文字", { exact: true }).fill("SIGNED");
+      const canvas = form.getByLabel("点击页面放置");
+      await canvas.waitFor();
+      await expect.poll(() => canvas.evaluate((node: HTMLCanvasElement) => node.width), { timeout: 20000 }).toBeGreaterThan(0);
+      const box = (await canvas.boundingBox())!;
+      await page.mouse.click(box.x + box.width * 0.3, box.y + box.height * 0.6);
+      await form.getByText("已放置 1 项").waitFor();
+      const downloaded = page.waitForEvent("download");
+      await form.getByRole("button", { name: "另存新 PDF" }).click();
+      const path = (await (await downloaded).path())!;
+      const output = await PDFDocument.load(new Uint8Array(await readFile(path)));
+      expect(output.getPage(1).getRotation().angle).toBe(90);
+      const imageResources = output.getPage(1).node.Resources()?.lookup(PDFName.of("XObject"), PDFDict);
+      expect(imageResources?.keys().length).toBeGreaterThan(0);
+
+      // Browser downloads cannot confirm persistence, so the draft stays protected until it is discarded.
+      await form.getByRole("button", { name: "关闭", exact: true }).click();
+      await form.getByRole("button", { name: "放弃修改并关闭" }).click();
+      await form.waitFor({ state: "detached" });
+      await page.getByRole("button", { name: "新建标签页", exact: true }).click();
+      await page.getByTestId("welcome-file-input").setInputFiles(path);
+      await page.locator('.pdf-page[data-page-number="2"] canvas').first().waitFor({ timeout: 20000 });
+      const ink = await page.locator('.pdf-page[data-page-number="2"] canvas').first().evaluate((node: HTMLCanvasElement) => {
+        const rect = node.getBoundingClientRect();
+        const scale = node.width / rect.width;
+        const count = (fx: number, fy: number, fw: number, fh: number) => {
+          const data = node.getContext("2d")!.getImageData(Math.round(fx * node.width), Math.round(fy * node.height), Math.round(fw * node.width), Math.round(fh * node.height)).data;
+          let dark = 0;
+          for (let index = 0; index < data.length; index += 4) if (data[index] < 100 && data[index + 1] < 100 && data[index + 2] < 100) dark += 1;
+          return dark;
+        };
+        return { scale, placed: count(0.31, 0.61, 0.12, 0.06), control: count(0.08, 0.88, 0.12, 0.06) };
+      });
+      expect(ink.placed).toBeGreaterThan(ink.scale * 20);
+      expect(ink.control).toBeLessThan(ink.scale * 5);
+    } finally { await page.close(); }
+  }, 90_000);
+
+  test("语言偏好在设置中切换，版本简报离线新标签可读", async () => {
+    const page = await browser!.newPage({ viewport: { width: 1280, height: 820 } });
+    try {
+      await page.goto(previewUrl);
+      await page.getByTestId("welcome-dropzone").waitFor();
+      expect(await page.locator(".status-bar__language").count()).toBe(0);
+      await page.getByRole("button",{name:"设置",exact:true}).click();
+      const language=page.locator("#app-language");
+      await language.selectOption("en");
+      await page.waitForFunction(()=>document.documentElement.lang==="en");
+      await language.selectOption("zh-CN");
+      await page.waitForFunction(()=>document.documentElement.lang==="zh-CN");
+      await page.getByRole("tab",{name:"关于",exact:true}).click();
+      await page.getByRole("button",{name:"索拉里斯星·值班记录",exact:true}).click();
+      await page.locator(".pdf-text-layer span").filter({hasText:"索拉里斯星"}).first().waitFor({timeout:20000});
+      expect(await page.getByRole("tab",{name:/索拉里斯星.*值班记录/,selected:true}).count()).toBe(1);
+      expect(await page.locator(".pdf-page canvas").first().evaluate((c:HTMLCanvasElement)=>c.width>0 && c.height>0)).toBe(true);
+      await page.getByRole("button",{name:"关闭当前 PDF",exact:true}).click();
+      await page.getByTestId("welcome-dropzone").waitFor();
+      expect(await page.getByTestId("welcome-recent-tile").count()).toBe(0);
+    } finally { await page.close(); }
+  }, 90_000);
+
+  test("旧版本升级时自动打开简报一次，保留已有偏好和最近文档", async () => {
+    const page = await browser!.newPage();
+    try {
+      const version = JSON.parse(await readFile(resolve(PROJECT_ROOT, "package.json"), "utf8")).version;
+      await page.addInitScript((currentVersion) => {
+        const key = "fixture:release-settings";
+        if (!localStorage.getItem(key)) localStorage.setItem(key, JSON.stringify({
+          language: "zh-CN", themePreference: "dark", defaultSavePolicy: "ask-each-time",
+          recentFiles: [{ name: "existing.pdf", path: "/fixtures/existing.pdf", lastOpenedAt: "2026-06-01T02:00:00.000Z" }],
+        }));
+        Object.assign(window, {
+          __TAURI_INTERNALS__: {
+            transformCallback: () => 1,
+            invoke: async (command: string, args: Record<string, unknown>) => {
+              if (command.startsWith("plugin:event|")) return 1;
+              if (command === "plugin:app|version") return currentVersion;
+              if (command === "read_app_settings") return JSON.parse(localStorage.getItem(key)!);
+              if (command === "write_app_settings") {
+                localStorage.setItem(key, JSON.stringify(args.settings));
+                return args.settings;
+              }
+              throw new Error("unexpected IPC: " + command);
+            },
+          },
+          __TAURI_EVENT_PLUGIN_INTERNALS__: { unregisterListener() {} },
+        });
+      }, version);
+      await page.goto(previewUrl);
+      await page.getByRole("tab", { name: /索拉里斯星.*值班记录/, selected: true }).waitFor();
+      await page.locator(".pdf-text-layer span").filter({ hasText: "索拉里斯星" }).first().waitFor();
+      await page.waitForFunction(v => JSON.parse(localStorage.getItem("fixture:release-settings")!).lastReleaseLogVersion === v, version);
+      const saved = await page.evaluate(() => JSON.parse(localStorage.getItem("fixture:release-settings")!));
+      expect(saved.themePreference).toBe("dark");
+      expect(saved.recentFiles.map((item: { name: string }) => item.name)).toEqual(["existing.pdf"]);
+      await page.reload();
+      await page.getByTestId("welcome-recent-tile").filter({ hasText: "existing.pdf" }).waitFor();
+      expect(await page.getByRole("tab", { name: /索拉里斯星.*值班记录/ }).count()).toBe(0);
+      expect(await page.getByTestId("welcome-recent-tile").count()).toBe(1);
+    } finally { await page.close(); }
   }, 90_000);
 
   test("点阵阅读界面在明暗两色下保留键盘焦点、选中对比和纸面像素", async () => {

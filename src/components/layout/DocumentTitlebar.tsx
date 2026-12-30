@@ -14,7 +14,7 @@ interface DocumentTitlebarProps {
   tabs?: TabControls;
 }
 
-const states = { loading: "正在打开", ready: "", password: "等待密码", error: "打开失败" };
+const states = { empty: "", loading: "正在打开", ready: "", password: "等待密码", error: "打开失败" };
 
 
 export function DocumentTitlebar({ name, onClose, busy, tabs }: DocumentTitlebarProps) {
@@ -63,7 +63,7 @@ export function DocumentTitlebar({ name, onClose, busy, tabs }: DocumentTitlebar
   }
 
   return <div className="document-strip" data-testid={onClose ? "document-titlebar" : "board-titlebar"}
-      data-tauri-drag-region={macTitleRegion} role="group" aria-label="文档栏">
+      role="group" aria-label="文档栏">
     <div ref={rail} className="document-rail" role={tabs ? "tablist" : undefined} aria-label={tabs ? "打开的 PDF" : undefined}
       data-tauri-drag-region="false"
       onWheel={e => { if (overflow && Math.abs(e.deltaY) > Math.abs(e.deltaX)) e.currentTarget.scrollLeft += e.deltaY; }}>
@@ -123,7 +123,8 @@ export function DocumentTitlebar({ name, onClose, busy, tabs }: DocumentTitlebar
       <button type="button" aria-label="上一个标签页" onClick={() => activateAt(index - 1)}><ChevronLeft size={14}/></button>
       <button type="button" aria-label="下一个标签页" onClick={() => activateAt(index + 1)}><ChevronRight size={14}/></button>
     </div>}
-    {tabs && <button className="document-add" type="button" aria-label="新标签页打开 PDF" title="新标签页打开 PDF (⌘T / Ctrl+T)"
+    {tabs && <button className="document-add" type="button" aria-label="新建标签页" title="新建空白标签页 (⌘T / Ctrl+T)"
       data-tauri-drag-region="false" onClick={tabs.add} disabled={busy}><Plus size={15}/></button>}
+    {macTitleRegion && <span className="document-drag-space" data-tauri-drag-region={macTitleRegion} aria-hidden="true"/>}
   </div>;
 }

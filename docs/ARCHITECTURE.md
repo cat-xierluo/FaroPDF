@@ -21,7 +21,7 @@
 
 ### 当前阅读入口
 
-生产入口为 `App → DocumentPane → ReadingShell`。同一窗口的标签顺序和活动编号由 `tabReducer` 管理。桌面多选和拖入按路径去重，优先打开选中项。每个标签持有独立的阅读、打开、检索、批注、撤销和侧栏状态。全局设置和最近记录共享，写入排队。历史 `AppShell` 和多窗口入口仍冻结。
+生产入口为 `App → DocumentPane → ReadingShell`。同一窗口的标签顺序和活动编号由 `tabReducer` 管理。桌面多选和拖入按路径去重，优先打开选中项。每个标签持有独立的阅读、打开、检索、批注、撤销和侧栏状态。空白标签占有自己的编号，选择文件后在该槽内加载。全局设置和最近记录共享，写入排队。`文件 › 新建窗口` 通过 Tauri 创建带同一 Mac 标题栏样式的次级窗口；每窗各自 hydrate 设置。原生菜单命令与拖入事件按 `emit_to` 只送达聚焦或接收窗口，前端监听器绑定自身 `WebviewWindow` 标签（Tauri 的默认 `Any` 目标会广播到所有窗口）。设置写入后宿主向其他窗口发出 `settings-changed`，各窗口重新读取而不触碰自己的标签与草稿。历史 `AppShell` 仍冻结。
 
 切换前记录纸面相对坐标，退出当前画布，保留文档控制器。只有前台挂载画布、处理阅读快捷键和显示口令或错误。回切使用原视图和坐标，已消费的检索定位不重复执行。关闭解除异步请求、释放 PDF.js 文档与存储槽，迟到的回调不能改写其他标签。
 
@@ -35,6 +35,8 @@
 | 内部导航 | 当前挂载页按需读取链接注释，只接受可解析为本 PDF 页号的目的地。大纲共用目的地解析。链接区域使用当前旋转后的 viewport 裁剪，跳转后支持回读。外部地址、脚本和附件不生成按钮。 |
 | 检索 | `useTextSearchController` 在异步结果返回后读取当前搜索会话，避免覆盖用户刚选中的命中。`SearchResultsPanel` 负责结果和定位。结果与缩略图分别按可见范围挂载。 |
 | 主题 | `MatrixIcons` 复用手绘字形路径，`MatrixBook` 只用于欢迎页。CSS 变量控制明暗与控件状态。点纹向阅读容器的背景绘制，纸张、文字层、选区、链接和命中矩形共用原来的页面坐标。 |
+
+阅读画布通过 usePointerZoom 识别修饰键滚轮与捏合手势，复用控制器倍率和归一化纸面坐标。版本简报由 Vite 构建时从当前 CHANGELOG 生成可搜索 PDF，应用启动时按实际桌面版本与设置中的升级标记决定展示，重看入口使用同一内置资产。
 
 最近文件、设置和会话持久化异常时仍可基本阅读。本机书签不写入 PDF。首屏阅读不加载联网 OCR，开发与生产均使用受约束的 PDF.js 读取入口。
 
@@ -52,6 +54,16 @@
 | 新文件 | `saveReviewCopy` 在网页端交给浏览器下载。桌面端把成品字节和建议名交给 `save_review_copy`，Rust 在阻塞线程中打开原生保存面板，校验选择后的扩展名，同目录暂存并用 `persist_noclobber` 落盘。取消、同名、写入失败和成功分别返回。 |
 
 检测到加密或签名时拒绝生成带标记的原文副本及整理输出。发现交互表单时拒绝整理该来源。此处只判断输出是否受支持，不检查签名有效性。原文、已有附件和行为的处理范围见 README。
+
+### 当前文档交付与 OCR
+
+工具菜单按需加载 ReaderImageExport、ReaderFillSign 和 ReaderOcrPanel。ReadingShell 将运行中或未保存的工作交给同一会话保护逻辑。整理稿在退出网格回读后仍保留原实例。
+
+- 图片导出按页渲染 PDF.js viewport，允许设置像素 DPI、PNG/JPEG、页码和批注是否印入。成品经已有新文件保存 bridge 保存，取消或同名时保持原文件。
+- OCR/裁边由 Rust bridge 后台任务执行，通过来源路径恢复状态，明确指定页码、语言和新目标文件。同目录临时产物经 lopdf 校验非空后才以无覆盖方式发布；取消会终止进程组，迟到结果不发布（DEC-218/220）。
+- 本机默认引擎 `legal-skills` 显示为「PDF Processor · RapidOCR」：Rust 内嵌 `scripts/ocr/faropdf_pdf_processor_bridge.py`，按设置或默认路径找到 pdf-processor 的 `scripts` 目录和可导入 pymupdf/rapidocr 的 Python，桥接脚本复用该技能的内容流纠偏与文字层写入，仅处理所选页并输出 JSON 报告；RapidOCR 缺失时按 `auto` 策略回退 ocrmypdf。`ocrmypdf` 引擎保留为通用兜底。
+- PaddleOCR/MinerU 在 pdf-processor 可用时通过其 `pdf-ocr.py --backend paddle_api|mineru_api` 调用，凭证由钥匙串解析后仅经子进程环境变量传递，并要求前端与 IPC 双层整份上传同意（DEC-219）；无 pdf-processor 时退回旧 curl 直传并由输出校验兜底。
+- 表单和签名面板读写 pdf-lib 支持的字段，可放置文字、手绘或导入的图形签名，另存时可扁平化字段。`placementGeometry` 按 PDF.js 同一变换把旋转页面上的显示坐标映射到用户空间（0/90/180/270 与非零 CropBox 原点），图形签名不承担数字证书签署。
 
 ### 第一阶段目标：单文档阅读内核
 
@@ -81,7 +93,7 @@ Tauri file/menu/settings adapters
 
 第一阶段只有一个文档会话。阅读器状态为 `idle / loading / ready / error`，密码输入是 `loading` 下的 `passwordChallenge`。关闭先使在途请求失效，清空文档和字节引用并返回 `idle`。下一次解析等待旧文档销毁完成。打开 B 失败进入可恢复错误态，A 的迟到结果不能再次接管阅读区。
 
-ISS-CORE-20 接入批注和整理子集。ISS-DOC-02 复用上述会话支持同窗多标签，多窗口、OCR、表单和通用导出仍冻结。
+ISS-CORE-20 接入批注和整理子集。ISS-DOC-02 复用上述会话支持同窗多标签与独立多窗口；OCR、图片导出和填写签名以文档工具侧栏开放，通用高级导出仍按任务卡冻结。
 
 `DocumentTitlebar` 从当前文档读取文件名，关闭操作沿用当前会话的保护逻辑。文件夹按钮单独交给 `Toolbar`。整理对话框复用相同的标题组件，不创建第二份文件状态。macOS 使用系统覆盖式标题栏，隐藏重复的系统标题。窗口拖动能力仅提供给 Mac 主窗口的本地内容，标题区域声明拖动，关闭按钮排除在外。
 
@@ -788,6 +800,7 @@ OCR 不直接内置到前端。前端 `src/modules/ocr/service/bridge.ts` 通过
 - `src/modules/ocr/privacy/consentGuard.ts` 负责校验云端 OCR 的本次 notice/consent 是否与当前输入文件、provider、页码范围、输出路径、输出策略和有效期匹配；本地 provider 不要求联网 consent，旧布尔 consent 标记不能绕过 guard。
 - `src/modules/ocr/service/bridge.ts` 负责准备请求、校验输入/输出 PDF、拒绝覆盖原始 PDF、查找 provider，并通过 adapter 边界区分本地命令和云端 API；`createTauriOcrBridgeBackend` 调 `invoke("start_ocr_job")`。
 - `src/modules/ocr/quality/qualityCheckService.ts` 负责把 OCR 后页面文本和统计数据转换为质量报告，覆盖可检索页比例、关键词命中率、文件体积比、耗时和可选 CER；输入为空或页数无效时直接拒绝，避免把空结果误判为通过。
+- 联网 OCR 当前发送整份输入 PDF，指定页码请求必须在前端与 Rust IPC 双层拒绝；先导出选页为独立 PDF 后，方可按整份文件重新授权（DEC-219）。本地 OCR 仍支持页码范围。
 - Adapter 覆盖 `local-ocrmypdf`、`legal-skills`、`paddleocr`、`mineru`；云端 provider 必须有用户本次明确 consent、安全 apiKeyRef 和 HTTPS endpoint，本机调试仅允许 `localhost`、真实 127.0.0.0/8 IPv4 和 `::1` loopback HTTP；真实密钥串、远端明文 HTTP、伪装成 `127.*` 的域名和非法 endpoint 不会调用 Tauri command。bridge 请求会携带脱敏 `privacyAuditRecord`。
 - 端到端覆盖：`tests/e2e/ocr-e2e.test.ts`（前端 fixture + 真实 ocrmypdf + 真实 pdftotext + 真实质量报告）+ `src-tauri/src/lib.rs` `mod ocr_bridge_tests`（Rust 集成测试 + 真实 OCR + 任务队列持久化）。缺工具时静默跳过。
 - 历史（不再适用）：`docs/ARCHITECTURE.md` 之前表述 "当前第一版只建立 bridge/stub，不执行真实 OCR"，与代码实情不符（ISS-007 E2E 联调 worker 已在 0.1.0-alpha.10 落实真实接入，DEC-050 / PR #27）。DEC-095 修订此处。
@@ -795,6 +808,10 @@ OCR 不直接内置到前端。前端 `src/modules/ocr/service/bridge.ts` 通过
 - 错误信息不包含完整敏感 PDF 路径，带逗号或中文标点的 PDF 路径也会在展示前脱敏；API Key 只使用引用或脱敏占位，不写入日志或错误报告。
 
 外部 OCR provider 的 endpoint、模型参数和密钥引用由设置页管理。API Key 不写入公开仓库，不在 UI 中完整展示，不在日志或错误报告中输出。
+
+OCR 派发统一将产物写入目标目录的临时 PDF，验证可解析且具有页面后才无覆盖发布；已有目标和并发同名写入都拒绝覆盖（DEC-218）。失败不形成可误用的结果文件。
+
+OCR 取消轮询本地工具进程状态并终止运行；队列状态锁同时保护临时产物的最终发布，迟到结果不能覆盖取消终态。联网取消仅终止本地请求，已上传数据不可撤回，远端处理状态未知（DEC-220）。
 
 任务输出必须记录：
 

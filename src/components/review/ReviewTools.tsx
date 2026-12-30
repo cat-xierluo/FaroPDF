@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, type ReactNode } from "react";
+import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { colors, isMarkup, kinds, strokes, type Mark, type ReviewTool } from "../../modules/annotation/reviewModel";
 import { STAMP_TEMPLATES } from "../../modules/annotation/stamps";
 import { X } from "../layout/MatrixIcons";
@@ -21,15 +21,41 @@ function Palette({ chosen, onChange, ink = false, label = "批注颜色" }: {
   </div>;
 }
 
-export function ReviewModes() {
+export type DocumentWorkflow = "ocr" | "images" | "forms";
+
+export function ReviewModes({ workflow, onWorkflow, blocked = false }: {
+  workflow?: DocumentWorkflow | null;
+  onWorkflow?: (mode: DocumentWorkflow) => void;
+  blocked?: boolean;
+} = {}) {
   const r = useCurrentReview();
+  const [toolsOpen, setToolsOpen] = useState(false);
+  const toolsRef = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    if (!toolsOpen) return;
+    const dismiss = (e: PointerEvent) => { if (!toolsRef.current?.contains(e.target as Node)) setToolsOpen(false); };
+    const key = (e: KeyboardEvent) => { if (e.key === "Escape") setToolsOpen(false); };
+    window.addEventListener("pointerdown", dismiss, true);
+    window.addEventListener("keydown", key, true);
+    return () => { window.removeEventListener("pointerdown", dismiss, true); window.removeEventListener("keydown", key, true); };
+  }, [toolsOpen]);
   return <div className="review-modes" role="group" aria-label="文档工具">
     <button type="button" className="compact-button" aria-label="批注" title="批注工具（⌘⇧A）" aria-pressed={r.enabled}
-      onClick={r.toggle} disabled={!r.journal.ready}><ReviewPen size={16}/><span>批注</span></button>
+      onClick={r.toggle} disabled={!r.journal.ready || !!workflow || blocked}><ReviewPen size={16}/><span>批注</span></button>
     <button type="button" className="compact-button" aria-label="批注汇总" title="批注汇总" aria-pressed={r.summary}
-      onClick={r.toggleSummary}><Notes size={16}/><span>汇总</span></button>
+      onClick={r.toggleSummary} disabled={!!workflow || blocked}><Notes size={16}/><span>汇总</span></button>
     <button type="button" className="compact-button" aria-label="页面整理" title="页面整理（⌘⇧P）"
-      data-dirty={r.boardDirty} onClick={r.openBoard}><PageGrid size={15}/><span>整理</span></button>
+      data-dirty={r.boardDirty} onClick={r.openBoard} disabled={!!workflow || blocked}><PageGrid size={15}/><span>整理</span></button>
+    {onWorkflow && <div className="workflow-launcher" ref={toolsRef}>
+      <button type="button" className="compact-button" aria-label="更多文档工具" title="扫描识别、图片导出、填写签名" aria-expanded={toolsOpen}
+        aria-pressed={!!workflow} onClick={() => setToolsOpen(v => !v)}><PageGrid size={16}/><span>工具</span></button>
+      {toolsOpen && <div className="workflow-launcher__menu" role="group" aria-label="更多文档工具">
+        {[["ocr","扫描与 OCR","识别文字 · 清理扫描件"],["images","导出为图片","PNG / JPEG"],["forms","填写与签名","表单 · 签名"]].map(([id,label,hint]) =>
+          <button key={id} type="button" aria-pressed={workflow === id} onClick={() => { setToolsOpen(false); onWorkflow(id as DocumentWorkflow); }}>
+            <strong>{label}</strong><small>{hint}</small>
+          </button>)}
+      </div>}
+    </div>}
   </div>;
 }
 

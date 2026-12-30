@@ -40,7 +40,8 @@ vi.mock("./pdfReaderService", () => ({
 
 describe("reader UI integration", () => {
   test("opens a local PDF and exposes the reader state in the shell", async () => {
-    const user = userEvent.setup();
+    const user = // The hidden file input is pointer-events:none (WKWebView hit-testing fix); uploads drive it programmatically.
+    userEvent.setup({ pointerEventsCheck: 0 });
     render(<App />);
 
     const file = new File([new Uint8Array([1, 2, 3])], "case-bundle.pdf", {

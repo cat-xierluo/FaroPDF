@@ -1,0 +1,18 @@
+.reader-task-panel {
+  color: var(--text);
+  background: var(--surface);
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  overflow: auto;
+}
+.reader-task-panel label { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.reader-task-panel input:not([type="checkbox"]):not([type="file"]),
+.reader-task-panel select { min-height: 34px; min-width: 0; border: 1px solid var(--border); border-radius: 6px; color: var(--text); background: var(--surface-strong); padding: 0 8px; }
+.reader-task-panel button { min-height: 28px; border: 1px solid var(--border); border-radius: 6px; color: var(--text); background: var(--surface-strong); padding: 4px 8px; cursor: pointer; }
+.reader-task-panel button:disabled { cursor: not-allowed; opacity: .55; }
+.reader-task-panel :is(button, input, select):focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.reader-task-panel h2, .reader-task-panel p { margin: 0; }
+.reader-task-panel canvas { background-color: var(--surface-strong); }
+.reader-task-panel__fields { display: flex; flex-direction: column; gap: 12px; padding: 0; margin: 0; border: 0; min-width: 0; }

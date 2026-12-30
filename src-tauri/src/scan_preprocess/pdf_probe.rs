@@ -219,12 +219,11 @@ pub fn apply_clean_edge(
 
 /// 把修改后的 `Document` 写入新 PDF。
 pub fn save_pdf(doc: &mut Document, output_path: &Path) -> Result<(), String> {
-    if let Some(parent) = output_path.parent() {
-        std::fs::create_dir_all(parent)
-            .map_err(|error| format!("无法创建输出目录：{}。", short_error(&error.to_string())))?;
-    }
-    doc.save(output_path)
-        .map_err(|error| format!("无法写入输出 PDF：{}。", short_error(&error.to_string())))?;
+    let staged = crate::ocr_dispatch::StagedOutput::new(output_path)
+        .map_err(|error| error.short_message())?;
+    doc.save(&staged.file)
+        .map_err(|error| format!("无法写入扫描副本：{}。", short_error(&error.to_string())))?;
+    staged.publish(output_path).map_err(|error| error.short_message())?;
     Ok(())
 }
 

@@ -67,7 +67,8 @@ describe("search UI integration", () => {
   });
 
   test("searches a loaded PDF on demand and navigates between hits", async () => {
-    const user = userEvent.setup();
+    const user = // The hidden file input is pointer-events:none (WKWebView hit-testing fix); uploads drive it programmatically.
+    userEvent.setup({ pointerEventsCheck: 0 });
     const getPageText = mockLoadedPdf({
       textLayerStatus: "available",
       pages: [
@@ -108,7 +109,7 @@ describe("search UI integration", () => {
   });
 
   test("shows an OCR hint when searching a scanned PDF without text layer", async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ pointerEventsCheck: 0 });
     mockLoadedPdf({
       textLayerStatus: "missing",
       pages: [pageText(0, "", "missing"), pageText(1, "", "missing")],
@@ -126,7 +127,7 @@ describe("search UI integration", () => {
   });
 
   test("resets search state when switching same-page PDFs without fingerprints", async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ pointerEventsCheck: 0 });
     let resolveFirstSearch!: (page: PdfPageText) => void;
     const firstSearchResult = new Promise<PdfPageText>((resolve) => {
       resolveFirstSearch = resolve;

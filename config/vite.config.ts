@@ -1,3 +1,4 @@
+import { releaseLogPlugin } from "./releaseLog";
 import { defineConfig, type Plugin } from "vite";
 import react from "@vitejs/plugin-react";
 import { createReadStream, readFileSync, readdirSync } from "node:fs";
@@ -80,7 +81,7 @@ const LAZY_CHUNK_NAME_ALIASES: Record<string, string> = {
 };
 
 export default defineConfig(async () => ({
-  plugins: [react(), providePdfResources(), reviewWorkerEntry()],
+  plugins: [react(), providePdfResources(), reviewWorkerEntry(), releaseLogPlugin()],
 
   // 构建戳：每次 vite build 生成新时间戳，前端启动时 console 打出
   // 「[FaroPDF] frontend build: …」——用于真机 devtools 一眼确认

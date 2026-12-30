@@ -8,13 +8,14 @@ use std::{
     sync::Mutex,
     time::{SystemTime, UNIX_EPOCH},
 };
-use tauri::menu::{MenuBuilder, SubmenuBuilder};
-use tauri::{AppHandle, Emitter, Manager, State, WebviewUrl, WebviewWindowBuilder};
+use tauri::menu::{MenuBuilder, MenuItem, SubmenuBuilder};
+use tauri::{AppHandle, Emitter, Manager, State, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
 use url::Url;
 use lopdf::Document;
 
 mod ocr_credentials;
 mod ocr_dispatch;
+mod ocr_process;
 mod ocr_queue;
 mod ocr_text_extract;
 mod review_copy;
@@ -24,7 +25,9 @@ mod util;
 mod error;
 
 use ocr_credentials::{read_keychain_secret, resolve_credential_reference, CredentialResolution};
-use ocr_dispatch::{dispatch_ocr, OcrDispatchBackend, OcrDispatchError, OcrDispatchRequest};
+use ocr_dispatch::{dispatch_ocr_staged, ocr_language_argument, OcrDispatchBackend, OcrDispatchError, OcrDispatchRequest, PdfProcessorPaths};
+#[cfg(test)]
+use ocr_dispatch::dispatch_ocr;
 use ocr_queue::{
     current_iso_timestamp, empty_path_summary, redact_path, OcrJobQueue, OcrJobQueueState,
     OcrStoredJob, OcrStoredProgress, OcrStoredQualityCheck, OcrStoredQualitySummary,
@@ -60,24 +63,43 @@ struct NativePdfFileResponse {
     path: String,
 }
 
-/// ISS-NEW-F 第 2 步（2026-06-22）：tab drag detach 创建新窗口入口（IPC 公开）。
-/// 文档句柄表（多窗口共享同一文档状态）留 v0.2 占位：当前仅开空新窗口。
-/// 【FROZEN · ISS-RDR-04】菜单项「新建窗口」已不再注册、前端不再 invoke；command
-/// 保留冻结供 ISS-DOC-02 重新评估（DEC-203 单文档第一阶段隐藏多窗口入口）。
-#[tauri::command]
+/// Create an independent FaroPDF window with its own tabs and reading state.
+/// Shared preferences are re-read live; the main window's appearance is reused.
 fn create_faropdf_window(app_handle: AppHandle) -> tauri::Result<String> {
-    let suffix = SystemTime::now()
+    static NEXT_WINDOW: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+    let millis = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map(|duration| duration.as_millis())
         .unwrap_or(0);
+    let sequence = NEXT_WINDOW.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let label = format!("faropdf-window-{millis}-{sequence}");
 
-    let label = format!("faropdf-window-{suffix}");
-    WebviewWindowBuilder::new(&app_handle, &label, WebviewUrl::default())
+    let builder = WebviewWindowBuilder::new(&app_handle, &label, WebviewUrl::default())
         .title("FaroPDF")
         .inner_size(1280.0, 820.0)
-        .min_inner_size(960.0, 640.0)
-        .build()?;
+        .min_inner_size(960.0, 640.0);
+    #[cfg(target_os = "macos")]
+    let builder = builder
+        .title_bar_style(tauri::TitleBarStyle::Overlay)
+        .hidden_title(true)
+        .traffic_light_position(tauri::LogicalPosition::new(14.0, 18.0));
+    builder.build()?;
     Ok(label)
+}
+
+/// Menu commands belong to the window in front; fall back to main for global shortcuts.
+fn focused_window(app_handle: &AppHandle) -> Option<WebviewWindow> {
+    app_handle
+        .webview_windows()
+        .into_values()
+        .find(|window| window.is_focused().unwrap_or(false))
+        .or_else(|| app_handle.get_webview_window("main"))
+        .or_else(|| app_handle.webview_windows().into_values().next())
+}
+
+#[tauri::command]
+fn store_ocr_provider_key(provider_id: String, secret: String) -> Result<String, String> {
+    ocr_credentials::store_provider_credential(&provider_id, &secret)
 }
 
 #[tauri::command]
@@ -139,7 +161,7 @@ fn read_pdf_file_from_path(path: String) -> Result<NativePdfFileResponse, AppErr
 }
 
 #[tauri::command]
-fn write_app_settings(app_handle: AppHandle, settings: Value) -> Result<Value, String> {
+fn write_app_settings(app_handle: AppHandle, webview: WebviewWindow, settings: Value) -> Result<Value, String> {
     let sanitized_settings = sanitize_settings_value(settings);
     let settings_path = settings_file_path(&app_handle)?;
     let settings_dir = settings_path
@@ -150,6 +172,13 @@ fn write_app_settings(app_handle: AppHandle, settings: Value) -> Result<Value, S
     let contents = serde_json::to_string_pretty(&sanitized_settings)
         .map_err(|_| "无法序列化应用设置。".to_string())?;
     fs::write(&settings_path, contents).map_err(|_| "无法写入应用设置文件。".to_string())?;
+
+    // Other windows keep their own tabs and drafts but share preferences and recent files.
+    let writer = webview.label().to_string();
+    let _ = app_handle.emit_filter("faropdf://settings-changed", (), |target| match target {
+        tauri::EventTarget::WebviewWindow { label } | tauri::EventTarget::Window { label } => label != &writer,
+        _ => false,
+    });
 
     Ok(sanitized_settings)
 }
@@ -371,6 +400,7 @@ fn default_command_summary() -> ScanPreprocessCommandSummary {
 
 #[tauri::command]
 fn start_ocr_job(
+    app_handle: AppHandle,
     request: OcrCommandRequest,
     state: State<'_, OcrJobQueueState>,
 ) -> Result<OcrCommandJob, String> {
@@ -477,8 +507,10 @@ fn start_ocr_job(
         input_path: request.input_path.clone(),
         output_path: output_path_string.clone(),
         page_range: request.page_range.clone(),
+        language: request.language.clone(),
         endpoint: request.provider.endpoint.clone(),
         api_key,
+        pdf_processor: resolve_pdf_processor(&app_handle),
     };
 
     let queue = queue_state;
@@ -902,8 +934,11 @@ pub fn run() {
             // （ISS-OUT-01 冻结导出链）。仅隐藏入口：前端 command model、后端 command 定义与能力全部
             // 保留；ISS-DOC-02 / OUT-01 恢复时按 git 历史（本注释所在 commit 的父提交）把对应
             // SubmenuBuilder 块与 event handler arm 原样加回即可。
+            let new_window = MenuItem::with_id(app, "file-new-window", "新建窗口", true, Some("CmdOrCtrl+N"))?;
             let menu = MenuBuilder::new(app)
                 .item(&SubmenuBuilder::new(app, "文件")
+                    .item(&new_window)
+                    .text("file-new-workspace", "新建空白工作区")
                     .text("file-open", "打开…")
                     .separator()
                     // CORE-01 冻结边界：原此处注册「另存为…」（file-save-as，ISS-OUT-01 冻结导出链），
@@ -973,19 +1008,25 @@ pub fn run() {
             app.on_menu_event(|app_handle, event| {
                 let command_id = event.id().0.as_str();
                 match command_id {
+                    "file-new-window" => {
+                        if let Err(error) = create_faropdf_window(app_handle.clone()) {
+                            eprintln!("无法创建新窗口：{error}");
+                        }
+                    }
                     "close-window" => {
-                        if let Some(window) = app_handle.get_webview_window("main") {
+                        if let Some(window) = focused_window(app_handle) {
                             let _ = window.close();
                         }
                     }
                     "view-fullscreen" => {
-                        if let Some(window) = app_handle.get_webview_window("main") {
+                        if let Some(window) = focused_window(app_handle) {
                             if let Ok(is_fullscreen) = window.is_fullscreen() {
                                 let _ = window.set_fullscreen(!is_fullscreen);
                             }
                         }
                     }
-                    "file-open"
+                    "file-new-workspace"
+                    | "file-open"
                     | "settings-open"
                     | "view-summary"
                     | "view-settings"
@@ -1008,9 +1049,11 @@ pub fn run() {
                     | "go-back"
                     // CORE-01 冻结边界：原 export-* / annotations-flatten / forms-flatten arm 在此隐藏。
                     | "help-about" => {
-                        let _ = app_handle.emit("faropdf://command", NativeMenuCommandPayload {
-                            id: command_id,
-                        });
+                        if let Some(window) = focused_window(app_handle) {
+                            let _ = window.emit_to(window.label(), "faropdf://command", NativeMenuCommandPayload {
+                                id: command_id,
+                            });
+                        }
                     }
                     _ => {}
                 }
@@ -1047,11 +1090,11 @@ pub fn run() {
             }
         })
         .invoke_handler(tauri::generate_handler![
+            store_ocr_provider_key,
             read_app_settings,
             write_app_settings,
             read_pdf_file_from_path,
             review_copy::save_review_copy,
-            create_faropdf_window,
             start_scan_preprocess_job,
             list_scan_preprocess_jobs,
             poll_scan_preprocess_job,
@@ -1198,8 +1241,14 @@ async fn run_ocr_job(
     provider_label: String,
 ) {
     let started_at_ms = current_unix_millis();
+    let running_queue = queue.clone();
+    let running_id = job_id.clone();
     let dispatch_result = tauri::async_runtime::spawn_blocking(move || {
-        dispatch_ocr(&dispatch_request)
+        dispatch_ocr_staged(&dispatch_request, &|| {
+            running_queue.0.lock().ok()
+                .and_then(|guard| guard.get(&running_id))
+                .is_none_or(|job| job.status != "running")
+        })
     })
     .await;
 
@@ -1208,6 +1257,13 @@ async fn run_ocr_job(
     let Some(mut job) = guard.get(&job_id) else {
         return;
     };
+    // Cancellation and publication share the same queue lock: whichever
+    // obtains it first decides the terminal state. A cancelled job never
+    // publishes its staged file or gets overwritten by a late completion.
+    if job.status != "running" {
+        return;
+    }
+    let dispatch_result = dispatch_result.map(|result| result.and_then(|staged| staged.publish()));
 
     match dispatch_result {
         Ok(Ok(result)) => {
@@ -1324,10 +1380,57 @@ fn request_target_redaction() -> String {
 fn backend_label(backend: OcrDispatchBackend) -> &'static str {
     match backend {
         OcrDispatchBackend::LocalOcrMyPdf => "本地 ocrmypdf",
-        OcrDispatchBackend::LegalSkills => "Legal Skills",
+        OcrDispatchBackend::LegalSkills => "PDF Processor · RapidOCR",
         OcrDispatchBackend::PaddleOcr => "PaddleOCR API",
         OcrDispatchBackend::MinerU => "MinerU API",
     }
+}
+
+/// Locate the pdf-processor skill and an interpreter that can import it.
+/// Settings may pin `pdfProcessorDir` / `ocrPythonPath`; otherwise well-known
+/// Homebrew/local paths are probed before the system interpreter.
+fn resolve_pdf_processor(app_handle: &AppHandle) -> Option<PdfProcessorPaths> {
+    let settings = read_app_settings(app_handle.clone()).ok().flatten()?;
+    let configured_dir = settings.get("pdfProcessorDir").and_then(Value::as_str).map(str::trim).filter(|value| !value.is_empty());
+    let scripts_dir = configured_dir
+        .map(PathBuf::from)
+        .or_else(|| std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".codex/skills/pdf-processor/scripts")))?;
+    if !scripts_dir.join("pdf_ocr_rapid_local.py").is_file() || !scripts_dir.join("pdf-ocr.py").is_file() {
+        return None;
+    }
+    let configured_python = settings.get("ocrPythonPath").and_then(Value::as_str).map(str::trim).filter(|value| !value.is_empty()).map(PathBuf::from);
+    let mut candidates: Vec<PathBuf> = configured_python.into_iter().collect();
+    candidates.extend([PathBuf::from("/opt/homebrew/bin/python3"), PathBuf::from("/usr/local/bin/python3")]);
+    if let Some(path_python) = find_python_on_path() {
+        candidates.push(path_python);
+    }
+    candidates.push(PathBuf::from("/usr/bin/python3"));
+    let mut api_capable: Option<PathBuf> = None;
+    for python in candidates.into_iter().filter(|python| python.is_file() || python.components().count() > 1) {
+        if python_imports(&python, "import fitz, numpy, rapidocr") {
+            return Some(PdfProcessorPaths { python, scripts_dir, rapid_ocr: true });
+        }
+        if api_capable.is_none() && python_imports(&python, "import fitz") {
+            api_capable = Some(python);
+        }
+    }
+    api_capable.map(|python| PdfProcessorPaths { python, scripts_dir, rapid_ocr: false })
+}
+
+fn find_python_on_path() -> Option<PathBuf> {
+    let path = std::env::var_os("PATH")?;
+    std::env::split_paths(&path).map(|directory| directory.join("python3")).find(|candidate| candidate.is_file())
+}
+
+fn python_imports(python: &Path, code: &str) -> bool {
+    std::process::Command::new(python)
+        .args(["-c", code])
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .status()
+        .map(|status| status.success())
+        .unwrap_or(false)
 }
 
 fn resolve_api_key_for_dispatch(api_key_ref: Option<&str>) -> Result<Option<String>, String> {
@@ -1470,6 +1573,8 @@ struct OcrCommandRequest {
     input_path: String,
     output_path: Option<String>,
     page_range: Option<String>,
+    #[serde(default)]
+    language: Option<String>,
     provider: OcrCommandProvider,
     output_strategy: String,
     network_consent_granted: bool,
@@ -1483,6 +1588,7 @@ impl OcrCommandRequest {
             input_path: stored.input_path.clone(),
             output_path: Some(stored.output_path.clone()),
             page_range: stored.page_range.clone(),
+            language: None,
             provider: OcrCommandProvider {
                 id: stored.provider_id.clone(),
                 provider_type: stored.backend.clone(),
@@ -1649,6 +1755,9 @@ fn validate_scan_preprocess_request(request: &ScanPreprocessCommandRequest) -> R
 }
 
 fn validate_ocr_request(request: &OcrCommandRequest) -> Result<(), String> {
+    if ocr_language_argument(request.language.as_deref()).is_none() {
+        return Err("OCR 识别语言不受支持。".to_string());
+    }
     let input_path = request.input_path.trim();
     if input_path.is_empty() {
         return Err("输入 PDF 路径不能为空。".to_string());
@@ -1714,6 +1823,13 @@ fn validate_ocr_request(request: &OcrCommandRequest) -> Result<(), String> {
                 ocr_provider_display_name(&request.provider)
             ));
         }
+    }
+
+    // 云端实现发送完整文件；若只选择一些页面，绝不能把全卷作为代替。
+    if matches!(request.provider.provider_type.as_str(), "paddleocr" | "mineru")
+        && request.page_range.is_some()
+    {
+        return Err("当前联网 OCR 不能保证仅上传指定页，请先导出所选页为新 PDF。".to_string());
     }
 
     let input_path = PathBuf::from(input_path);
@@ -2027,6 +2143,7 @@ mod ocr_bridge_tests {
             input_path: "/tmp/faropdf-fixtures/source.pdf".to_string(),
             output_path: None,
             page_range: Some("1,3-5".to_string()),
+            language: None,
             provider: local_provider(),
             output_strategy: "new-layered-pdf".to_string(),
             network_consent_granted: false,
@@ -2037,6 +2154,21 @@ mod ocr_bridge_tests {
                 keywords: vec!["合同".to_string()],
             }),
         }
+    }
+
+    #[test]
+    fn ocr_command_language_is_optional_and_checked() {
+        let request = default_ocr_request();
+        let mut json = serde_json::to_value(&request).unwrap();
+        json.as_object_mut().unwrap().remove("language");
+        let legacy: OcrCommandRequest = serde_json::from_value(json).unwrap();
+        assert!(legacy.language.is_none());
+        assert!(validate_ocr_request(&legacy).is_ok());
+        let mut english = legacy.clone();
+        english.language = Some("eng".to_string());
+        assert!(validate_ocr_request(&english).is_ok());
+        english.language = Some("eng --force-ocr".to_string());
+        assert!(validate_ocr_request(&english).is_err());
     }
 
     fn granted_ocr_privacy_audit(provider_id: &str, backend: &str) -> OcrCommandPrivacyAuditRecord {
@@ -2071,6 +2203,21 @@ mod ocr_bridge_tests {
 
         assert!(error.contains("输出 PDF 必须是不同于原始 PDF 的新文件。"));
         assert!(!error.contains("/tmp/faropdf-fixtures/source.pdf"));
+    }
+
+    #[test]
+    fn audit_cloud_ocr_rejects_partial_page_upload_before_dispatch() {
+        let error_message = "当前联网 OCR 不能保证仅上传指定页，请先导出所选页为新 PDF。";
+        for provider in [paddle_provider(), mineru_provider()] {
+            let mut request = default_ocr_request();
+            request.privacy_audit_record = Some(granted_ocr_privacy_audit(&provider.id, &provider.provider_type));
+            request.provider = provider;
+            request.network_consent_granted = true;
+            assert_eq!(validate_ocr_request(&request).expect_err("partial cloud request must fail closed"), error_message);
+            request.page_range = None;
+            validate_ocr_request(&request).expect("whole-document cloud request with consent is still allowed");
+        }
+        validate_ocr_request(&default_ocr_request()).expect("local OCR retains page selection");
     }
 
     #[test]
@@ -2132,6 +2279,7 @@ mod ocr_bridge_tests {
         );
 
         request.provider.endpoint = Some("http://127.0.0.1:8080/paddle".to_string());
+        request.page_range = None;
 
         validate_ocr_request(&request).expect("loopback http is allowed for debug");
     }
@@ -2599,6 +2747,102 @@ mod ocr_e2e_tests {
     }
 
     #[test]
+    fn audit_cancel_inflight_cloud_ocr_stops_before_response_and_never_publishes() {
+        use std::{io::{Read, Write}, net::TcpListener, sync::mpsc, time::{Duration, Instant}};
+        const PDF: &[u8] = include_bytes!("../../tests/fixtures/expert/reference.pdf");
+        let dir = tempfile::tempdir().unwrap();
+        let input = dir.path().join("source.pdf");
+        let output = dir.path().join("result.pdf");
+        std::fs::write(&input, PDF).unwrap();
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let endpoint = format!("http://{}", listener.local_addr().unwrap());
+        let (ready_tx, ready_rx) = mpsc::channel();
+        let (release_tx, release_rx) = mpsc::channel();
+        let server = std::thread::spawn(move || {
+            let deadline = Instant::now() + Duration::from_secs(5);
+            let (mut stream, _) = loop {
+                match listener.accept() {
+                    Ok(connection) => break connection,
+                    Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
+                        assert!(Instant::now() < deadline, "curl failed to reach local mock");
+                        std::thread::sleep(Duration::from_millis(10));
+                    }
+                    Err(error) => panic!("mock accept failed: {error}"),
+                }
+            };
+            stream.set_nonblocking(false).unwrap();
+            stream.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+            let mut bytes = Vec::new();
+            let mut chunk = [0; 4096];
+            let header_end = loop {
+                let count = stream.read(&mut chunk).unwrap();
+                assert!(count > 0);
+                bytes.extend_from_slice(&chunk[..count]);
+                if let Some(index) = bytes.windows(4).position(|slice| slice == b"\r\n\r\n") {
+                    break index + 4;
+                }
+            };
+            let headers = String::from_utf8_lossy(&bytes[..header_end]).to_ascii_lowercase();
+            let content_length = headers.lines().find_map(|line| line.strip_prefix("content-length:"))
+                .unwrap().trim().parse::<usize>().unwrap();
+            if headers.contains("expect: 100-continue") {
+                stream.write_all(b"HTTP/1.1 100 Continue\r\n\r\n").unwrap();
+            }
+            while bytes.len() < header_end + content_length {
+                let count = stream.read(&mut chunk).unwrap();
+                assert!(count > 0);
+                bytes.extend_from_slice(&chunk[..count]);
+            }
+            ready_tx.send(()).unwrap();
+            let _ = release_rx.recv_timeout(Duration::from_secs(5));
+            // Cancellation should close/kill the local client long before this response.
+            let _ = write!(stream, "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", PDF.len());
+            let _ = stream.write_all(PDF);
+        });
+        let job_id = "audit-cancel-cloud".to_string();
+        let mut stored = running_stored_job(&job_id, input.to_str().unwrap(), output.to_str().unwrap());
+        stored.backend = "paddleocr".into();
+        stored.provider_id = "paddleocr".into();
+        stored.quality_check.enabled = false;
+        let quality = stored.quality_check.clone();
+        let queue = OcrJobQueueState(std::sync::Arc::new(Mutex::new(OcrJobQueue::new(dir.path().join("queue.json")))));
+        queue.0.lock().unwrap().upsert(stored).unwrap();
+        let dispatch = OcrDispatchRequest {
+            backend: OcrDispatchBackend::PaddleOcr,
+            input_path: input.to_string_lossy().into_owned(),
+            output_path: output.to_string_lossy().into_owned(),
+            page_range: None,
+            language: None,
+            endpoint: Some(endpoint),
+            api_key: Some("mock-value".into()),
+            pdf_processor: None,
+        };
+        let running_queue = queue.clone();
+        let running_id = job_id.clone();
+        let (done_tx, done_rx) = mpsc::channel();
+        let runner = std::thread::spawn(move || {
+            tauri::async_runtime::block_on(run_ocr_job(running_queue, running_id, dispatch, quality, "Mock OCR".into()));
+            let _ = done_tx.send(());
+        });
+
+        ready_rx.recv_timeout(Duration::from_secs(5)).unwrap();
+        let cancelled = queue.0.lock().unwrap().cancel(&job_id).unwrap().unwrap();
+        assert_eq!(cancelled.status, "cancelled");
+        assert!(cancelled.progress.message.as_deref().unwrap().contains("远端处理状态未知"));
+        let stopped_before_response = done_rx.recv_timeout(Duration::from_secs(2)).is_ok();
+        let _ = release_tx.send(());
+        runner.join().unwrap();
+        server.join().unwrap();
+        let final_job = queue.0.lock().unwrap().get(&job_id).unwrap();
+        assert!(stopped_before_response, "cancelled OCR must not wait for network response");
+        assert_eq!(final_job.status, "cancelled");
+        assert!(!output.exists(), "cancelled OCR must not publish a result");
+        assert_eq!(std::fs::read(&input).unwrap(), PDF);
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 2);
+    }
+
+    #[test]
     fn full_ocr_pipeline_runs_ocrmypdf_then_extracts_text_via_pdftotext() {
         if !tools_available() {
             return;
@@ -2624,8 +2868,10 @@ mod ocr_e2e_tests {
             input_path: input.to_string_lossy().to_string(),
             output_path: output.to_string_lossy().to_string(),
             page_range: None,
+            language: Some("eng".to_string()),
             endpoint: None,
             api_key: None,
+            pdf_processor: None,
         };
         let result = dispatch_ocr(&dispatch_request).expect("dispatch_ocr should succeed");
         assert!(output.exists(), "ocrmypdf output should exist");
@@ -2642,6 +2888,7 @@ mod ocr_e2e_tests {
         assert_eq!(summary.total_pages, 2);
         // fixture 含预渲染文字，OCR 后 2 页都应该有文字
         assert_eq!(summary.searchable_pages, 2);
+        assert!(pages.iter().all(|page| page.text.contains("OCR")));
 
         // 3) OcrJobQueue 持久化：upsert + reload 验证完整字段
         let queue = OcrJobQueue::new(queue_path.clone());

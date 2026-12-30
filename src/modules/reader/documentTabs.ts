@@ -4,8 +4,8 @@ export interface DocumentTab {
   id: number;
   name: string;
   ordinal: number;
-  request: OpenDocumentRequest;
-  state: "loading" | "ready" | "error" | "password";
+  request?: OpenDocumentRequest;
+  state: "empty" | "loading" | "ready" | "error" | "password";
 }
 
 export interface TabDeck {
@@ -17,13 +17,20 @@ export interface TabDeck {
 export const initialDeck: TabDeck = { tabs: [], active: 0, next: 1 };
 export type TabAction =
   | { type: "open"; requests: OpenDocumentRequest[]; replace?: number }
+  | { type: "new" }
   | { type: "activate" | "close"; id: number }
   | { type: "state"; id: number; state: DocumentTab["state"] }
   | { type: "move"; id: number; to: number };
 
 export function tabReducer(deck: TabDeck, action: TabAction): TabDeck {
+  if (action.type === "new") {
+    const id = deck.next;
+    return { tabs: [...deck.tabs, { id, name: "新标签页", ordinal: 1, state: "empty" }], active: id, next: id + 1 };
+  }
   if (action.type === "open") {
+    const replacingIndex = deck.tabs.findIndex(t => t.id === action.replace);
     const tabs = deck.tabs.filter(t => t.id !== action.replace);
+    let insertAt = replacingIndex < 0 ? tabs.length : replacingIndex;
     let next = deck.next;
     let selected: number | undefined;
     for (const request of action.requests) {
@@ -31,7 +38,7 @@ export function tabReducer(deck: TabDeck, action: TabAction): TabDeck {
       const name = request.file?.name || request.native?.name || path?.split(/[\\/]/).pop();
       if (!name) continue;
       // 浏览器不会公开本地路径。不得按文件名合并来自不同目录的材料。
-      const existing = path && tabs.find(t => (t.request.path ?? t.request.native?.path) === path);
+      const existing = path && tabs.find(t => (t.request?.path ?? t.request?.native?.path) === path);
       if (existing) {
         selected ??= existing.id;
       } else {
@@ -39,7 +46,7 @@ export function tabReducer(deck: TabDeck, action: TabAction): TabDeck {
         const taken = new Set(tabs.filter(t => t.name === name).map(t => t.ordinal));
         let ordinal = 1;
         while (taken.has(ordinal)) ordinal++;
-        tabs.push({ id: next++, name, ordinal, request, state: "loading" });
+        tabs.splice(insertAt++, 0, { id: next++, name, ordinal, request, state: "loading" });
       }
     }
     return selected ? { tabs, next, active: selected } : deck;
