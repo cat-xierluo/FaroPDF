@@ -3,6 +3,7 @@ import type { ReaderController } from "../../reader";
 import type { PdfFormField } from "../../../shared/pdf/form";
 import { reviewFileName, saveReviewCopy } from "../../export/saveReviewCopy";
 import { decodeSignatureDataUrl } from "../signatureImage";
+import { placedImageGeometry } from "../placementGeometry";
 import { SignaturePad } from "./SignaturePad";
 import { SignatureLibraryPicker } from "./SignatureLibraryPicker";
 import "./FormsPanel.css";
@@ -59,10 +60,8 @@ export default function ReaderFillSign({ reader, onClose, onBusyChange }: { read
     void (async () => {
       try {
         const viewport = await reader.getPageViewport(page - 1);
-        const box = "viewBox" in viewport ? viewport.viewBox : undefined;
-        // 限定可准确映射的页面，其余明确禁用，避免坐标签错。
-        if (viewport.rotation !== 0 || (box && (box[0] !== 0 || box[1] !== 0))) {
-          if (!controller.signal.aborted) setMessage("此页有旋转或非零页面原点，暂不支持放置内容。");
+        if (viewport.rotation % 90 !== 0) {
+          if (!controller.signal.aborted) setMessage("此页旋转角度不是 90° 的倍数，暂不支持放置内容。");
           return;
         }
         await reader.renderPageToCanvas(page - 1, canvas.current!, 300 / viewport.width / (window.devicePixelRatio || 1), { signal: controller.signal });
@@ -101,17 +100,14 @@ export default function ReaderFillSign({ reader, onClose, onBusyChange }: { read
       const { createForms, createEngine } = await import("../../export/writerGate");
       const service = createForms({ engine: createEngine() });
       for (const [fieldId, value] of Object.entries(values)) bytes = await service.fillFormField(bytes, { fieldId, value });
-      const { PDFDocument } = await import("pdf-lib");
+      const { PDFDocument, degrees } = await import("pdf-lib");
       const pdf = await PDFDocument.load(bytes, { updateMetadata: false });
       for (const mark of placements) {
         const target = pdf.getPage(mark.page - 1);
         const decoded = decodeSignatureDataUrl(mark.image);
         const image = decoded.type === "png" ? await pdf.embedPng(decoded.bytes) : await pdf.embedJpg(decoded.bytes);
-        const box = target.getCropBox();
-        if (target.getRotation().angle % 360 !== 0 || box.x !== 0 || box.y !== 0) throw new Error("页面几何已变化，无法安全放置。");
-        const w = Math.min(mark.width, box.width * (1 - mark.x), box.height * (1 - mark.y) * image.width / image.height);
-        const h = w * image.height / image.width;
-        target.drawImage(image, { x: mark.x * box.width, y: box.height * (1 - mark.y) - h, width: w, height: h });
+        const placed = placedImageGeometry(target.getRotation().angle, target.getCropBox(), mark, image.width / image.height);
+        target.drawImage(image, { x: placed.x, y: placed.y, width: placed.width, height: placed.height, rotate: degrees(placed.rotate) });
       }
       let output = await pdf.save();
       if (flattenFields && fields.length) output = (await service.flattenForm(output)).bytes;
