@@ -539,7 +539,7 @@ describe.skipIf(!RUN_SURFACE_GATE)("单文档阅读路径 · 构建产物", () =
       await page.getByRole("button", { name: "新建标签页", exact: true }).click();
       await page.getByTestId("welcome-file-input").setInputFiles(path);
       await page.locator('.pdf-page[data-page-number="2"] canvas').first().waitFor({ timeout: 20000 });
-      const ink = await page.locator('.pdf-page[data-page-number="2"] canvas').first().evaluate((node: HTMLCanvasElement) => {
+      const sampleInk = () => page.locator('.pdf-page[data-page-number="2"] canvas').first().evaluate((node: HTMLCanvasElement) => {
         const rect = node.getBoundingClientRect();
         const scale = node.width / rect.width;
         const count = (fx: number, fy: number, fw: number, fh: number) => {
@@ -550,6 +550,9 @@ describe.skipIf(!RUN_SURFACE_GATE)("单文档阅读路径 · 构建产物", () =
         };
         return { scale, placed: count(0.31, 0.61, 0.12, 0.06), control: count(0.08, 0.88, 0.12, 0.06) };
       });
+      // PDF.js paints asynchronously (requestAnimationFrame); wait for the reopened page to finish rendering.
+      await expect.poll(async () => (await sampleInk()).placed, { timeout: 20_000 }).toBeGreaterThan(20);
+      const ink = await sampleInk();
       expect(ink.placed).toBeGreaterThan(ink.scale * 20);
       expect(ink.control).toBeLessThan(ink.scale * 5);
     } finally { await page.close(); }
