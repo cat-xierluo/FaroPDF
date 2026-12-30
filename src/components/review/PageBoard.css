@@ -98,7 +98,7 @@
   place-items: center;
   width: 100%;
   aspect-ratio: 1;
-  pointer-events: none;
+  pointer-events: auto;
 }
 .sheet-paper {
   display: block;

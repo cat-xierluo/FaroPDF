@@ -84,6 +84,9 @@ export function createOcrPrivacyNotice({
       `页码范围：${pageRangeLabel}`,
       `输出路径：${request.outputPath}`,
       `联网处理：${isNetworkRequired ? "是" : "否"}`,
+      ...(cloudProviderTypes.has(provider.type)
+        ? ["当前联网 OCR 发送整份输入 PDF；仅处理指定页时请先导出所选页为新 PDF。"]
+        : []),
       "原始 PDF：不会覆盖原 PDF，OCR 结果将写入新的输出文件。",
       `API Key：${apiKeyRefLabel}`,
     ],

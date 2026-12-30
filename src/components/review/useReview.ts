@@ -28,10 +28,11 @@ interface ReviewOptions {
   summary: boolean;
   toggleSummary: () => void;
   closeSearch: () => void;
+  externalBusy?: boolean;
 }
 
 export function useReview(options: ReviewOptions) {
-  const { reader, root, settings, summary, toggleSummary, closeSearch } = options;
+  const { reader, root, settings, summary, toggleSummary, closeSearch, externalBusy } = options;
   const journal = useMarkJournal(reader, summary);
   const doc = reader.state.document;
   const filters = { query: useState(""), color: useState(""), type: useState("") };
@@ -63,7 +64,7 @@ export function useReview(options: ReviewOptions) {
   const edited = editing && { ...editing, content: value.trim(), color: editColor };
   const draft = edited?.type === "textbox" ? (editView && fitTextBox(edited, pageFrame(editView))) : edited;
   const overflow = !!editing && !draft;
-  const unsaved = boardDirty ? "请先返回阅读，另存或放弃当前整理稿。"
+  const unsaved = externalBusy ? "请先完成或放弃当前文档工具的修改。" : boardDirty ? "请先返回阅读，另存或放弃当前整理稿。"
     : editing && (editColor !== editing.color || value.trim() !== (editing.content ?? "")) ? "请先保存或取消正在编辑的批注。"
     : journal.unsaved ? "本机批注未保存。请先另存副本，再关闭当前 PDF。"
     : busy ? "正在输出副本，请稍后再关闭。" : "";

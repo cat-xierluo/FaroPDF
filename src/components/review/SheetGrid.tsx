@@ -70,10 +70,11 @@ interface Props {
   attachments: Map<string, Attachment>;
   scale: number;
   show: (index: number) => void;
+  visit: (index: number) => void;
   draggingDisabled: boolean;
 }
 
-export function SheetGrid({ state, dispatch, attachments, scale, show, draggingDisabled }: Props) {
+export function SheetGrid({ state, dispatch, attachments, scale, show, visit, draggingDisabled }: Props) {
   const { pages, selected } = state;
   const grid = useRef<HTMLDivElement>(null);
   const ids = new Set(selected);
@@ -128,7 +129,7 @@ export function SheetGrid({ state, dispatch, attachments, scale, show, draggingD
         data-original={p.pageIndex + 1} data-rotation={p.rotation} aria-selected={ids.has(p.id)}
         tabIndex={p.id === state.anchor ? 0 : -1} aria-label={"第 " + (i + 1) + " 页 · " + source + rotation}
         data-drop={slot === i ? "left" : slot === pages.length && i === pages.length - 1 ? "right" : undefined}
-        title={source + rotation + " · 双击预览"} disabled={draggingDisabled}
+        title={source + rotation + " · 点缩略图阅读 · 点页码选择"} disabled={draggingDisabled}
         onPointerDown={e => {
           if (e.button !== 0 || !e.isPrimary) return;
           skipClick.current = false;
@@ -136,8 +137,13 @@ export function SheetGrid({ state, dispatch, attachments, scale, show, draggingD
         }}
         onClick={e => {
           if (skipClick.current && e.detail) { skipClick.current = false; return; }
+          const paper = e.target instanceof Element && e.target.closest(".sheet-fit");
+          if (paper && p.source === "original" && !e.shiftKey && !e.ctrlKey && !e.metaKey && e.detail) {
+            visit(i);
+            return;
+          }
           dispatch({ type: "select", id: p.id, extend: e.shiftKey, toggle: e.ctrlKey || e.metaKey });
-        }} onDoubleClick={() => show(i)}>
+        }} onDoubleClick={() => p.source === "original" ? visit(i) : show(i)}>
         <SheetImage sheet={p} attachment={attachment}/>
         <span className="sheet-label"><strong>{i + 1}</strong>
           <span>{formatSize(p)}</span>

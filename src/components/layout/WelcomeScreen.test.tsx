@@ -29,7 +29,8 @@ describe("WelcomeScreen 渲染", () => {
   });
 
   test("点击「选择文件」按钮触发隐藏 file input", async () => {
-    const user = userEvent.setup();
+    const user = // The hidden file input is pointer-events:none (WKWebView hit-testing fix); uploads drive it programmatically.
+    userEvent.setup({ pointerEventsCheck: 0 });
     const clickSpy = vi.fn();
     const { container } = render(<WelcomeScreen recentFiles={[]} />);
     const input = container.querySelector<HTMLInputElement>('[data-testid="welcome-file-input"]');
@@ -44,7 +45,7 @@ describe("WelcomeScreen 渲染", () => {
   });
 
   test("选中文件后 onOpenFile 被调用（File 来自 input）", async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ pointerEventsCheck: 0 });
     const onOpenFile = vi.fn();
     const { container } = render(<WelcomeScreen recentFiles={[]} onOpenFile={onOpenFile} />);
     const input = container.querySelector<HTMLInputElement>('[data-testid="welcome-file-input"]');
@@ -79,7 +80,7 @@ describe("WelcomeScreen 最近段", () => {
   });
 
   test("点击最近缩略图触发 onOpenRecent 并传 entry", async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ pointerEventsCheck: 0 });
     const onOpenRecent = vi.fn();
     const recents: RecentPdfFile[] = [
       makeRecent({ path: "/case/a.pdf", name: "a.pdf" }),
@@ -96,7 +97,7 @@ describe("WelcomeScreen 最近段", () => {
   });
 
   test("点击「清除最近」触发 onClearRecent", async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ pointerEventsCheck: 0 });
     const onClearRecent = vi.fn();
     render(
       <WelcomeScreen

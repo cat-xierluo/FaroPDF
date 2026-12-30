@@ -34,3 +34,16 @@ test("来源、字节任一变化都独立保存，同时打开同名副本不�
   expect(acquire(key!).key).toBe(first.key);
   expect(acquire(key!).key).not.toBe(other.key);
 });
+
+
+test("新建空白标签保留原文档，打开文件只替换空标签", () => {
+  let d = tabReducer(initialDeck, {type:"open", requests:[requests[0]]});
+  const previous = d.active;
+  d = tabReducer(d, {type:"new"});
+  expect(d.tabs.map(t=>t.state)).toEqual(["loading","empty"]);
+  expect(d.tabs[1].request).toBeUndefined();
+  d = tabReducer(d, {type:"open", requests:[requests[1]], replace:d.active});
+  expect(d.tabs.map(t=>t.request?.path)).toEqual([paths[0],paths[1]]);
+  expect(d.tabs[0].id).toBe(previous);
+  expect(d.active).toBe(d.tabs[1].id);
+});

@@ -29,6 +29,10 @@ export interface AppSettings {
   recentFiles: RecentPdfFile[];
   defaultOcrProviderId?: string;
   ocrProviders: OcrProviderConfig[];
+  /** pdf-processor `scripts` directory used by the local RapidOCR bridge and API clients. */
+  pdfProcessorDir?: string;
+  /** Python interpreter with PyMuPDF (and preferably rapidocr) installed. */
+  ocrPythonPath?: string;
   requireNetworkOcrConfirmation: boolean;
   /**
    * ISS-021 follow-up：是否在 About section 挂载时自动调用 `checkForAppUpdate`。
@@ -36,6 +40,9 @@ export interface AppSettings {
    * 自动检查在 mount 时跳过；切换实时经 `onChange` 路径持久化。
    */
   autoUpdateCheck: boolean;
+  /** Show the signed release PDF once on the next version. */
+  showReleaseLog?: boolean;
+  lastReleaseLogVersion?: string;
   /** ISS-NEW-G：界面语言（状态栏 toggle 切换）。默认 "zh-CN"。全量字符串 i18n 留后续。 */
   language: AppLanguage;
   /** ISS-NEW-G：默认作者名（写 PDF metadata 时预填）。可选。 */

@@ -182,3 +182,5 @@
 .reading-shell .toolbar[data-has-document="false"] .toolbar__section--file {
   justify-self: start;
 }
+
+.release-log-error { position: fixed; z-index: 1001; left: 50%; top: 70px; transform: translateX(-50%); border-radius: 6px; }

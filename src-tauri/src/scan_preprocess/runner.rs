@@ -350,7 +350,7 @@ mod tests {
 
         let mut options = crate::scan_preprocess::queue::stored_options_default();
         options.trim_blank_edges = true;
-        options.blank_edge_margin_px = 20;
+        options.blank_edge_margin_px = 10;
 
         let request = ScanPreprocessRunRequest {
             job_id: "scan-happy".to_string(),
@@ -360,13 +360,21 @@ mod tests {
             options,
         };
 
-        let outcome = run_scan_preprocess_job(queue.clone(), request).expect("run ok");
+        let original_bytes = std::fs::read(&input).unwrap();
+        let outcome = run_scan_preprocess_job(queue.clone(), request.clone()).expect("run ok");
         assert_eq!(outcome.total_pages, 2);
         assert!(outcome.blank_edges_cleared_pages >= 1);
 
         assert!(output.exists(), "output pdf should be written");
         let new_bytes = std::fs::read(&output).expect("read output");
         assert!(new_bytes.starts_with(b"%PDF"));
+        assert_eq!(std::fs::read(&input).unwrap(), original_bytes);
+        let processed = Document::load(&output).unwrap();
+        for page in processed.get_pages().values() {
+            let bounds = processed.get_dictionary(*page).unwrap().get(b"MediaBox").unwrap().as_array().unwrap();
+            let values: Vec<f32> = bounds.iter().map(|value| value.as_float().unwrap()).collect();
+            assert_eq!(values, vec![7.5, 7.5, 604.5, 784.5]);
+        }
 
         let final_job = queue
             .lock()
@@ -378,6 +386,11 @@ mod tests {
         assert_eq!(summary.processed_pages, 2);
         assert!(summary.blank_edges_cleared_pages >= 1);
         assert!(summary.elapsed_ms < 30_000);
+
+        assert!(run_scan_preprocess_job(queue.clone(), request).is_err());
+        assert_eq!(std::fs::read(&input).unwrap(), original_bytes);
+        assert_eq!(std::fs::read(&output).unwrap(), new_bytes);
+
 
         let _ = std::fs::remove_file(&input);
         let _ = std::fs::remove_file(&output);

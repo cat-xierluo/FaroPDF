@@ -43,13 +43,19 @@ describe("ISS-SEC-01 Tauri 安全基线", () => {
     expect(csp?.["object-src"]).toBe("'none'");
   });
 
-  test("应用内更新权限只允许主窗口检查与下载安装", async () => {
+  test("应用内更新权限只覆盖应用自有窗口，且仅含检查与下载安装", async () => {
     const updater = JSON.parse(await readFile(resolve(process.cwd(), "src-tauri/capabilities/updater-main.json"), "utf8")) as {
       identifier: string; windows: string[]; permissions: string[];
     };
     expect(updater.identifier).toBe("updater-main");
-    expect(updater.windows).toEqual(["main"]);
+    // 主窗口与「新建窗口」创建的 faropdf-window-* 都只通过拖动留白和设置页使用自身窗口能力。
+    expect(updater.windows).toEqual(["main", "faropdf-window-*"]);
     expect(new Set(updater.permissions)).toEqual(new Set(["updater:allow-check", "updater:allow-download-and-install"]));
+    const titlebar = JSON.parse(await readFile(resolve(process.cwd(), "src-tauri/capabilities/macos-titlebar.json"), "utf8")) as {
+      windows: string[]; permissions: string[];
+    };
+    expect(titlebar.windows).toEqual(["main", "faropdf-window-*"]);
+    expect(titlebar.permissions).toEqual(["core:window:allow-start-dragging"]);
   });
 
   test("capability 权限保持最小：无通配符、无本卡之外的扩权", async () => {

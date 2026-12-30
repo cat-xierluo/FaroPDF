@@ -26,6 +26,13 @@ fn suggestion(header: &str, bytes: &[u8]) -> Result<(String, &'static str), &'st
         Ok((name, "pdf"))
     } else if name.ends_with(".md") && std::str::from_utf8(bytes).is_ok() && !bytes.contains(&0) {
         Ok((name, "md"))
+    } else if name.ends_with(".png") && bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
+        Ok((name, "png"))
+    } else if name.ends_with(".jpg")
+        && bytes.starts_with(b"\xff\xd8\xff")
+        && bytes.ends_with(b"\xff\xd9")
+    {
+        Ok((name, "jpg"))
     } else {
         Err(INVALID)
     }
@@ -77,10 +84,11 @@ pub(crate) async fn save_review_copy(
             .set_title("另存新文件")
             .set_file_name(name)
             .add_filter(
-                if extension == "pdf" {
-                    "PDF"
-                } else {
-                    "Markdown"
+                match extension {
+                    "pdf" => "PDF",
+                    "png" => "PNG",
+                    "jpg" => "JPEG",
+                    _ => "Markdown",
                 },
                 &[extension],
             )
@@ -112,6 +120,16 @@ mod tests {
         assert!(suggestion("name=doc.md", b"\x00").is_err());
         assert!(suggestion("name=doc.exe", b"%PDF-1.7").is_err());
         assert!(suggestion("name=doc.md", "汇总".as_bytes()).is_ok());
+        assert_eq!(
+            suggestion("name=page.png", b"\x89PNG\r\n\x1a\nmore"),
+            Ok(("page.png".into(), "png"))
+        );
+        assert_eq!(
+            suggestion("name=page.jpg", b"\xff\xd8\xffmore\xff\xd9"),
+            Ok(("page.jpg".into(), "jpg"))
+        );
+        assert!(suggestion("name=page.pdf", b"\x89PNG\r\n\x1a\n").is_err());
+        assert!(suggestion("name=page.jpg", b"%PDF-1.7").is_err());
     }
 
     #[test]
