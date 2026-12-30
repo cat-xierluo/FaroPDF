@@ -53,23 +53,27 @@ export default function ReaderFillSign({ reader, onClose, onBusyChange }: { read
     })();
     return () => { session.current++; };
   }, [doc?.documentId]); // reader 方法绑定当前文档；文档身份变化时重新读取
+  // Reader callbacks change identity while text-layer detection settles; the preview
+  // must only restart for a new document or page, never abandon a finished render.
+  const readerRef = useRef(reader);
+  readerRef.current = reader;
   useEffect(() => {
     const controller = new AbortController();
     setSupportedPage(false);
     if (!doc || !canvas.current) return () => controller.abort();
     void (async () => {
       try {
-        const viewport = await reader.getPageViewport(page - 1);
+        const viewport = await readerRef.current.getPageViewport(page - 1);
         if (viewport.rotation % 90 !== 0) {
           if (!controller.signal.aborted) setMessage("此页旋转角度不是 90° 的倍数，暂不支持放置内容。");
           return;
         }
-        await reader.renderPageToCanvas(page - 1, canvas.current!, 300 / viewport.width / (window.devicePixelRatio || 1), { signal: controller.signal });
+        await readerRef.current.renderPageToCanvas(page - 1, canvas.current!, 300 / viewport.width / (window.devicePixelRatio || 1), { signal: controller.signal });
         if (!controller.signal.aborted) { setPageWidth(viewport.width); setSupportedPage(true); setMessage(""); }
       } catch (e) { if (!controller.signal.aborted) setMessage(e instanceof Error ? e.message : "页面预览失败。"); }
     })();
     return () => controller.abort();
-  }, [doc?.documentId, page, reader.getPageViewport, reader.renderPageToCanvas]);
+  }, [doc?.documentId, page]);
 
   function place(event: React.MouseEvent<HTMLCanvasElement>) {
     if (!supportedPage || !canvas.current) return;
