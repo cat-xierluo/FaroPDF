@@ -18,11 +18,24 @@ export function readVersionEntry(changelog: string, version: string): { date: st
 function wrap(text: string, font: PDFFont, size: number, max: number) {
   const lines: string[] = [];
   let line = "";
-  for (const char of text) {
-    if (line && font.widthOfTextAtSize(line + char, size) > max) {lines.push(line); line = "";}
-    line += char;
+  // Keep Latin words and version numbers whole; CJK text still breaks per character.
+  const tokens = text.match(/[A-Za-z0-9][A-Za-z0-9./:+\-]*|\s+|./gu) ?? [];
+  const fits = (candidate: string) => font.widthOfTextAtSize(candidate, size) <= max;
+  for (const token of tokens) {
+    if (line && !fits(line + token)) {
+      lines.push(line.trimEnd());
+      line = "";
+    }
+    if (fits(token)) {
+      line += token;
+      continue;
+    }
+    for (const char of token) {
+      if (line && !fits(line + char)) { lines.push(line.trimEnd()); line = ""; }
+      line += char;
+    }
   }
-  if (line) lines.push(line);
+  if (line.trim()) lines.push(line.trimEnd());
   return lines;
 }
 
