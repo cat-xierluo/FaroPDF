@@ -1,7 +1,7 @@
 /** ISS-DOC-02 同窗多文档的生产构建回归，含 ISS-RDR-04 会话释放与错误恢复。 */
 import { createMixedChineseSample } from "./readingSample";
 import { existsSync } from "node:fs";
-import { spawn, type ChildProcess } from "node:child_process";
+import { execFileSync, spawn, type ChildProcess } from "node:child_process";
 import { createServer } from "node:net";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
@@ -9,6 +9,8 @@ import { setTimeout as delay } from "node:timers/promises";
 import { chromium, type Browser, type Page } from "playwright";
 import { beforeAll, describe, expect, test } from "vitest";
 import { registerPreviewCleanup } from "./previewCleanup";
+import { createLocalStorageAnnotationStorage } from "../../src/modules/annotation/repository";
+import { buildAnnotationSidecar, deriveAnnotationSidecarPath } from "../../src/modules/annotation/sidecar";
 
 const PROJECT_ROOT = process.cwd();
 const REFERENCE_PDF = resolve(PROJECT_ROOT, "tests/fixtures/expert/reference.pdf");
@@ -245,6 +247,54 @@ describe("ISS-DOC-02 多文档 DocumentSession 生命周期（production）", ()
     } finally {
       await page.context().close();
     }
+  }, 90_000);
+
+  test("旧版 localStorage 批注需确认恢复，删空后重开不复活且保留旧记录", async () => {
+    const page = await browser!.newPage({ viewport: { width: 1280, height: 820 } });
+    const buffer = await readFile(REFERENCE_PDF);
+    const name = "legacy-review-fixture.pdf";
+    // 使用同一个合成 PDF 的真实 PDF.js fingerprint，而非伪造文档身份。
+    const metadata = JSON.parse(execFileSync(process.execPath, ["--input-type=module", "-e",
+      'import fs from "node:fs";import {getDocument} from "pdfjs-dist/legacy/build/pdf.mjs"; const task=getDocument({data:new Uint8Array(fs.readFileSync(process.argv[1])),useSystemFonts:false,disableFontFace:true,verbosity:0}); const doc=await task.promise; console.log(JSON.stringify({fingerprint:doc.fingerprints[0],pageCount:doc.numPages})); await task.destroy();',
+      REFERENCE_PDF], { cwd: PROJECT_ROOT, encoding: "utf8" }).trim()) as { fingerprint: string; pageCount: number };
+    const document = { path: name, ...metadata };
+    const old = JSON.stringify(buildAnnotationSidecar({ document, annotations: [{
+      id: "legacy-synthetic-note", type: "highlight", pageIndex: 0,
+      rects: [{x: 80, y: 640, width: 120, height: 15}], color: "#ffd34f",
+      quote: "旧格式测试摘录", content: "旧格式保留测试",
+      createdAt: "2026-12-30T00:00:00.000Z", updatedAt: "2026-12-30T00:00:00.000Z",
+    }]}));
+    const map = new Map<string, string>();
+    const legacy = createLocalStorageAnnotationStorage({ getItem: k => map.get(k) ?? null, setItem: (k,v) => { map.set(k,v); } });
+    await legacy.writeText(deriveAnnotationSidecarPath(document), old);
+    const entries = [...map];
+    await page.addInitScript(records => { for (const [k,v] of records) localStorage.setItem(k,v); }, entries);
+    const click = (label: string) => page.getByRole("button",{name:label,exact:true}).click();
+    const open = async (recover = false) => {
+      await page.getByTestId("welcome-file-input").setInputFiles({name,buffer,mimeType:"application/pdf"});
+      if (recover) {
+        await page.getByRole("button",{name:"恢复旧版批注",exact:true}).waitFor();
+        expect(await page.locator('[data-mark-type="highlight"] rect').count()).toBe(0);
+        await click("恢复旧版批注");
+      }
+      await page.locator('.review-layer[data-ready="true"]').first().waitFor();
+      await click("批注汇总");
+    };
+    try {
+      await page.goto(previewUrl);
+      await open(true);
+      const draft = page.locator(".review-entry");
+      await draft.first().waitFor();
+      expect(await draft.count()).toBe(1);
+      expect(await draft.first().innerText()).toContain("旧格式保留测试");
+      await click("删除批注");
+      await draft.waitFor({state:"detached"});
+      await click("关闭当前 PDF");
+      await page.getByTestId("welcome-file-input").waitFor({state:"attached"});
+      await open();
+      expect(await draft.count()).toBe(0);
+      expect(await page.evaluate(k=>localStorage.getItem(k),entries[0][0])).toBe(old);
+    } finally { await page.context().close(); }
   }, 90_000);
 
   test("同字节的两份 PDF 各自保存批注、筛选、缩放和撤销历史，重开可恢复", async () => {
