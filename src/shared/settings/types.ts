@@ -29,6 +29,10 @@ export interface AppSettings {
   recentFiles: RecentPdfFile[];
   defaultOcrProviderId?: string;
   ocrProviders: OcrProviderConfig[];
+  /** pdf-processor `scripts` directory used by the local RapidOCR bridge and API clients. */
+  pdfProcessorDir?: string;
+  /** Python interpreter with PyMuPDF (and preferably rapidocr) installed. */
+  ocrPythonPath?: string;
   requireNetworkOcrConfirmation: boolean;
   /**
    * ISS-021 follow-up：是否在 About section 挂载时自动调用 `checkForAppUpdate`。

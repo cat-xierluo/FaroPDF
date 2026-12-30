@@ -103,12 +103,12 @@ FaroPDF 特定的额外约束（不在 skill 里、必须保留）：
 | ISS-DOC-02 | REVIEW | 同窗多文档、独立会话与点阵图标已在本机验收。跨窗口仍冻结 |
 | ISS-UX-01 | REVIEW | 现场体验反馈与 reader-reference 交互研究完成，已转入 ISS-UX-02 至 09 实施 |
 | ISS-UX-02 | REVIEW | 工具栏点击区域、点阵图标可辨识性及批注位置收口 |
-| ISS-UX-03 | IN_PROGRESS | 新建空白工作区/窗口与语言设置收口 |
+| ISS-UX-03 | REVIEW | 新建空白工作区/窗口与语言设置收口 |
 | ISS-UX-04 | REVIEW | 鼠标/触控板缩放与页内锚点 |
 | ISS-UX-05 | REVIEW | 整理页同卷定位、多选与编辑闭环 |
-| ISS-UX-06 | IN_PROGRESS | OCR API/provider 配置、扫描清理和识别 |
+| ISS-UX-06 | REVIEW | OCR API/provider 配置、扫描清理和识别 |
 | ISS-UX-07 | REVIEW | 页面 PNG/JPEG 导出 |
-| ISS-UX-08 | IN_PROGRESS | 表单填写与签名基础体验 |
+| ISS-UX-08 | REVIEW | 表单填写与签名基础体验 |
 | ISS-UX-09 | REVIEW | 《索拉里斯星·值班记录》版本更新 PDF 与首次启动体验 |
 
 ### 旧代码资产判定协议（每张实现卡开工前必做）
@@ -727,9 +727,9 @@ FaroPDF 特定的额外约束（不在 skill 里、必须保留）：
 
 ### ISS-UX-03　独立新建工作区与语言偏好收口　[P1]
 
-- **状态**：IN_PROGRESS（2026-12-30，独立 v0.4.0 体验候选）
-- **本轮实施及证据**：新建空白标签、新建快捷键和原生文件菜单命令接通独立 DocumentTab 空槽；取消或未选择文件保留欢迎页，设置常规页接通语言偏好，状态栏移除语言入口。多标签与语言浏览器回归通过；原生隐窗打开设置并确认语言控件。
-- **剩余范围**：独立操作系统窗口尚待实现。现有多窗口命令广播及全量设置写入需要先做窗口目标路由和并发持久化，避免两个窗口互相覆盖。
+- **状态**：REVIEW（2026-12-30，独立 v0.4.0 候选）
+- **本轮实施及证据**：新建空白标签、新建快捷键和原生文件菜单命令接通独立 DocumentTab 空槽；取消或未选择文件保留欢迎页，设置常规页接通语言偏好，状态栏移除语言入口。「文件 › 新建窗口」（⌘N）创建带同一 Mac 标题栏样式的独立窗口；菜单命令与拖入事件改为 `emit_to` 聚焦/接收窗口，前端监听器绑定自身窗口标签（单测覆盖标签解析与浏览器回退），设置写入后向其他窗口发出 `settings-changed` 重新读取。多标签与语言浏览器回归通过；原生隐窗打开设置并确认语言控件。
+- **剩余范围**：第二个可见窗口的真实鼠标操作、两个窗口同时写设置的极端竞争仍待实机复验；自动化仅覆盖路由与同步逻辑。
 - **历史约束**：用户指定下一轮统一实施；实际新窗口依赖 ISS-DOC-02 的跨窗口边界复核，空标签和语言可先做。
 - **目标与证据**：`App.tsx` 的 `TabControls.add` 当前直接调用活动标签的 `choose()`，`DocumentTitlebar.tsx` 的加号即打开文件选择；用户要求先给空白窗口/工作区。`StatusBar.tsx` 负责常驻语言按钮和 i18n runtime 同步，`AppSettings.language` 已持久化，设置常规页未提供该选择。参照 [reader-reference 打开文件](https://support.厂商.com/reader_reference/en_US/managing-files-and-folders/open-a-file-in-reader-reference) 的空标签接收文件语义。
 - **设计要求**：“新标签页”先出现独立空白欢迎页，可拖入、打开或选择最近记录；“打开 PDF”才拉起文件选择。区分实际新窗口（Cmd+N）及新标签页（Cmd+T），用户希望新建窗口为欢迎空态；现有跨窗口会话还冻结，先核本机 Tauri 窗口能力与共享进程隔离，再决定分阶段启用实际新窗口。生成空白 PDF 文件本身是不同动作。语言选项移至设置常规页，应用级语言状态与 runtime 同步不再依赖状态栏。
@@ -763,9 +763,9 @@ FaroPDF 特定的额外约束（不在 skill 里、必须保留）：
 
 ### ISS-UX-06　OCR provider/API 设置、扫描清理及识别闭环　[P1]
 
-- **状态**：IN_PROGRESS（2026-12-30，独立 v0.4.0 体验候选）
-- **本轮实施及证据**：扫描与 OCR 从工具菜单打开；公开本地识别语言与页码范围，恢复队列任务和目标路径；本地裁边与识别另存时防覆盖。设置中接通 PaddleOCR/MinerU 配置和系统钥匙串存储，单测、Rust 及合成扫描件 OCR 验证完成；独立 WKWebView 隐窗验证工具菜单进入 OCR 服务设置实际可用。
-- **剩余范围**：现有联网 dispatch 的上传范围和凭证调用协议尚未满足产品要求，联网任务与可靠后台取消保持明确禁用。未调用真实云服务或使用用户凭证；待对账现有云端 PR 后继续。
+- **状态**：REVIEW（2026-12-30，独立 v0.4.0 候选）
+- **本轮实施及证据**：扫描与 OCR 从工具菜单打开；公开本地识别语言与页码范围，恢复队列任务和目标路径。云端草稿 PR 92/97/98 以原提交合入（DEC-218/219/220）：输出经 lopdf 校验后无覆盖发布、指定页联网请求前后端双层拒绝、任务真实取消并阻止迟到结果。按用户方向，本机默认引擎改为 PDF Processor 的 RapidOCR：Rust 内嵌桥接脚本复用该技能的内容流纠偏与文字层写入，按页识别并输出报告，RapidOCR 缺失时回退 ocrmypdf；真实本机集成测试对合成扫描件第 2 页生成可检索文字层（pdftotext 抽出 "line"），第 1 页保持无文字层，原件不变，越界页码拒绝。PaddleOCR/MinerU 改走 pdf-ocr.py 的 API 客户端，凭证仅经环境变量传递，面板显示整份上传确认块后才派发，取消按钮接通后端。Rust 125 项、面板 9 项单测通过。
+- **剩余范围**：真实 PaddleOCR/MinerU 服务调用仍 NOT_VERIFIED（未使用用户凭证）；pdf-processor 目录与 Python 解释器默认探测 Homebrew 与系统路径，其他安装方式需在设置中指定。
 - **历史约束**：OCR 生产入口当前冻结，先对账云端 92/95/96/97/98 草稿与安全测试，用户统一安排后复活。
 - **当前证据**：`SettingsPanel.tsx` 只呈现常规、阅读、快捷键、关于，明确冻结 OCR provider；`OcrProviderSection.tsx` 已有默认 provider、启用/凭据引用字段，`AppSettings.ocrProviders`、`modules/ocr/service`、Rust OCR 队列/`ocr_credentials.rs` 已有边界，当前 ReadingShell 未开放 OCR 生产入口。因此用户看不到 API 配置属真实产品缺口，不等同于没有后端代码。云端 PR 92（安全输出）、96（扫描预处理）、97（指定页传输）、98（真实取消，依赖 92）及 95（Rust 门禁）仍是草稿，须先逐项对账版本与测试，不重复派工。
 - **目标与设计**：参考 [reader-reference OCR](https://support.厂商.com/reader_reference/en_US/scan-ocr/convert-scanned-documents-into-text-ocr) 和 [扫描清理](https://support.厂商.com/reader_reference/en_US/scan-ocr/enhance-and-adjust-your-scans)。设置中提供易发现的 OCR 页面：明确本地/联网 provider、启用/默认、服务地址/模型或该 provider 必需字段、语言及安全凭证管理；API 密钥存 Keychain 或明确环境引用，显示状态而不展示原值、不入明文 JSON 日志。测试连接使用合成样本，不上传真实法律 PDF，用户知情确认后才联网。主界面独立“扫描与 OCR”高频任务入口，识别语言和指定页范围、预览、扫描清理、后台进度、取消及失败重试；输出为新的可检索 PDF，保留原件。设备物理扫描接入作为后续子项，先完成已存在扫描 PDF 的本地预处理/识别。
@@ -786,9 +786,9 @@ FaroPDF 特定的额外约束（不在 skill 里、必须保留）：
 
 ### ISS-UX-08　填写表单与签名基础体验　[P1]
 
-- **状态**：IN_PROGRESS（2026-12-30，独立 v0.4.0 体验候选）
-- **本轮实施及证据**：工具菜单进入填写签名，支持既有字段、文字、手绘/导入/库中的图形签名、调整位置尺寸、撤销和表单扁平化。production e2e 填写真实 AcroForm、导入点阵合成签名图片、另存重开并验证实际图像资源，原件字段未变，空面板直接关闭且有修改时验证未保存保护；PDF round-trip 及组件测试通过。
-- **剩余范围**：旋转或非零页面原点的自由放置保持明确禁用，实际原生保存、纸面直接拖动及更广泛签章样式待完善。
+- **状态**：REVIEW（2026-12-30，独立 v0.4.0 候选）
+- **本轮实施及证据**：工具菜单进入填写签名，支持既有字段、文字、手绘/导入/库中的图形签名、调整位置尺寸、撤销和表单扁平化。production e2e 填写真实 AcroForm、导入点阵合成签名图片、另存重开并验证实际图像资源，原件字段未变，空面板直接关闭且有修改时验证未保存保护；PDF round-trip 及组件测试通过。新增 `placementGeometry`：按 PDF.js 同一变换把旋转页面的显示坐标映射到用户空间，0/90/180/270 与非零 CropBox 原点均有单测，并用 PyMuPDF 独立渲染核对四种旋转下签名位置与朝向一致。
+- **剩余范围**：实际原生保存面板、纸面直接拖动及更广泛签章样式待后续迭代。
 - **历史约束**：填写与签名尚未接入当前生产壳；旧资产与原生导出契约须在下一轮核验。
 - **当前证据与目标**：`modules/forms` 已有 `formService.ts`、`FormsPanel`、`signatureStore.ts` 等旧资产和测试；当前生产 ReadingShell/ReviewModes 没有完整 Fill & Sign 接入，用户感知的缺口需补。参考 [reader-reference 填写表单](https://support.厂商.com/reader_reference/en_US/fill-and-sign-pdfs/fill-out-pdf-forms) 与 [签名](https://support.厂商.com/reader_reference/en_US/fill-and-sign-pdfs/sign-pdf-documents) 的交互职责分离。
 - **设计建议及范围**：独立填写/签名任务模式，支持 AcroForm 文本、勾选、单选、下拉等已核验字段；无交互字段的扫描/扁平 PDF 可放置文字、日期、勾叉与由用户创建的签名。签名可键入/画/导入图片，保存或一次性选择、位置和大小调整、删除撤销、明确另存；本机签名存储最小暴露、不默认同步。不宣称手写图形签名等同于数字证书验证。允许 forms、review/reader 坐标与输出 port、安全另存、相关 UI/测试；XFA 复杂和证书签名另议。

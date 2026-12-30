@@ -33,10 +33,11 @@ describe("ReaderOcrPanel", () => {
     expect(onOpen).toHaveBeenCalledWith("/tmp/result.pdf");
   });
 
-  test("blocks cloud, invalid ranges and original output", async () => {
+  test("blocks unconfigured cloud, invalid ranges and original output", async () => {
     mount(); await ready();
     fireEvent.change(screen.getByLabelText("识别服务"), { target: { value: "paddleocr" } });
-    expect(screen.getByRole("button", { name: "开始本地识别" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "上传整份 PDF 并识别" })).toBeDisabled();
+    expect(screen.getByLabelText("识别页码")).toBeDisabled();
     fireEvent.change(screen.getByLabelText("识别服务"), { target: { value: "local-ocrmypdf" } });
     fireEvent.change(screen.getByLabelText("识别页码"), { target: { value: "4" } });
     expect(screen.getByRole("button", { name: "开始本地识别" })).toBeDisabled();
@@ -46,19 +47,52 @@ describe("ReaderOcrPanel", () => {
     expect(invoke).not.toHaveBeenCalledWith("start_ocr_job", expect.anything());
   });
 
-  test("restores only current document local job, favors running, polls, and disables cancellation", async () => {
+  test("configured cloud provider requires an explicit upload consent and never sends a page range", async () => {
     invoke.mockImplementation(async (command: string) => {
+      if (command === "list_ocr_jobs" || command === "list_scan_preprocess_jobs") return [];
+      if (command === "start_ocr_job") return { id: "cloud-job", status: "completed", outputPath: "/tmp/result.pdf", providerId: "paddleocr" };
+      throw new Error("unexpected command");
+    });
+    const configured = { ...settings, ocrProviders: settings.ocrProviders.map((p) => p.id === "paddleocr" ? { ...p, enabled: true, endpoint: "https://ocr.example.test/", apiKeyRef: "keychain:paddleocr:configured" } : p) };
+    render(<ReaderOcrPanel reader={reader} settings={configured} onOpen={onOpen} onClose={vi.fn()} onSettings={vi.fn()} />);
+    fireEvent.change(screen.getByLabelText("识别服务"), { target: { value: "paddleocr" } });
+    fireEvent.change(screen.getByLabelText("输出新文件路径"), { target: { value: "/tmp/result.pdf" } });
+    const upload = screen.getByRole("button", { name: "上传整份 PDF 并识别" });
+    await waitFor(() => expect(upload).toBeEnabled());
+    expect(screen.getByText(/https:\/\/ocr.example.test\/ocr\/pdf/)).toBeInTheDocument();
+    fireEvent.click(upload);
+    const consent = await screen.findByRole("alertdialog", { name: "联网识别隐私确认" });
+    expect(consent).toHaveTextContent("联网处理：是");
+    expect(consent).toHaveTextContent("发送整份输入 PDF");
+    expect(invoke).not.toHaveBeenCalledWith("start_ocr_job", expect.anything());
+    fireEvent.click(screen.getByRole("button", { name: "暂不上传" }));
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+    expect(invoke).not.toHaveBeenCalledWith("start_ocr_job", expect.anything());
+    fireEvent.click(upload);
+    fireEvent.click(await screen.findByRole("button", { name: "同意并上传" }));
+    await waitFor(() => expect(invoke).toHaveBeenCalledWith("start_ocr_job", expect.objectContaining({ request: expect.objectContaining({
+      providerId: "paddleocr", pageRange: undefined, networkConsentGranted: true,
+      privacyConsent: expect.objectContaining({ granted: true }), privacyAuditRecord: expect.objectContaining({ consentStatus: "granted" }),
+    }) })));
+    fireEvent.click(await screen.findByRole("button", { name: "打开识别后的 PDF" }));
+    expect(onOpen).toHaveBeenCalledWith("/tmp/result.pdf");
+  });
+
+  test("restores only current document jobs, favors running, polls, and cancels through the backend", async () => {
+    invoke.mockImplementation(async (command: string, args: { jobId?: string }) => {
       if (command === "list_ocr_jobs") return [stored({id:"other",inputPath:"/tmp/other.pdf",createdAt:"2029"}), stored({id:"cloud",backend:"paddleocr",createdAt:"2030"}), stored({id:"done",createdAt:"2028"}), stored({id:"running",status:"running",createdAt:"2026"})];
       if (command === "list_scan_preprocess_jobs") return [];
-      if (command === "poll_ocr_job") return stored({ id: "running", status: "completed" });
+      if (command === "cancel_ocr_job") return stored({ id: args.jobId ?? "", status: "cancelled" });
+      if (command === "poll_ocr_job") return stored({ id: "running", status: "running" });
       throw new Error("unexpected command");
     });
     mount();
-    expect(await screen.findByText(/无法可靠取消/)).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "取消任务" })).toBeDisabled();
-    expect(await screen.findByRole("button", { name: "打开识别后的 PDF" }, { timeout: 4000 })).toBeInTheDocument();
-    expect(invoke).toHaveBeenCalledWith("poll_ocr_job", { jobId: "running" });
-    expect(invoke).not.toHaveBeenCalledWith("cancel_ocr_job", expect.anything());
+    expect(await screen.findByText(/识别进行中/)).toBeInTheDocument();
+    const cancel = screen.getByRole("button", { name: "取消任务" });
+    await waitFor(() => expect(cancel).toBeEnabled());
+    fireEvent.click(cancel);
+    await waitFor(() => expect(invoke).toHaveBeenCalledWith("cancel_ocr_job", { jobId: "running" }));
+    expect(await screen.findByText(/任务状态：已取消/)).toBeInTheDocument();
   });
 
   test("restores completed result on reopen", async () => {
