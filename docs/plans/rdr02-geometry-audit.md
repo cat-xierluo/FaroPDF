@@ -112,7 +112,7 @@ CSS 文件里没有任何 `rotate(` 规则（grep 0 命中）；`data-rotation` 
 
 ## 3. 双重几何：六条几何链各自的"真值来源"
 
-以 90° 旋转 + A4 竖版首页（612×792pt）+ 100% 缩放为例（`PDF_EXPERT_FIXED_ZOOM_SCALE = 1.728`，ReaderCanvas.tsx:16；非 fit-width 时 `renderZoom = effectiveZoom × 1.728`，ReaderCanvas.tsx:254-256）：
+以 90° 旋转 + A4 竖版首页（612×792pt）+ 100% 缩放为例（`固定渲染缩放倍率 = 1.728`，ReaderCanvas.tsx:16；非 fit-width 时 `renderZoom = effectiveZoom × 1.728`，ReaderCanvas.tsx:254-256）：
 
 | 几何链 | 真值来源 | 90° 时的实际尺寸 | 证据位置 |
 |---|---|---|---|

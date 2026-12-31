@@ -44,7 +44,7 @@ main.reader                       ← 真正的滚动容器（ReaderCanvas.tsx:2
 - 滚动容器是 `main.reader`（`app.css:1471-1476`），而 `containerRef` 挂在内层 `.reader__viewport`（`ReaderCanvas.tsx:195`、`ReaderCanvas.tsx:319-324`），仅用于搜索跳转 querySelector（`ReaderCanvas.tsx:208-212`）和 fit-width 的 ResizeObserver 宽度监测（`ReaderCanvas.tsx:218-232`）。**现状没有任何 scroll 监听**；实现时需给 `main.reader` 补 ref。
 - `.reader__viewport` 的 padding 为 `10px 28px 28px`（`app.css:1609-1614`），annotate/edit/export/forms 模式下 padding-top 归零（`app.css:1616-1621`）；左栏展开态有 `translateX` 视差（`app.css:1624-1627`）——滚动数学须容忍内容水平位移，但垂直几何不受影响。
 - 页级几何：`baseViewport = pageViewports[0] ?? {612, 792}`（`ReaderCanvas.tsx:234`），全卷共用首页尺寸（逐页几何是 ISS-RDR-02 范围，`docs/ARCHITECTURE.md:630` 已登记）。`* { box-sizing: border-box }`（`app.css:67-69`），故 section 高度恰为 `pageHeight`（含 1px 边框），布局函数可精确建模。
-- 缩放链路：`renderZoom = fit-width ? effectiveZoom : effectiveZoom × PDF_EXPERT_FIXED_ZOOM_SCALE(1.728)`（`ReaderCanvas.tsx:16`、`ReaderCanvas.tsx:254-256`）；`pageHeight = round(effectivePageHeight × renderZoom)`（`ReaderCanvas.tsx:257-258`）。`effectiveZoom` 由 `resolveEffectiveZoom` 计算（`viewMode.ts:39-57`，fit-width 时 `calculateFitWidthZoom`，`viewMode.ts:8-14`）。默认设置 zoom=1、viewMode=continuous（`src/shared/settings/defaults.ts:78-79`）→ **默认"100%"实际渲染倍率是 1.728**。
+- 缩放链路：`renderZoom = fit-width ? effectiveZoom : effectiveZoom × 固定渲染缩放倍率（1.728）`（`ReaderCanvas.tsx:16`、`ReaderCanvas.tsx:254-256`）；`pageHeight = round(effectivePageHeight × renderZoom)`（`ReaderCanvas.tsx:257-258`）。`effectiveZoom` 由 `resolveEffectiveZoom` 计算（`viewMode.ts:39-57`，fit-width 时 `calculateFitWidthZoom`，`viewMode.ts:8-14`）。默认设置 zoom=1、viewMode=continuous（`src/shared/settings/defaults.ts:78-79`）→ **默认"100%"实际渲染倍率是 1.728**。
 
 ### 1.2 virtualization.ts 现算法
 
