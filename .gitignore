@@ -63,11 +63,11 @@ tmp/
 # Playwright MCP log 目录
 .playwright-mcp/
 
-# 本机调研材料（PDF Expert 截图批次 89MB，流程已沉淀到 .claude/skills/computer-use + docs/DESIGN.md §18）
+# 本机调研材料（对照截图批次 89MB，流程已沉淀到 .claude/skills/computer-use + docs/DESIGN.md §18）
 research/
 
-# PDF Expert 复刻参考素材（本地内部使用，含第三方软件截图，不上传公开仓库）
-docs/reference/pdf-expert/
+# 对照用参考素材（本地内部使用，含第三方软件截图，不上传公开仓库）
+docs/reference/reader-reference/
 
 # Tauri updater keypair（NEVER commit：泄露 = 任何人可签伪造更新包）
 # 详见 docs/RELEASE.md「Keypair 一次配置」+ scripts/generate-updater-keypair.sh

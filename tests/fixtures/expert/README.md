@@ -1,6 +1,6 @@
-# PDF Expert 高保真复刻参考 Fixture
+# 阅读基准 Fixture（5 页 A4 文字层）
 
-本目录提供 `docs/reference/pdf-expert/` 采集与视觉比对（ISS-NEW-M 的 M1/M2）共用的受控 PDF 基线。
+本目录提供阅读、检索、缩放与几何回归共用的受控 PDF 基线，也曾用于 `docs/reference/reader-reference/` 的采集与视觉比对。
 
 ## 文件
 

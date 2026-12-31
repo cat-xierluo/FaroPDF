@@ -174,7 +174,7 @@ macOS 原生菜单由 `src-tauri/src/lib.rs` 使用 Tauri v2 `MenuBuilder` / `Su
 - `forms`：显示填写和签名上下文工具条，扁平化等低频动作进入 FormsPanel。
 - `ocr`：独占主工作区，显示 OCR 工具条和 OCR 任务 / 质量报告工作台。
 
-`src/components/layout/workspaceLayout.ts` 是 L5 列计算的单一入口。它只根据实际可见的左右栏生成 `main-only / left-main / main-right / left-main-right` 四种布局；AppShell DOM 固定按 L5a → L5c → L5b 排列，避免 RightPanel 抢占中央弹性列。该结果目前只达到 geometry-verified；证据等级、缺口和验收门禁位于 `docs/reference/pdf-expert/`。
+`src/components/layout/workspaceLayout.ts` 是 L5 列计算的单一入口。它只根据实际可见的左右栏生成 `main-only / left-main / main-right / left-main-right` 四种布局；AppShell DOM 固定按 L5a → L5c → L5b 排列，避免 RightPanel 抢占中央弹性列。该结果目前只达到 geometry-verified；证据等级、缺口和验收门禁位于 `docs/reference/reader-reference/`。
 
 ## 核心接口
 
@@ -854,9 +854,9 @@ FaroPDF 可复用本机 `legal-skills` 中成熟 PDF 脚本的算法，但不直
 - 外部 API 和密钥由设置页管理；联网 OCR 必须主动确认。
 - 所有处理默认输出新 PDF，不覆盖原始材料。
 
-## PDF Expert 复刻架构现状
+## 参考阅读器视觉对齐架构现状
 
-现行证据、状态矩阵和完成门禁位于 `docs/reference/pdf-expert/`。被忽略的 `research/pdf-expert/` 与本节旧版本仅是历史材料，不能直接驱动实现。
+现行证据、状态矩阵和完成门禁位于 `docs/reference/reader-reference/`。被忽略的 `research/reader-reference/` 与本节旧版本仅是历史材料，不能直接驱动实现。
 
 ### 证据层
 
@@ -878,7 +878,7 @@ FaroPDF 可复用本机 `legal-skills` 中成熟 PDF 脚本的算法，但不直
 | Annotation / Forms / Export / OCR | sidecar、writer、bridge 与部分真实 bytes 输出存在 | `FROZEN`：不进入第一阶段；存在模块不等于可用，恢复时逐项分类和真机验证 |
 | Validation | typecheck/test/build、第一页渲染/文字选择/搜索/DPR 的 Chromium 门禁存在 | `REPLACE/EXPAND`：增加末页、旋转、混合页、A→B 替换、关闭释放及 WKWebView dogfood |
 
-逐组件等级与 placeholder 以 `docs/reference/pdf-expert/implementation-map.md` 为准。
+逐组件等级与 placeholder 以 `docs/reference/reader-reference/implementation-map.md` 为准。
 
 ### 不变量与待量测项
 

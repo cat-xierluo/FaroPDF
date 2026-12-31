@@ -1,10 +1,10 @@
 #!/usr/bin/env node
 // @ts-check
 /**
- * 生成 PDF Expert 高保真复刻 M1/M2 阶段使用的参考 fixture。
+ * 生成 阅读与几何回归使用的基准 fixture。
  *
  * 目的：构造一份「带真实 PDF 文字层、多页、内容差异化、未加密、A4」的
- * 受控 PDF，供 docs/reference/pdf-expert/ 采集与视觉比对复用。
+ * 受控 PDF，供 docs/reference/reader-reference/ 采集与视觉比对复用。
  *
  * 为什么不用 tests/fixtures/ocr/scan-only-sample.pdf：
  *  - 该文件刻意无文字层（扫描件，为 ocrmypdf 路径设计），只有 2 页，
@@ -138,9 +138,9 @@ function buildCoverPage(pdfDoc, font, bold, pageNo) {
     "",
     "Purpose:",
     "This five-page fixture is generated deterministically to provide",
-    "a stable, text-layer PDF baseline for the PDF Expert capture",
+    "a stable, text-layer PDF baseline for reader regression",
     "and visual-diff workflow described in",
-    "docs/reference/pdf-expert/.",
+    "docs/reference/reader-reference/.",
   ];
   let y = PAGE_HEIGHT - MARGIN_TOP - titleSize - 96;
   for (const line of meta) {
@@ -319,7 +319,7 @@ async function main() {
   const outputPath = join(scriptDir, "reference.pdf");
 
   const pdfDoc = await PDFDocument.create();
-  pdfDoc.setTitle("PDF Expert Reference Fixture (M1/M2 capture baseline)");
+  pdfDoc.setTitle("FaroPDF Reader Reference Fixture");
   pdfDoc.setSubject("Deterministic 5-page A4 text-layer fixture for high-fidelity capture");
   pdfDoc.setProducer("tests/fixtures/expert/generate.mjs");
   pdfDoc.setCreator("faropdf-m1");
