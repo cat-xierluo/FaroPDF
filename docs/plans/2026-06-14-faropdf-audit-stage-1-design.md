@@ -9,14 +9,14 @@
 用户反馈三类问题:
 
 1. 功能层面: 标记为"已完成"的 ISS 实际运行时并未真正完成
-2. 布局层面: 顶栏 / 侧栏 / 工具启动器整体视觉与"参照 reader-reference"差距大
+2. 布局层面: 顶栏 / 侧栏 / 工具启动器整体视觉与"参照 参考阅读器"差距大
 3. 优先级层面: 推了很多用户不是核心需要的能力(页眉页脚奇偶页 / 深色模式 / 压缩预设),真正想要的核心能力反而在 follow-up
 
 `AGENTS.md` §2 实操验证要求"实际启动应用眼见为实",但 CHANGELOG 显示 ISS-039 ~ ISS-055 的"全量验证通过"基本是 typecheck + vitest + build 组合,**没有看到 960×720 实际启动 Tauri 后用户点头的证据链**。
 
 ## 目标
 
-不启动 Tauri,基于代码和文档,定位"声称完成但实际是占位"的功能,以及与 reader-reference 视觉基准的明显偏差;并识别 ROADMAP 优先级与用户预期不一致的能力。
+不启动 Tauri,基于代码和文档,定位"声称完成但实际是占位"的功能,以及与 参考阅读器视觉基准的明显偏差;并识别 ROADMAP 优先级与用户预期不一致的能力。
 
 ## 三个扫描维度
 
@@ -28,9 +28,9 @@
 - **占位/假入口审计**: 全仓 grep `占位` / `placeholder` / `stub` / `TODO` / `图片转 PDF` / `Word 转 PDF` / `日期` / `钩号` / `叉号` / `图章` / `图像` 这几个 ISS-048 明确点过的关键词
 - **关键功能接线审计**: `pdfOperationEngine` 的 7 种 operation 在 UI 入口上是否都能点到、UI 入口是不是真在 `ExportDeliveryPanel` / `AnnotationSidebar` / `FormsPanel` / `PageOrganizerWorkspace` 里
 
-### 维度 2: reader-reference 视觉偏差
+### 维度 2: 参考阅读器视觉偏差
 
-对照 `DESIGN.md` §3 布局架构 + §10 工具栏克制原则 + §18 reader-reference UI 探索素材池,逐项检查:
+对照 `DESIGN.md` §3 布局架构 + §10 工具栏克制原则 + §18 参考阅读器UI 探索素材池,逐项检查:
 
 - `src/components/layout/Toolbar.tsx`: 顶栏按钮清单 vs DESIGN.md §3 的 4 列网格定义,有没有"OCR / 批注 / 填写和签名 / 导出"还在顶栏(ISS-055 验收说要彻底收口)
 - `src/App.tsx` 初始化: `utilityPanel` 默认值(`summary` vs `null`),侧边栏默认开/关(ISS-030 说要默认关闭)
@@ -59,7 +59,7 @@
 
 1. **第 1 阶段: 静态扫描** (本文档) — 3 个 Explore agent 并行扫三个维度
 2. **第 2 阶段: 启动验证** (待用户确认是否进入) — `npm run tauri dev` + Playwright MCP 跑阅读/批注/OCR/表单/导出/页面管理/设置 7 个模块,各拍 3-5 张 960×720 截图 + DOM 断言
-3. **第 3 阶段: 对齐报告** (待用户确认是否进入) — 综合 1+2 阶段输出,出具《对齐报告》含实际功能交付状态、reader-reference 视觉偏差、ROADMAP 优先级偏差
+3. **第 3 阶段: 对齐报告** (待用户确认是否进入) — 综合 1+2 阶段输出,出具《对齐报告》含实际功能交付状态、参考阅读器视觉偏差、ROADMAP 优先级偏差
 
 ## 范围与不变更项
 

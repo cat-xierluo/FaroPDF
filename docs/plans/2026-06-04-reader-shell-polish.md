@@ -1,14 +1,14 @@
-# reader-reference Shell UI 收口（ISS-009）
+# 参考阅读器Shell UI 收口（ISS-009）
 
 > **For Claude:** REQUIRED SUB-SKILL: Use superpowers:executing-plans to implement this plan task-by-task.
 
-**Goal:** 在 `feat/reader-reference-shell-ia` 推进 ISS-009 信息架构收口：阅读态真实 PDF 打开后的视觉 polish、搜索结果层（命中可视位置 + 滚动到命中）、页面管理多选/撤销/风险提示、扫描/OCR 任务参数区。
+**Goal:** 在 `feat/reader-shell-ia` 推进 ISS-009 信息架构收口：阅读态真实 PDF 打开后的视觉 polish、搜索结果层（命中可视位置 + 滚动到命中）、页面管理多选/撤销/风险提示、扫描/OCR 任务参数区。
 
 **Architecture:** 视觉与交互收紧，不改后端、不改共享契约；新增组件 + 既有组件的 prop 扩展。新组件独立文件 + 独立 CSS，不污染 `app.css`。每个 milestone 一个 commit。
 
 **Tech Stack:** React + TypeScript + Vite + PDF.js + pdf-lib；现有项目结构，shared 契约 / service 边界保持不变。
 
-**Branch:** `feat/reader-reference-shell-ia`（已存在 worktree）。
+**Branch:** `feat/reader-shell-ia`（已存在 worktree）。
 
 **Base Ref:** `main`（已 rebase 同步，0 drift）。
 
@@ -102,8 +102,8 @@
 - 更新 `docs/DESIGN.md`「当前设计差距」标记部分完成
 - 单 commit `docs(iss-009): 收口方案 + 进度 + 设计差距标记`（或并入主 commit）
 - 跑最终 `npm run typecheck` + `npm test -- --run` + `npm run build` + `cargo check --offline`
-- `git push origin feat/reader-reference-shell-ia`
-- `gh pr create --base main --head feat/reader-reference-shell-ia`
+- `git push origin feat/reader-shell-ia`
+- `gh pr create --base main --head feat/reader-shell-ia`
 - 更新 STATUS.json（status=done）+ RESULT.md + PATCH_SUMMARY.md
 - 回复 `pr created <PR-NUMBER>`
 

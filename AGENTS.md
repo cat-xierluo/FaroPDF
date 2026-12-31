@@ -32,7 +32,7 @@ FaroPDF 是一个独立 PDF 阅读器，面向律师日常阅读卷宗、证据�
 | `docs/DECISIONS.md` | 技术决策记录与工作日志 |
 | `docs/ARCHITECTURE.md` | 架构、数据流、核心接口和技术边界 |
 | `docs/DESIGN.md` | 视觉系统、布局、控件和交互规范 |
-| `docs/reference/reader-reference/` | （本地内部素材，已 gitignore，不上传公开仓库） |
+| `docs/reference/reader-reference/` | （本地内部对照素材，已 gitignore，不上传公开仓库） |
 
 ## PDF 安全边界
 
@@ -153,7 +153,7 @@ PM 自己也要遵守：本会话内新增文件 / 改 docs / 修 build 脚本�
 2. **e2e 覆盖（按改动域选）**：
    - **Reader 改动**（pdfjs / worker / textLayer / 打开链路）：e2e 打开 `tests/fixtures/expert/reference.pdf` → 断言**页面真的渲染**（canvas 非空 / 页数 / `textLayerStatus ≠ "unknown"`）。
    - **拖入**（DragDrop）：e2e mock `faropdf://file-drop` 事件 → 断言打开。
-   - **UI 交互**（设置 / 批注 / mode / Toolbar）：e2e 点击 → 断言面板 / 元素出现（Playwright DOM bbox）；结构断言用组件测试 + `test:e2e`（`verify:ui-layout` 已随 reader-reference 素材下架移除，2026-07-31 commit `02b07aa`）。
+   - **UI 交互**（设置 / 批注 / mode / Toolbar）：e2e 点击 → 断言面板 / 元素出现（Playwright DOM bbox）；结构断言用组件测试 + `test:e2e`（`verify:ui-layout` 已随第三方截图素材下架移除，2026-07-31 commit `02b07aa`）。
    - **视觉**（颜色 / 间距 / emoji）：DOM 断言 + 人工实机（「好看 / 高级」是主观，不自动化）。
 3. **e2e 不过 = 任务未完成**：不提交 PR、不声称 `behavior-complete`、worker STATUS 不写 `done`；e2e 失败记 RESULT + 修到过为止。
 4. **worker prompt 必须列 e2e 命令**：派 worker 时 `--verify-cmd` 含**功能 e2e**（不只 `npm run typecheck`）；PM 收口复跑 e2e 才算验收。
@@ -163,13 +163,13 @@ PM 自己也要遵守：本会话内新增文件 / 改 docs / 修 build 脚本�
 
 - `npm run test:e2e` —— vitest + 真 pdfjs + fixture（reader-renders / forms / ocr，jsdom legacy fake worker，约 5s，CI test job 跑）。
 - `npm run verify:reader-e2e` —— **chromium 真 module Worker 门禁**（脚本自起 dev server：打开 `reference.pdf` 断言 `textLayerStatus="available"` + `corrupt.pdf` 抛 `InvalidPDFException`），reader / pdfjs / worker / 字体链路改动的回归门禁（QA-02「jsdom 过、真机崩」那层的拦截器），CI reader-e2e job 跑。
-- `npm run verify:ui-layout` —— **已移除**（2026-07-31 公开仓库准备，reader-reference 几何验证脚本随第三方截图素材 git rm，commit `02b07aa`）；结构断言由组件测试 + `test:e2e` 承接。
+- `npm run verify:ui-layout` —— **已移除**（2026-07-31 公开仓库准备，几何验证脚本随第三方截图素材 git rm，commit `02b07aa`）；结构断言由组件测试 + `test:e2e` 承接。
 
 **参照**：全局 `~/.codex/AGENTS.md` §3.1 实操验证（GUI / Web / 桌面：启动入口 + 代表性交互 + DOM 断言 / 截图）；本节是 FaroPDF 项目级具体化。
 
 ## 验证体系（CI / e2e / fixture / etv / 断言深度，参照 Folia 实践）
 
-> FaroPDF 是 Tauri 桌面应用，验证体系参照同栈的 **Folia 项目**（`/Users/maoking/Library/Application Support/maoscripts/folia`）——它有完整 e2e + CI playwright job + fixture 矩阵 + 真实桌面 etv + 深度断言，改功能 e2e 兜底，所以进展不费力。本节把 Folia 那套验证体系落成 FaroPDF 规范，堵「`typecheck` 过就说修完 → 实机崩」的坑（2026-08-05 QA-02 教训）。
+> FaroPDF 是 Tauri 桌面应用，验证体系参照同栈的 **Folia 项目**（`../folia`（同栈的姊妹项目））——它有完整 e2e + CI playwright job + fixture 矩阵 + 真实桌面 etv + 深度断言，改功能 e2e 兜底，所以进展不费力。本节把 Folia 那套验证体系落成 FaroPDF 规范，堵「`typecheck` 过就说修完 → 实机崩」的坑（2026-08-05 QA-02 教训）。
 
 ### 验证层（完成线 = e2e 过，不只 typecheck）
 

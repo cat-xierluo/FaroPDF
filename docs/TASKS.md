@@ -44,7 +44,7 @@ FaroPDF 特定的额外约束（不在 skill 里、必须保留）：
 
 > **当前用户指令（2026-12-30）**：在批注整理版上开放同窗多标签，更新点阵应用图标。只解冻 ISS-DOC-02 的同窗部分，优先于第一阶段历史限制。仍禁止覆盖原 PDF。
 
-> **2026-12-29 用户重排**：先做对标 reader-reference 的通用阅读产品，随后再接入自有增强。ISS-CORE-12 至 19 按同一条阅读路径验收。界面采用用户指定的 Suit Agent 蓝色点阵风格。下文历史冻结线对此项让位，保留单文档、只读和独立验收边界。ISS-CORE-01 用户持续试读仍单列。许可与发布按 ISS-OSS-01 单独核实。
+> **2026-12-29 用户重排**：先做对标 参考阅读器的通用阅读产品，随后再接入自有增强。ISS-CORE-12 至 19 按同一条阅读路径验收。界面采用用户指定的 Suit Agent 蓝色点阵风格。下文历史冻结线对此项让位，保留单文档、只读和独立验收边界。ISS-CORE-01 用户持续试读仍单列。许可与发布按 ISS-OSS-01 单独核实。
 
 > **审计结论**：2026-08-29 的基础阅读阻断已逐卡修复；2026-09-03 用户手感复测又发现生产 Shell 仍暴露冻结功能、100% 缩放失真、左右栏联动错误和 WKWebView 文字层回归。2026-09-04 已完成机器侧重构与打包实机复验，ISS-CORE-01 进入 `DELIVERED`，但仍须用户以实际材料持续试用后才能标记 `DONE`；此时仍不恢复高级功能。
 >
@@ -101,7 +101,7 @@ FaroPDF 特定的额外约束（不在 skill 里、必须保留）：
 | ISS-OUT-01 | FROZEN | 集成交付卡关闭 + 用户反馈重排 |
 | ISS-ANN-01 | FROZEN | 集成交付卡关闭 + 用户反馈重排 |
 | ISS-DOC-02 | REVIEW | 同窗多文档、独立会话与点阵图标已在本机验收。跨窗口仍冻结 |
-| ISS-UX-01 | REVIEW | 现场体验反馈与 reader-reference 交互研究完成，已转入 ISS-UX-02 至 09 实施 |
+| ISS-UX-01 | REVIEW | 现场体验反馈与 参考阅读器交互研究完成，已转入 ISS-UX-02 至 09 实施 |
 | ISS-UX-02 | DONE | 工具栏点击区域、点阵图标可辨识性及批注位置收口 |
 | ISS-UX-03 | DONE | 新建空白工作区/窗口与语言设置收口 |
 | ISS-UX-04 | DONE | 鼠标/触控板缩放与页内锚点 |
@@ -112,7 +112,7 @@ FaroPDF 特定的额外约束（不在 skill 里、必须保留）：
 | ISS-UX-09 | DONE | 《索拉里斯星·值班记录》版本更新 PDF 与首次启动体验 |
 | ISS-UX-10 | TODO | v0.4.0 现场反馈研究：多页连续滚动不触发、一二级菜单统一性、批注属性右侧栏、设置页统一与尺寸 |
 | ISS-UX-11 | TODO | 多页文档连续滚动时后续页面不渲染/不触发 |
-| ISS-UX-12 | TODO | 一级/二级菜单按 reader-reference 逻辑统一 |
+| ISS-UX-12 | TODO | 一级/二级菜单按 参考阅读器逻辑统一 |
 | ISS-UX-13 | TODO | 批注工具属性（画笔颜色、线宽等）在右侧属性栏展开 |
 | ISS-UX-14 | TODO | 设置页 UI 统一与尺寸收敛，重排 OCR 服务设置层级 |
 | ISS-UX-15 | TODO | OCR 去除 PDF Processor 技能依赖：内置双层 PDF 与纠偏代码，默认仅 RapidOCR |
@@ -298,7 +298,7 @@ FaroPDF 特定的额外约束（不在 skill 里、必须保留）：
 - **类型**：第一阶段纵向集成 / dogfood 交付门禁；**不是新增功能卡**。
 - **背景**：2026-08-29 审计 + DEC-203 用户确认的单文档第一完成线；把 AUD/SEC/RDR 的结果组成一个正常运转的软件，而不是一组分别通过测试的模块。用户能够安装并持续使用它阅读真实 PDF，再以实际反馈决定下一阶段。
 - **目标**：纵向集成单文档阅读版全部保留 surface，并完成打包 WKWebView dogfood。
-- **非目标**：恢复高级工具、重新追求 reader-reference 布局、重写所有旧服务、做多 Tab、发布新营销清单。
+- **非目标**：恢复高级工具、重新追求 参考阅读器布局、重写所有旧服务、做多 Tab、发布新营销清单。
 - **依赖**：ISS-RDR-05 关闭后领取。
 - **第一版保留 surface**：打开/替换/关闭文件；连续/单页/双页/适合宽度；页码跳转；缩放与 0/90/180/270 旋转；缩略图/大纲导航；文字选择复制；全文搜索；最近文件；阅读位置恢复；主题与阅读设置；loading/password/corrupt/permission 等错误恢复。
 - **第一版隐藏 surface**：L2 多 Tab/新建 Tab/拖离窗口；批注；页面管理；OCR；表单；内容编辑；签名；水印/Bates/压缩/密码写入/其它高级导出。相关模块保留为 `FROZEN`，生产 bundle 不应因隐藏入口而在首屏 eager import。
@@ -480,7 +480,7 @@ FaroPDF 特定的额外约束（不在 skill 里、必须保留）：
 ### ISS-CORE-12　通用阅读版的工具栏、检索和回读　[P0]
 
 - **状态**：REVIEW（2026-12-29，Codex 单一负责人，沿用独立工作树 `fix/reader/core-audit`）
-- **来源**：用户确认沿上轮复盘推进，先做对标 reader-reference 的通用阅读体验，再加入自有工作流。
+- **来源**：用户确认沿上轮复盘推进，先做对标 参考阅读器的通用阅读体验，再加入自有工作流。
 - **目标**：用户能识别当前文档，看到合适的首屏，快速检索、定位、缩放与回读。窄窗、深浅主题、键盘和原生菜单均要可用。
 - **输入与依赖**：CORE-08 至 11 的本机采用回执，基线 `5238590d2a0d7ed0066905050adc7b1fc6fc2f2e`。上一轮实测双栏和单输入试验用作对照，历史参考仅本地读取。
 - **旧资产判定**：KEEP 逐页几何、会话、检索内核（CORE-07、09 的真实 Worker 与缩放实测）。ADAPT `ReadingShell`、`Toolbar`、`ReaderNavigationPanel` 和 `SearchResultsPanel`（CORE-08 中两处输入、文件名在底部、适宽后可用宽度变化）。FROZEN 旧工作台、多文档和写入工具。
@@ -546,7 +546,7 @@ FaroPDF 特定的额外约束（不在 skill 里、必须保留）：
 ### ISS-CORE-18　Suit Agent 同系的蓝色点阵阅读界面　[P0]
 
 - **状态**：REVIEW（2026-12-29，Codex 单一负责人，接续 CORE-12 至 17）
-- **用户指令**：阅读器沿用 Suit Agent 的像素点阵风格。阅读工作流继续对照 reader-reference，界面身份按用户本次偏好调整。以本机现用「蓝色点阵」为视觉参考。
+- **用户指令**：阅读器沿用 Suit Agent 的像素点阵风格。阅读工作流继续对照 参考阅读器，界面身份按用户本次偏好调整。以本机现用「蓝色点阵」为视觉参考。
 - **范围与旧资产**：KEEP 阅读、选择、检索与回读行为和布局预算。ADAPT 欢迎页、工具栏、侧栏、状态栏、设置和反馈。自行绘制图形与点阵图标，不引入其他产品的代码、图片或许可依赖。不绘制在正文纸面和文字层上。
 - **验收**：核对浅色、深色、紧凑窗口与高分辨率下的打开、最近记录、缩略图、书签、双栏检索、设置和焦点。实测可读性、命中区域和真实文档像素不受装饰影响，继续验证长卷回读和导出候选构建。
 
@@ -569,7 +569,7 @@ FaroPDF 特定的额外约束（不在 skill 里、必须保留）：
 ### ISS-CORE-20　点阵批注、汇总与页面整理　[P0]
 
 - **状态**：REVIEW（2026-12-30，Codex，沿用 `fix/reader/core-audit` 单一写入者。本机候选已验，待用户试读）
-- **来源与目标**：用户继续推进点阵阅读器，明确恢复高亮、批注、批注汇总与页面整理，交互参照 reader-reference。按选文、标记、复核、回跳、重组、另存和重开这一条路径验收。
+- **来源与目标**：用户继续推进点阵阅读器，明确恢复高亮、批注、批注汇总与页面整理，交互参照 参考阅读器。按选文、标记、复核、回跳、重组、另存和重开这一条路径验收。
 - **边界与依赖**：以 ISS-CORE-12 至 19 的单文档会话、页面 viewport 和导航为基线。本卡独立验收 ISS-ANN-01 的批注几何子集、ISS-OUT-01 的本卡保存子集。保留其余冻结线及 CORE-01 用户试读。非目标含涂黑、编辑原文、表单、OCR、覆盖保存、多文档 Tab、云同步及对外发布。
 - **旧资产**：KEEP `shared/pdf/annotation` 的 PDF 用户空间模型。ADAPT `modules/annotation`、`annotation-summary`、`pages` 的几何、分组和页面操作及 `ReadingShell` 读写边界，先做真实样本验证。FROZEN 旧 `AppShell` 及其按单页外框定位的全局 overlay，滚动容器错配已有 ISS-ANN-01 记录。旧代码保留。
 - **允许范围**：`src` 内生产阅读壳、页面与选区、图标样式、批注和摘要、整理与按需输出、单文档状态，`src-tauri` 最小新文件保存能力，关联构建配置、测试和门禁、已有协作文档。禁止恢复旧全局壳或扩大文件系统权限、记录材料正文和真实路径、纳入内部参考图、动用户样本或其他在途文件。
@@ -708,15 +708,15 @@ FaroPDF 特定的额外约束（不在 skill 里、必须保留）：
 - **验收底线**：每 Tab 独立文档、页码、缩放、搜索、密码态和资源生命周期；同名不同路径不串；切换与关闭经过 production e2e 和 WKWebView 实机；未实现 detach 时入口继续隐藏。
 - **本轮补充验收**：从文件选择、拖入、最近记录追加，长名称和窄窗可达。用户切换后阅读点、批注和撤销栈随文档恢复；关闭后台不抢前台，关闭最后一页返回欢迎。工具栏不挪位。核实 favicon、说明页、Mac 实包及小尺寸图标。发生串卷、误关或原件改变时停止交付。
 
-### ISS-UX-01　v0.3.x 现场体验反馈与 reader-reference 交互对照　[P0]
+### ISS-UX-01　v0.3.x 现场体验反馈与 参考阅读器交互对照　[P0]
 
 - **状态**：REVIEW（2026-12-30。用户要求先研究并记录，后续统一迭代。本轮仅完成只读源码和官方产品资料核对，未改动产品代码。）
 - **来源与目标**：实际使用反馈覆盖右上角部分按钮点击无效、OCR API 配置缺失、新建直接唤起打开、语言常驻状态栏、鼠标缩放缺失、整理页无法直接跳回对应页、批注位置及整理布局不合理、点阵图标不够易辨认、图片导出及填写签名与扫描识别入口缺失。保留 FaroPDF 独立蓝白点阵视觉，提升命中率、可识别性和高频操作效率。
-- **研究结论**：reader-reference 的 Mac 官方指南将读者导航与文档任务工具分区，任务模式覆盖扫描识别、批注、填写签名和导出；另有独立工具页聚合低频任务。新标签页先呈现接收文件的工作区，打开与新建空白文件属于不同命令。整理可以通过缩略图定位页；OCR 有明确语言、范围、识别结果流程；PDF 转图片和填写签名均有明确入口。参见 [reader-reference 入门](https://support.厂商.com/reader_reference/en_US/annotate-pdfs/getting-started-with-reader-reference)、[工具页](https://support.厂商.com/reader_reference/tips-and-tricks/getting-started-with-tools-tab-on-mac)、[打开文件](https://support.厂商.com/reader_reference/en_US/managing-files-and-folders/open-a-file-in-reader-reference)、[页导航](https://support.厂商.com/reader_reference/en_US/reading-pdfs/jump-to-a-specific-page)。官方材料未充分确认 Mac 具体鼠标滚轮修饰键及整理网格所有点击手势，后续以本用户约定和真实交互复验为准。
+- **研究结论**：参考阅读器的 Mac 官方指南将读者导航与文档任务工具分区，任务模式覆盖扫描识别、批注、填写签名和导出；另有独立工具页聚合低频任务。新标签页先呈现接收文件的工作区，打开与新建空白文件属于不同命令。整理可以通过缩略图定位页；OCR 有明确语言、范围、识别结果流程；PDF 转图片和填写签名均有明确入口。参见 参考阅读器入门（同类阅读器公开帮助文档）、工具页（同类阅读器公开帮助文档）、打开文件（同类阅读器公开帮助文档）、页导航（同类阅读器公开帮助文档）。官方材料未充分确认 Mac 具体鼠标滚轮修饰键及整理网格所有点击手势，后续以本用户约定和真实交互复验为准。
 - **范围与边界**：以下 ISS-UX-02 至 08 是可供云端 Dot 后续领取的任务卡。该卡原始请求是研究与登记；用户随后明确要求修复全部反馈，因此启动 ISS-UX-02 至 09 的独立候选工作树实施。优先级建议为命中与核心交互 → 整理与批注效率 → OCR、图片导出、填写签名。已有 OCR 云端草稿 PR 92、96、97、98 需先核合并基线、测试和任务归属，避免重复实现；PR 93 的 PDF.js 更新和 PR 94 的 runner 固定已包含现行读者版，须对账而非另开重复任务。PR 95 的 Rust/真实 OCR 门禁是安全验收参考。
-- **非目标**：不复制 reader-reference 的专有界面和素材，不扩展用户文件读写授权，不覆盖原 PDF，不把已有模块等同于当前版本可用功能，不混入 v0.3.1 热修。
+- **非目标**：不复制 参考阅读器的专有界面和素材，不扩展用户文件读写授权，不覆盖原 PDF，不把已有模块等同于当前版本可用功能，不混入 v0.3.1 热修。
 - **交付物**：本组 7 张后续任务卡、当前实现定位、来源链接、复现与验收条件。
-- **执行证据**：逐项源码只读核对、厂商 官方帮助及 HIG/WCAG 指南对照；v0.3.1 生产前端合成 PDF 960/1280/1440px 三档无头诊断，每档 16 个工具栏/标签按钮、17 个批注工具按钮，取中心和边缘命中样本，未观察到命中失败，设置按钮边缘真实点击成功。原生 WKWebView 右上角现场故障未复现（NOT_VERIFIED），不预判根因。
+- **执行证据**：逐项源码只读核对、参考阅读器厂商 官方帮助及 HIG/WCAG 指南对照；v0.3.1 生产前端合成 PDF 960/1280/1440px 三档无头诊断，每档 16 个工具栏/标签按钮、17 个批注工具按钮，取中心和边缘命中样本，未观察到命中失败，设置按钮边缘真实点击成功。原生 WKWebView 右上角现场故障未复现（NOT_VERIFIED），不预判根因。
 - **验收**：逐条用户反馈均有对应任务和路径；区分已观察事实、代码线索和仍需实际复现的推断。后续统一启动时先复核每卡状态和版本，使用合成 PDF、真实 WKWebView 及无头 Chromium 数据，避免触碰真实案件文件。
 - **候选整体验收**：本轮正式发布基线为 v0.3.1，独立 v0.4.0 体验候选使用 ISS-UX-02 至 09，工作树基准 ba5b83a8666bb5fa68591dab4ae7cb4b811e1d16。默认全量 E2E 曾发现 960px 搜索区不足，修正后全量 95 项通过、5 项显式探针默认跳过；最后的填写面板空草稿及自动简报焦点保护使用定向回归再次核对。最终 1686 项单元测试、87 项脚本测试、116 项 Rust 测试、8 项重点 E2E 与真实 Worker、Retina 生产渲染门禁通过。arm64 本机体验包临时签名通过，解压核验及 217 个内嵌资源对照通过。此前隐藏原生测试在合成文件拖入后超时；独立原生重试通过升级简报渲染、右侧设置命中、语言入口、工具菜单及 OCR 服务设置五项，窗口始终隐藏且不聚焦。原生拖入后的完整路径仍为 NOT_VERIFIED。正式安装、更新签名和云端发布保持 v0.3.1。
 
@@ -738,7 +738,7 @@ FaroPDF 特定的额外约束（不在 skill 里、必须保留）：
 - **本轮实施及证据**：新建空白标签、新建快捷键和原生文件菜单命令接通独立 DocumentTab 空槽；取消或未选择文件保留欢迎页，设置常规页接通语言偏好，状态栏移除语言入口。「文件 › 新建窗口」（⌘N）创建带同一 Mac 标题栏样式的独立窗口；菜单命令与拖入事件改为 `emit_to` 聚焦/接收窗口，前端监听器绑定自身窗口标签（单测覆盖标签解析与浏览器回退），设置写入后向其他窗口发出 `settings-changed` 重新读取。多标签与语言浏览器回归通过；原生隐窗打开设置并确认语言控件。
 - **剩余范围**：第二个可见窗口的真实鼠标操作、两个窗口同时写设置的极端竞争仍待实机复验；自动化仅覆盖路由与同步逻辑。
 - **历史约束**：用户指定下一轮统一实施；实际新窗口依赖 ISS-DOC-02 的跨窗口边界复核，空标签和语言可先做。
-- **目标与证据**：`App.tsx` 的 `TabControls.add` 当前直接调用活动标签的 `choose()`，`DocumentTitlebar.tsx` 的加号即打开文件选择；用户要求先给空白窗口/工作区。`StatusBar.tsx` 负责常驻语言按钮和 i18n runtime 同步，`AppSettings.language` 已持久化，设置常规页未提供该选择。参照 [reader-reference 打开文件](https://support.厂商.com/reader_reference/en_US/managing-files-and-folders/open-a-file-in-reader-reference) 的空标签接收文件语义。
+- **目标与证据**：`App.tsx` 的 `TabControls.add` 当前直接调用活动标签的 `choose()`，`DocumentTitlebar.tsx` 的加号即打开文件选择；用户要求先给空白窗口/工作区。`StatusBar.tsx` 负责常驻语言按钮和 i18n runtime 同步，`AppSettings.language` 已持久化，设置常规页未提供该选择。参照 参考阅读器打开文件（同类阅读器公开帮助文档） 的空标签接收文件语义。
 - **设计要求**：“新标签页”先出现独立空白欢迎页，可拖入、打开或选择最近记录；“打开 PDF”才拉起文件选择。区分实际新窗口（Cmd+N）及新标签页（Cmd+T），用户希望新建窗口为欢迎空态；现有跨窗口会话还冻结，先核本机 Tauri 窗口能力与共享进程隔离，再决定分阶段启用实际新窗口。生成空白 PDF 文件本身是不同动作。语言选项移至设置常规页，应用级语言状态与 runtime 同步不再依赖状态栏。
 - **允许范围**：App、documentTabs、ReadingShell、WelcomeScreen、native menu/window adapter、SettingsPanel、GeneralSection、StatusBar、settings/i18n 和测试。非目标含无关跨窗口云同步或创建 PDF 内容。
 - **验收**：点击加号/快捷键创建空标签或明确的新空窗口，不弹文件选择，取消打开后空白仍存在；旧标签的页码和批注不改变。设置切换语言全局立即更新、重启保持；状态栏只保留阅读信息，无语言常驻控件，原语言偏好照常读取。
@@ -750,7 +750,7 @@ FaroPDF 特定的额外约束（不在 skill 里、必须保留）：
 - **本轮实施及证据**：阅读区新增 usePointerZoom，支持修饰键滚轮和捏合，跟随 Paper 坐标，普通滚轮仍然滚动。production e2e 验证 Ctrl/Cmd 滚轮倍率、纸面位置和多标签独立恢复。
 - **剩余范围**：真实触控板及实体鼠标手势 NOT_VERIFIED。
 - **历史约束**：用户指定下一轮统一实施；先用真实鼠标/触控板复现并核对阅读锚点契约。
-- **当前证据与目标**：`ReaderCanvas`、`useReaderController` 已有按钮/快捷键缩放及页内锚点；全仓 Wheel/gesture 检查未找到阅读画布用于连续缩放的公开 handler（`DocumentTitlebar.tsx` 有横向标签滚动）。官方 [reader-reference 缩放](https://support.厂商.com/reader_reference/en_US/reading-pdfs/zooming-modes-in-reader-reference-for-ios) 与阅读模式说明覆盖拟合与自定倍率，Mac 的具体滚轮手势未从上述官方材料确认。
+- **当前证据与目标**：`ReaderCanvas`、`useReaderController` 已有按钮/快捷键缩放及页内锚点；全仓 Wheel/gesture 检查未找到阅读画布用于连续缩放的公开 handler（`DocumentTitlebar.tsx` 有横向标签滚动）。官方 参考阅读器缩放（同类阅读器公开帮助文档） 与阅读模式说明覆盖拟合与自定倍率，Mac 的具体滚轮手势未从上述官方材料确认。
 - **设计建议**：在 PDF 阅读区域实现 Mac/Windows 适配的修饰键+滚轮缩放以及触控板捏合（实际行为待本机确认），普通滚轮保持翻页/连续滚动；仅命中缩放手势时拦截默认浏览器缩放。使用现有范围、实际缩放值、页内坐标与阅读位置机制，尽量以鼠标所在纸面点为锚，工具栏读数同步，不在设置、打开对话框或批注弹窗误触。注意隐藏窗口下的设备差异。
 - **允许范围**：ReaderCanvas、reader 控制器/输入手势、readingPositions、测试、相应 DESIGN 交互；非目标含新的文档渲染引擎。
 - **验收**：真实鼠标/触控板在页面内多档放大缩小后锚点稳定、搜索/批注矩形同步；极限倍率、普通滚动、快速换标签及旋转不误触或覆盖其他会话。检查真实设备而非仅程序化设置 zoom。
@@ -762,7 +762,7 @@ FaroPDF 特定的额外约束（不在 skill 里、必须保留）：
 - **本轮实施及证据**：普通点击原页缩略图返回当前文档对应页，点击页码标签或修饰键选择，暂存整理稿保留。production e2e 覆盖预览、拖动、复制页、范围提取、另存重开和放弃整理。
 - **剩余范围**：原生真实指针及用户整理效率待复验。
 - **历史约束**：用户指定下一轮统一实施；先确定缩略图跳页与选择分离、未保存整理稿保留规则。
-- **当前证据**：`SheetGrid.tsx` 当前卡片点击选择、双击调用 show(i)；`PageBoard.tsx` 的 show 显示独立预览对话层，其中另设回原页动作。用户希望点对应页直接回到原阅读文档而不是出现新页面。官方 [reader-reference 页面整理](https://reader_reference.com/features/organize-pdf-mac) 使用缩略图进行页操作，[页导航](https://support.厂商.com/reader_reference/en_US/reading-pdfs/jump-to-a-specific-page) 支持缩略图定位；具体整理点击手势需按本项目使用场景确定。
+- **当前证据**：`SheetGrid.tsx` 当前卡片点击选择、双击调用 show(i)；`PageBoard.tsx` 的 show 显示独立预览对话层，其中另设回原页动作。用户希望点对应页直接回到原阅读文档而不是出现新页面。官方 参考阅读器页面整理（同类阅读器公开帮助文档） 使用缩略图进行页操作，页导航（同类阅读器公开帮助文档） 支持缩略图定位；具体整理点击手势需按本项目使用场景确定。
 - **设计建议**：缩略图内容区域直接定位同一标签的对应原页，选框或明确多选动作承担选择，保留范围选择、拖排、旋转、提取、删除；不因点页新建文档/标签。未保存页序时保留整理稿和选择，不静默丢弃；插入文件页、空白页与删除页无对应原页时给明确预览/禁用理由。已另存结果需可按新页序重开定位。页卡显示原/当前页和旋转状态，操作栏层级与批注工具居中方案（UX-02）协调。
 - **允许范围**：PageBoard、SheetGrid、页面工作台、同卷导航与页序映射，测试及设计文档；涉及全局壳由同一 owner。非目标：放松另存安全或新增窗口。
 - **验收**：从整理点原页直接在同一 PDF 标签定位可见页并能返回保有的整理稿；切换选择模式可连续多选和拖动；插入与空白页提示明确；小窗口和混合尺寸旋转后页序、保存、重开不串页不丢原件。用实际 PDF round-trip 验证。
@@ -775,7 +775,7 @@ FaroPDF 特定的额外约束（不在 skill 里、必须保留）：
 - **剩余范围**：真实 PaddleOCR/MinerU 服务调用仍 NOT_VERIFIED（未使用用户凭证）；pdf-processor 目录与 Python 解释器默认探测 Homebrew 与系统路径，其他安装方式需在设置中指定。
 - **历史约束**：OCR 生产入口当前冻结，先对账云端 92/95/96/97/98 草稿与安全测试，用户统一安排后复活。
 - **当前证据**：`SettingsPanel.tsx` 只呈现常规、阅读、快捷键、关于，明确冻结 OCR provider；`OcrProviderSection.tsx` 已有默认 provider、启用/凭据引用字段，`AppSettings.ocrProviders`、`modules/ocr/service`、Rust OCR 队列/`ocr_credentials.rs` 已有边界，当前 ReadingShell 未开放 OCR 生产入口。因此用户看不到 API 配置属真实产品缺口，不等同于没有后端代码。云端 PR 92（安全输出）、96（扫描预处理）、97（指定页传输）、98（真实取消，依赖 92）及 95（Rust 门禁）仍是草稿，须先逐项对账版本与测试，不重复派工。
-- **目标与设计**：参考 [reader-reference OCR](https://support.厂商.com/reader_reference/en_US/scan-ocr/convert-scanned-documents-into-text-ocr) 和 [扫描清理](https://support.厂商.com/reader_reference/en_US/scan-ocr/enhance-and-adjust-your-scans)。设置中提供易发现的 OCR 页面：明确本地/联网 provider、启用/默认、服务地址/模型或该 provider 必需字段、语言及安全凭证管理；API 密钥存 Keychain 或明确环境引用，显示状态而不展示原值、不入明文 JSON 日志。测试连接使用合成样本，不上传真实法律 PDF，用户知情确认后才联网。主界面独立“扫描与 OCR”高频任务入口，识别语言和指定页范围、预览、扫描清理、后台进度、取消及失败重试；输出为新的可检索 PDF，保留原件。设备物理扫描接入作为后续子项，先完成已存在扫描 PDF 的本地预处理/识别。
+- **目标与设计**：参考同类阅读器OCR（同类阅读器公开帮助文档） 和 扫描清理（同类阅读器公开帮助文档）。设置中提供易发现的 OCR 页面：明确本地/联网 provider、启用/默认、服务地址/模型或该 provider 必需字段、语言及安全凭证管理；API 密钥存 Keychain 或明确环境引用，显示状态而不展示原值、不入明文 JSON 日志。测试连接使用合成样本，不上传真实法律 PDF，用户知情确认后才联网。主界面独立“扫描与 OCR”高频任务入口，识别语言和指定页范围、预览、扫描清理、后台进度、取消及失败重试；输出为新的可检索 PDF，保留原件。设备物理扫描接入作为后续子项，先完成已存在扫描 PDF 的本地预处理/识别。
 - **允许范围**：modules/ocr、settings provider UI、src-tauri OCR/scan/credential 边界、ReadingShell 模式接入、fixture/test。禁止未经授权联网传输、明文保存密钥及恢复未核的入口。
 - **验收**：无凭证明确禁用云 OCR 或引导完成配置；本地无文字层样本能识别、选择、搜索并在新 PDF 重开；联网仅在选择 provider/范围与隐私确认后处理给定页；取消不被迟到任务覆盖；错误、安全输出和凭据脱敏验证通过。扫描清洁前后预览，不覆盖原文件。真实 native provider/受控合成材料实测；物理设备限制标明未验。
 - **交付物**：provider 配置交互、扫描/OCR 任务面板、round-trip 与安全门禁。引用 ISS-ENG-01/ISS-OUT-01。
@@ -786,7 +786,7 @@ FaroPDF 特定的额外约束（不在 skill 里、必须保留）：
 - **本轮实施及证据**：工具菜单打开页面 PNG/JPEG 导出侧栏，范围、DPI、旋转、批注印入和逐页另存。production e2e 实际下载 72 DPI PNG，验证文件签名及 595×842 像素；单测覆盖输出和选择边界。
 - **剩余范围**：原生保存面板及批注印入后的真实图片视觉结果 NOT_VERIFIED。
 - **历史约束**：用户指定下一轮统一实施；依赖安全另存、页面/render port 和输出范围确认。
-- **当前证据**：`PdfExportJobType` 尚无页面 PNG/JPEG 输出类型，`modules/export` 中的 jpeg 处理用于压缩，图片文件输入主要作水印；`pdfReaderService.renderPageToCanvas` 已有真实页面渲染，可复用为按页像素输出的底层。参照 [reader-reference 将 PDF 导出成分立图片](https://reader_reference.com/how-to-extract-images-pdf)，将每页变为图片与提取 PDF 内嵌图片是不同功能。
+- **当前证据**：`PdfExportJobType` 尚无页面 PNG/JPEG 输出类型，`modules/export` 中的 jpeg 处理用于压缩，图片文件输入主要作水印；`pdfReaderService.renderPageToCanvas` 已有真实页面渲染，可复用为按页像素输出的底层。参照 参考阅读器将 PDF 导出成分立图片（同类阅读器公开帮助文档），将每页变为图片与提取 PDF 内嵌图片是不同功能。
 - **目标与范围**：恢复清晰可达的导出/工具入口，选择当前页、所选页、自定义范围或全卷，PNG/JPEG、分辨率/质量、输出目录和文件命名；提出是否包含当前批注的明确选项。以安全另存、后台任务、进度取消为边界，长卷逐页限内存。允许 reader 渲染 port、export 模块、原生保存路径、任务 UI、测试；高阶内嵌图片提取与 Office 转换不在本卡。
 - **验收**：实际合成 PDF 可按指定页输出非空图像，宽高/像素与目标 DPI、旋转、透明度、格式和页序匹配；混合页、扫描页、中文及批注包含/排除各有样例；多页生成目录/命名无覆盖，取消有明确结果，原 PDF 字节不变。
 - **交付物**：图片导出模块、交互与真实落纸式像素核验。关联 ISS-OUT-01、ISS-PERF-01。
@@ -797,7 +797,7 @@ FaroPDF 特定的额外约束（不在 skill 里、必须保留）：
 - **本轮实施及证据**：工具菜单进入填写签名，支持既有字段、文字、手绘/导入/库中的图形签名、调整位置尺寸、撤销和表单扁平化。production e2e 填写真实 AcroForm、导入点阵合成签名图片、另存重开并验证实际图像资源，原件字段未变，空面板直接关闭且有修改时验证未保存保护；PDF round-trip 及组件测试通过。新增 `placementGeometry`：按 PDF.js 同一变换把旋转页面的显示坐标映射到用户空间，0/90/180/270 与非零 CropBox 原点均有单测，并用 PyMuPDF 独立渲染核对四种旋转下签名位置与朝向一致。原生隐窗回归完成填写面板放置与原生另存，另存副本含放置内容；同时修复扫描件文字层状态更新时预览被中止的问题。
 - **剩余范围**：实际原生保存面板、纸面直接拖动及更广泛签章样式待后续迭代。
 - **历史约束**：填写与签名尚未接入当前生产壳；旧资产与原生导出契约须在下一轮核验。
-- **当前证据与目标**：`modules/forms` 已有 `formService.ts`、`FormsPanel`、`signatureStore.ts` 等旧资产和测试；当前生产 ReadingShell/ReviewModes 没有完整 Fill & Sign 接入，用户感知的缺口需补。参考 [reader-reference 填写表单](https://support.厂商.com/reader_reference/en_US/fill-and-sign-pdfs/fill-out-pdf-forms) 与 [签名](https://support.厂商.com/reader_reference/en_US/fill-and-sign-pdfs/sign-pdf-documents) 的交互职责分离。
+- **当前证据与目标**：`modules/forms` 已有 `formService.ts`、`FormsPanel`、`signatureStore.ts` 等旧资产和测试；当前生产 ReadingShell/ReviewModes 没有完整 Fill & Sign 接入，用户感知的缺口需补。参考同类阅读器填写表单（同类阅读器公开帮助文档） 与 签名（同类阅读器公开帮助文档） 的交互职责分离。
 - **设计建议及范围**：独立填写/签名任务模式，支持 AcroForm 文本、勾选、单选、下拉等已核验字段；无交互字段的扫描/扁平 PDF 可放置文字、日期、勾叉与由用户创建的签名。签名可键入/画/导入图片，保存或一次性选择、位置和大小调整、删除撤销、明确另存；本机签名存储最小暴露、不默认同步。不宣称手写图形签名等同于数字证书验证。允许 forms、review/reader 坐标与输出 port、安全另存、相关 UI/测试；XFA 复杂和证书签名另议。
 - **验收**：受控 AcroForm 和扁平 fixture 实际填好、签名、移动缩放撤销，保存新 PDF 后字段或绘制内容正确，可选择扁平化副本；原 PDF 未改，旋转/缩放/多标签隔离正确，签名数据不出本机。原生体验与 PDF round-trip 同时通过。
 - **交付物**：可用填写签名模式、签名管理 UI、字段/非字段验证与导出回归。引用 ISS-ANN-01、ISS-OUT-01。
@@ -819,8 +819,8 @@ FaroPDF 特定的额外约束（不在 skill 里、必须保留）：
 ### ISS-UX-10　v0.4.0 现场反馈研究（第二轮）　[P0]
 
 - **状态**：TODO（2026-12-31 用户要求只记录、不推进；待统一安排迭代）
-- **来源与目标**：v0.4.0 实际使用反馈：多页连续滚动时后续页面不触发；一二级菜单没有按 reader-reference 的规范组织，细节差距明显，用户要求「原样复刻其逻辑」；批注画笔颜色等属性应在右侧展开，而不是放在次级功能栏；设置页 UI 不统一且页面偏大；OCR 不应介入 PDF Processor 技能本身，只需复用其中的双层 PDF 构建与倾斜校正代码，并且不点名该技能；默认引擎只保留 RapidOCR，去掉 OCRmyPDF；PaddleOCR / MinerU 的设置位置偏下，需要重新思考设置页的信息架构。
-- **研究边界**：以下 ISS-UX-11～16 为可领取任务卡。本轮只登记，不改产品代码、不发版。设计细节以 reader-reference 官方帮助与本机受控素材为准，复制交互逻辑而不复制商标、图标和专有素材。
+- **来源与目标**：v0.4.0 实际使用反馈：多页连续滚动时后续页面不触发；一二级菜单没有按 参考阅读器的规范组织，细节差距明显，用户要求「原样复刻其逻辑」；批注画笔颜色等属性应在右侧展开，而不是放在次级功能栏；设置页 UI 不统一且页面偏大；OCR 不应介入 PDF Processor 技能本身，只需复用其中的双层 PDF 构建与倾斜校正代码，并且不点名该技能；默认引擎只保留 RapidOCR，去掉 OCRmyPDF；PaddleOCR / MinerU 的设置位置偏下，需要重新思考设置页的信息架构。
+- **研究边界**：以下 ISS-UX-11～16 为可领取任务卡。本轮只登记，不改产品代码、不发版。设计细节以 参考阅读器公开帮助与本机受控素材为准，复制交互逻辑而不复制商标、图标和专有素材。
 - **交付物**：六张任务卡及现状定位。
 - **验收**：用户逐条反馈都有对应任务与路径；实施前先复核 v0.4.0 之后的代码位置是否变化。
 
@@ -833,11 +833,11 @@ FaroPDF 特定的额外约束（不在 skill 里、必须保留）：
 - **验收**：连续模式下滚轮与触控板滚动到任意页，页面按需渲染且当前页、页码输入框、缩略图高亮同步；首尾边界可达；缩放手势不吞掉普通滚动；修复后 characterization 探针转绿并纳入默认测试链。
 - **交付物**：复现记录、根因、修复与 e2e（含真实 WKWebView 证据）。
 
-### ISS-UX-12　一级/二级菜单按 reader-reference 逻辑统一　[P1]
+### ISS-UX-12　一级/二级菜单按 参考阅读器逻辑统一　[P1]
 
 - **状态**：TODO（待用户安排）
-- **现象与目标**：v0.4.0 的一级工具栏、「工具」弹出菜单（`.workflow-launcher__menu`，只列扫描与 OCR / 导出为图片 / 填写与签名三项）、批注次级工具条与 macOS 原生菜单（文件 / 编辑 / 视图 / 窗口 / 帮助）之间缺少统一规则：同类命令在不同层级重复或缺失，二级菜单的分组、命名、快捷键与图标风格不一致。用户要求按 reader-reference 的一二级菜单逻辑「原样复刻」。
-- **研究要求**：先对照 reader-reference for Mac 官方帮助与 `docs/reference/reader-reference/` 本机素材，列出一棵完整的「菜单栏 → 顶部工具栏 → 上下文工具条 → 右侧属性栏」命令树，标明每个命令的层级、分组、快捷键与启用条件，再与本项目 `src/shared/app/commands.ts`、`ReviewModes`、`ReviewBar`、`src-tauri/src/lib.rs` 菜单构建逐项对账，得出差异表。
+- **现象与目标**：v0.4.0 的一级工具栏、「工具」弹出菜单（`.workflow-launcher__menu`，只列扫描与 OCR / 导出为图片 / 填写与签名三项）、批注次级工具条与 macOS 原生菜单（文件 / 编辑 / 视图 / 窗口 / 帮助）之间缺少统一规则：同类命令在不同层级重复或缺失，二级菜单的分组、命名、快捷键与图标风格不一致。用户要求按 参考阅读器的一二级菜单逻辑「原样复刻」。
+- **研究要求**：先对照 参考阅读器 官方帮助与 `docs/reference/reader-reference/` 本机素材，列出一棵完整的「菜单栏 → 顶部工具栏 → 上下文工具条 → 右侧属性栏」命令树，标明每个命令的层级、分组、快捷键与启用条件，再与本项目 `src/shared/app/commands.ts`、`ReviewModes`、`ReviewBar`、`src-tauri/src/lib.rs` 菜单构建逐项对账，得出差异表。
 - **允许范围**：Toolbar、ReviewModes、ReviewBar、原生菜单、command catalog、DESIGN.md §10/§12；不新增未接通功能的入口，未实现项 fail-closed。
 - **验收**：命令树与对照表经用户确认后实施；同一命令只在一个层级出现，二级菜单只在对应模式激活时出现，菜单/工具栏/快捷键三处命名与启用状态一致；原生菜单与前端命令 id 一一对应；e2e 覆盖菜单打开、选择、关闭与键盘导航。
 - **交付物**：命令树对照表、DESIGN 规范修订、实现与回归。
@@ -845,7 +845,7 @@ FaroPDF 特定的额外约束（不在 skill 里、必须保留）：
 ### ISS-UX-13　批注工具属性在右侧属性栏展开　[P1]
 
 - **状态**：TODO（待用户安排）
-- **现象与目标**：画笔颜色、线宽、不透明度等属性目前放在批注次级工具条 `ReviewBar`（`ReviewTools.tsx` 的 `Palette`、笔宽/字号下拉、图章下拉）里，用户认为应像 reader-reference 一样：顶部只保留工具本身，选中工具后在其右侧展开属性面板。现有形状工具已经有一个 `aside` 属性面板（线宽、实/虚线、不透明度、边框/填充色），可作为统一容器，但画笔、文本框、图章、高亮仍散落在工具条。
+- **现象与目标**：画笔颜色、线宽、不透明度等属性目前放在批注次级工具条 `ReviewBar`（`ReviewTools.tsx` 的 `Palette`、笔宽/字号下拉、图章下拉）里，用户认为应像 参考阅读器一样：顶部只保留工具本身，选中工具后在其右侧展开属性面板。现有形状工具已经有一个 `aside` 属性面板（线宽、实/虚线、不透明度、边框/填充色），可作为统一容器，但画笔、文本框、图章、高亮仍散落在工具条。
 - **设计要求**：所有批注工具共用同一个右侧属性栏：选中工具时自动展开，切回选择工具时收起；属性随工具变化（高亮/下划线/删除线→颜色；画笔→颜色、线宽、不透明度；形状→边框、填充、线宽、线型、不透明度；文本框→字体大小、颜色；图章→图章内容与颜色）。属性值写入同一份 `style` 状态与 sidecar，不只在控件里保存；右栏出现时压缩阅读区而不移动工具栏，左右栏可同时打开；窄窗下属性栏可折叠为图标行。
 - **允许范围**：ReviewTools、useReview、AnnotationOverlay 样式状态、Review.css、DESIGN.md §13。
 - **验收**：每种工具的属性在右栏可见且立即作用于已有与新建批注；撤销/重做覆盖属性变更；另存 PDF 的颜色、线宽、透明度与右栏一致；960px 下无重叠；e2e 以 DOM bbox 与 PDF round-trip 验证。
@@ -895,7 +895,7 @@ FaroPDF 特定的额外约束（不在 skill 里、必须保留）：
 - 建议分支：`research/pdf-direct-editing`
 - 依赖：ISS-005
 - 范围：`docs/ARCHITECTURE.md`、`docs/DECISIONS.md`、技术调研材料
-- 目标：调研 reader-reference 类直接编辑文字、图片、链接和对象的实现成本，以及是否需要商业 SDK、Rust 后端或其他 PDF 引擎。
+- 目标：调研 参考阅读器类直接编辑文字、图片、链接和对象的实现成本，以及是否需要商业 SDK、Rust 后端或其他 PDF 引擎。
 - 验收：形成技术取舍记录；不在 v0.1 阻塞阅读、批注、OCR、页面整理和导出工具。
 
 ### ISS-025 Agent 集成（Q&A 抽屉 + OCR 后处理 + 跨卷宗分析）　[P2][暂缓]
@@ -906,7 +906,7 @@ FaroPDF 特定的额外约束（不在 skill 里、必须保留）：
 - 建议分支：`feat/agent-integration`
 - 依赖：ISS-007、ISS-009、ISS-021、ISS-022
 - 范围（预留）：`src/modules/agent/`、`src/shared/agent/`、`src-tauri/src/agent/`、`src/components/agent/AgentDrawer.tsx`、设置页 Agent section
-- 目标：把本机 Claude Code CLI 作为 sidecar 一次性 spawn，提供 PDF 问答 / 摘要、OCR 后处理 / 文字层修正、跨文档案卷分析 / 证据链整理三类能力；批注在左、agent 抽屉在右，遵循 reader-reference 风格无常驻 Inspector；走全局开关 consent。
+- 目标：把本机 Claude Code CLI 作为 sidecar 一次性 spawn，提供 PDF 问答 / 摘要、OCR 后处理 / 文字层修正、跨文档案卷分析 / 证据链整理三类能力；批注在左、agent 抽屉在右，遵循 参考阅读器风格无常驻 Inspector；走全局开关 consent。
 - 回归条件：v0.3 整体收口或用户在第二阶段反馈选中；后续回到这个方向时从设计文档 §6 / §7 / §8 切入。
 
 ### ISS-056 computer-use skill 路径 A：AXPress 优先 + 真实光标存/恢复　[P2][暂缓]
@@ -935,7 +935,7 @@ FaroPDF 特定的额外约束（不在 skill 里、必须保留）：
 - 来源：2026-06-15 调研。该项目是 macOS 14+ Swift 原生 Computer Use MCP，实现路径（AXPress → per-window event → per-pid event → opt-in global cursor + 自绘 agent cursor 覆盖层）正是 Codex 那种“独立光标 + 不抢焦点”机制。
 - 目标：
   1. 在**专用空 macOS 账户**或 VM 内（不要在生产账户）安装 `computer-use-mcp`，授权 Accessibility + Screen Recording。
-  2. 在 Claude Code 注册为 stdio MCP，复用 `computer-use` skill 的 operation 配置跑一次 reader-reference 截图任务。
+  2. 在 Claude Code 注册为 stdio MCP，复用 `computer-use` skill 的 operation 配置跑一次 参考阅读器截图任务。
   3. 验证：(a) 真实光标不动 / 不抢焦点 / 用户可并行操作；(b) 自绘 agent cursor 显示在正确位置；(c) AXPress 解析速度与纯 osascript 路径对比。
   4. 记录权限授权的“宿主进程绑定”问题（TCC 把权限绑到启动 server 的 terminal/agent app，签名 / notarize 需评估）。
 - 关键文件：`.claude/settings.local.json` 或 `.mcp.json`（MCP 注册）、`.claude/skills/computer-use/SKILL.md`
@@ -998,7 +998,7 @@ FaroPDF 特定的额外约束（不在 skill 里、必须保留）：
 - **2026-08-04 实机回归批次 1（历史边界，DEC-203 后不可直接领取）**：ISS-QA-01（拖拽打开，修复见 CHANGELOG 未发版段）、ISS-QA-02（损坏文件误报，DEC-196/DEC-200 收口）、ISS-QA-03（emoji 清理）、ISS-QA-04（工作流入口展开 + stub fail-closed）、ISS-QA-05（侧栏配色）、ISS-QA-06（设置入口恢复）；排查证据归档于 git 历史版本。
 - **2026-08-15 实机回归批次 3**：ISS-QA-17（Retina 模糊）、ISS-QA-18（文字层落地）、ISS-QA-19（搜索高亮矩形）、ISS-QA-20（全局快捷键）、ISS-QA-21/22/23（批注侧栏闭环）均收口（DEC-199/DEC-201 及 CHANGELOG 未发版段）；ISS-QA-24 真机确认仍开放（代码已落，WKWebView 实拍待用户，见 CHANGELOG Known Issues）。
 - **2026-08-27 体检迭代映射（停止直接领取）**：旧 ISS-T01→ISS-ANN-01；T02→ISS-OUT-01；T03/T06/T09/T10/T12→ISS-ENG-01；T04/T05/T11 性能部分→ISS-PERF-01；T07/T08→ISS-DOC-02。未被新卡覆盖的细节写入对应卡的涌现任务，不得恢复旧表并行派工。
-- **reader-reference 视觉复刻历史批次（全部冻结，不可领取）**：ISS-059~065（视觉对照复检）、ISS-066~072（PDF-Guru 调研能力候选）、ISS-NEW-A~J（UI 旧拆解）、ISS-NEW-K/L（feature-extract skill）、ISS-NEW-M（M0~M5 复刻门禁，DEC-187 起降级为功能框架参考）、ISS-NEW-N（raw 面板修正 + 补采）、ISS-NEW-O（doc-curator 扫描范围维护，由本卡 DEC-204 承接）。恢复任一项须走 DEC-203 用户反馈重排。
+- **参考阅读器视觉复刻历史批次（全部冻结，不可领取）**：ISS-059~065（视觉对照复检）、ISS-066~072（PDF-Guru 调研能力候选）、ISS-NEW-A~J（UI 旧拆解）、ISS-NEW-K/L（feature-extract skill）、ISS-NEW-M（M0~M5 复刻门禁，DEC-187 起降级为功能框架参考）、ISS-NEW-N（raw 面板修正 + 补采）、ISS-NEW-O（doc-curator 扫描范围维护，由本卡 DEC-204 承接）。恢复任一项须走 DEC-203 用户反馈重排。
 - **ISS-022 updater 闭环启用（2026-08-14 代码合入，DEC-197）**：`tauri.conf.json` updater 四件套 + release.yml 签名 secret + keypair 脚本齐备（PR #91）；剩余验收 = 下一次 tag 发版验证三平台 `.sig` + `latest.json` + 应用内检查更新端到端。
 - **跨仓协调**：personal-site `ISS-005`（Folio 仓 PR-A / FaroPDF 仓 PR-B 联动，FaroPDF 仓侧见 DEC-058 docs-only 同步）
 - **跨仓交付**：personal-site `ISS-001~012`（仓 `cat-xierluo/cat-xierluo.github.io`，v0.1.0-alpha.8 + i18n + 微信二维码真实化 + URL 去 subpath + Legal Skills 集成已落定；FaroPDF 仓不重复登记，见 § 推进策略 > 跨仓任务边界 + DEC-072）

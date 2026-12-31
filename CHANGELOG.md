@@ -236,11 +236,11 @@
 - **功能层级**：L3 重组为 navigation / zoom / workflows / collaboration / search 五段；导出、填写签名和 OCR 与批注/编辑同属核心工作流，低频命令与设置收入口菜单。标题栏与画布改为参考态的中性深色层级，按钮间距、激活态和大纲空态同步收紧；G05 编辑态恢复 272px 大纲左栏，L3 与原生 PDF 编辑菜单统一进入该结果态；搜索从 L3 浮层改为 measured 240px L5b 结果栏。
 - **阅读画布**：single 只渲染当前页；50% 运行态按 measured density calibration 对齐参考 48% 页面 bbox。read/annotate/edit/pages 隐藏无参考依据的底部状态栏，OCR 等依赖状态信息的工作流继续保留。
 - **页面管理**：`PageOrganizerWorkspace` 使用 `reader.renderThumbnail` 渲染 5 张真实 PDF canvas，默认选中当前页；1280×832 下页卡位置、尺寸、间距与 G02 measured 对齐。拖拽重排、写回与导出重开仍属 M3。
-- **可失败门禁**：`verify:reader-reference-visual` 从 24 项扩展到 73 项，新增 L3 五段 x/width、页面 bbox/单页计数、G05 编辑大纲与中央画布、页卡 bbox/真实 canvas、搜索三列及参考态状态栏断言；最新 run 73/73 PASS。`verify:ui-layout` 两视口 PASS，typecheck、118 项聚焦测试、AppShell edit/native 2 项定向测试与 build PASS。
+- **可失败门禁**：`verify:reader-visual` 从 24 项扩展到 73 项，新增 L3 五段 x/width、页面 bbox/单页计数、G05 编辑大纲与中央画布、页卡 bbox/真实 canvas、搜索三列及参考态状态栏断言；最新 run 73/73 PASS。`verify:ui-layout` 两视口 PASS，typecheck、118 项聚焦测试、AppShell edit/native 2 项定向测试与 build PASS。
 - **独立回验**：S4 首轮发现 G05 假绿，回验又发现原生 `pdf-edit-*` 会二次折叠左栏与 `canvas` bbox 语义重叠；整改后按 reference/协议/矩阵/量测/实现/report 三轮复核，最终严格 PASS。
 - **验证限制**：全仓 lint 唯一错误仍位于用户已有改动 `src/modules/reader/readerReducer.test.ts:244` 的 `prefer-const`；本轮未修改该文件。本轮相关 ESLint 与 AppShell edit/native 定向测试均通过；AppShell 全文件 Vitest 的既有 open-handle 仍未冒充 PASS。accepted-golden 仍为 0，因此最高等级为 `wired + geometry/density-verified`，不声明 `visually-verified`。
 
-## 未发版 · reader-reference 状态机与验证器纠偏（2026-07-28，DEC-185；几何基线已由 DEC-186 校准）
+## 未发版 · 参考阅读器状态机与验证器纠偏（2026-07-28，DEC-185；几何基线已由 DEC-186 校准）
 
 > **supersede 关系**：本节保留 DEC-185 历史决策记录供追溯；几何 / 栏宽 / 验证器基线相关条目已被 DEC-186 取代（M2.1 阶段二次像素校准 + 73 项门禁）。状态机拆分等其余决定继续有效。
 
@@ -249,8 +249,8 @@
 - **模式拆分**：`T 编辑` 进入独立 `edit` mode，保持单页 PDF 画布并显示 `文本 / 图像 / 链接 / 隐藏` L4；尚未接通的内容编辑工具显式禁用。独立“页面管理”入口进入 `pages` mode 并挂载 `PageOrganizerWorkspace`，不再激活 `T 编辑`。
 - **面板纠偏**：批注默认态不再自动打开图章右栏；移除无证据的 forms→shape fallback。右栏基础默认恢复 320px；搜索使用 measured 480px、形状使用独立像素复核约 380px，不再跨 surface 借宽度。
 - **层级初校（已被 DEC-186 取代）**：当时按 measured 29/32/33pt 拆分；二次逐行像素复核后改为 40/40/43–44pt。深色主题、48% 缩放的采集口径继续有效。
-- **验证器修复**：`verify:reader-reference-visual` 改为逐层 bbox + surface 语义断言，覆盖 read/annotate/edit/pages；删除“用搜索 480px 验批注图章栏”和“把 L2+L3+L4 绑到单个 toolbar DOM”的假断言。`verify:ui-layout` 同步验证 edit/pages 独立路由。
-- **验证**：typecheck 通过；Toolbar/RightPanel/命令/栏宽 72 项、App 15 项、新增 AppShell 4 项通过；`verify:ui-layout` 两视口 exit 0 并落盘本次 artifact 清单；`verify:reader-reference-visual` 24/24 exit 0。actual 统一为深色、单页、第 1 页、50%（FaroPDF 最接近参考 48% 的 UI 步进），并复现 G03 左侧大纲与 G02 第 1 页选中态。accepted-golden 仍为 0，因此不声明 `visually-verified`。
+- **验证器修复**：`verify:reader-visual` 改为逐层 bbox + surface 语义断言，覆盖 read/annotate/edit/pages；删除“用搜索 480px 验批注图章栏”和“把 L2+L3+L4 绑到单个 toolbar DOM”的假断言。`verify:ui-layout` 同步验证 edit/pages 独立路由。
+- **验证**：typecheck 通过；Toolbar/RightPanel/命令/栏宽 72 项、App 15 项、新增 AppShell 4 项通过；`verify:ui-layout` 两视口 exit 0 并落盘本次 artifact 清单；`verify:reader-visual` 24/24 exit 0。actual 统一为深色、单页、第 1 页、50%（FaroPDF 最接近参考 48% 的 UI 步进），并复现 G03 左侧大纲与 G02 第 1 页选中态。accepted-golden 仍为 0，因此不声明 `visually-verified`。
 - **独立复审**：S4 对状态机、证据、actual/report 和当前规范完成两轮纠偏后严格 PASS；M2/M2.1 仅关闭 measured 几何/语义门禁，M1 accepted-golden 与 M3 页面管理行为闭环继续保留为待办。
 
 ## 未发版 · 栏宽校准与 M2 验证器扩展（2026-07-25，DEC-184）
@@ -259,7 +259,7 @@
 
 基于补采 N-CROP-L3-SEARCH 的 measured bbox（左栏 272pt + 右栏 480pt）校准栏宽默认值并扩展 M2 验证器。
 
-- **栏宽校准**：`panelWidthStore` 默认值左 290→272（N-CROP-L3-SEARCH + N-ANNOTATE 双重 measured 佐证）、右 320→480（N-CROP-L3-SEARCH right_search_panel measured）。1280pt 窗宽下中央区剩 528pt = reader-reference page_canvas width，布局比例一致。
+- **栏宽校准**：`panelWidthStore` 默认值左 290→272（N-CROP-L3-SEARCH + N-ANNOTATE 双重 measured 佐证）、右 320→480（N-CROP-L3-SEARCH right_search_panel measured）。1280pt 窗宽下中央区剩 528pt = 参考阅读器page_canvas width，布局比例一致。
 - **verify:ui-layout 同步**：右栏断言 320→480（默认值改后必须同步）。
 - **M2 验证器扩展**：verifyAnnotate 加右栏宽度断言（`.right-pane` bbox 对比 measured 480，差 0pt ✓）。填补 DEC-182 gap。
 - **验证**：typecheck ✓；panelWidthStore 8 tests passed；verify:ui-layout exit 0（两视口 rightPanelWidth=480）；M2 右栏 480=480 ✓（toolbar 高度仍 fail，已知差距）。
@@ -278,12 +278,12 @@
 
 ## 未发版 · 文档与证据治理（2026-07-23，ISS-NEW-N 启动）
 
-> 本节记录 2026-07-23 的 reader-reference 证据治理与补采归档变更，**不涉及用户可见产品功能**；产品代码与现有完成等级保持不变。下游 release 由 v0.1.3 → v0.2 之间自行决定是否纳入本节。
+> 本节记录 2026-07-23 的 参考阅读器证据治理与补采归档变更，**不涉及用户可见产品功能**；产品代码与现有完成等级保持不变。下游 release 由 v0.1.3 → v0.2 之间自行决定是否纳入本节。
 
-### reader-reference 证据治理（DEC-175~178，关联 ISS-NEW-M / ISS-NEW-N）
+### 参考阅读器证据治理（DEC-175~178，关联 ISS-NEW-M / ISS-NEW-N）
 
 - **新建受控 fixture**（`tests/fixtures/expert/`）：用 pdf-lib 内置 Helvetica 生成 5 页 A4、纯英文虚构法律样例、含真实 PDF 文字层、未加密的 `reference.pdf`；脚本与产物受版本控制，保证任意 worker clone 后复采同一基线。已知局限：不含 CJK 文字层，CJK 排版/搜索视觉验证如需在 M2 另建。
-- **版本更正**：`docs/reference/reader-reference/manifest.json` 的 `observed_version` 由历史误标 `25.2.1` 更正为实机 `3.9.2`（`/Applications/reader-reference.app` CFBundleShortVersionString 实测）。
+- **版本更正**：`docs/reference/reader-reference/manifest.json` 的 `observed_version` 由历史误标 `25.2.1` 更正为实机 `3.9.2`（`/Applications/参考阅读器.app` CFBundleShortVersionString 实测）。
 - **采集协议**（`docs/reference/reader-reference/capture-protocol.md`）：固化 fixture 路径、窗口位置 `{200,120}`、尺寸 `{1280,832}`、浅色主题、100% 缩放、`screencapture`+`sips` crop 流程、命名规范、人工 bbox 量测方法与 uncertainty 上限。
 - **15 张首批图片重新分级**（manifest.json `raw_rerating`）：
   - `raw-Aminus` 6 张：R08 签名 / R09 密码模态 / R10 OCR / R11 图章 / R13 multi-tab edit / R15 edit 4+1（足以支撑面板/对话框级骨架修正，精度为粗估）。
@@ -310,15 +310,15 @@
 
 ### 影响
 
-- 任何 reader-reference 面板/对话框实现 PR 不得以"与 reader-reference 视觉对齐"或"高保真复刻"作描述；最高只能称"基于 raw-Aminus 的 wired + geometry-coarse-verified 修正"。
+- 任何 参考阅读器面板/对话框实现 PR 不得以"与 参考阅读器视觉对齐"或"高保真复刻"作描述；最高只能称"基于 raw-Aminus 的 wired + geometry-coarse-verified 修正"。
 - 历史 raw 图（R01–R15）的文件名未改（避免追溯破坏 state-matrix 引用），但 `observed_version` 含义以新版 manifest 为准。
 - 不修改任何产品代码或测试；本次新增/修改仅限证据、任务与决策文档。
 
-## 未发版 · reader-reference 面板修正实现（2026-07-24，ISS-NEW-N-P01/P04/P06）
+## 未发版 · 参考阅读器面板修正实现（2026-07-24，ISS-NEW-N-P01/P04/P06）
 
 基于 raw-Aminus 证据实现 3 个面板修正（commit 658b512）。最高交付等级 `wired` + `geometry-coarse-verified`，禁止 `visually-verified`。
 
-- **共享前置**：`src/styles/app.css` 新增 `--selection` token（light `#55a3f8` / dark `#6db5ff`），来源为补采 G02/G03/G04 实测 reader-reference 选中蓝。P01/P04/P06 共用。
+- **共享前置**：`src/styles/app.css` 新增 `--selection` token（light `#55a3f8` / dark `#6db5ff`），来源为补采 G02/G03/G04 实测 参考阅读器选中蓝。P01/P04/P06 共用。
 - **P06 批注工具条 active 蓝**：新建 `AnnotationToolbar.css`，补最小可读基础样式 + 3 条 active 规则（tool-button / color-swatch / stamp-button）。此前组件 JSX 早已加 `--active` className 但 CSS 规则完全缺失，active 态无任何视觉反馈。
 - **P01 签名面板选中蓝**：`SignaturePanel` 加 `selectedId` state，点击签名后高亮蓝描边（`--selection` inset box-shadow）。不改变"点击即落入"交互，仅加视觉反馈。
 - **P04 统一图章面板**：新建 `src/modules/stamp/ui/StampPanel`（标准/自定义 tab + 响应式网格）。R11 粗估看到"2×2 共 4 张"，但代码有 9 个标准模板——不砍模板，改用响应式网格（默认 2 列、宽时 3 列）展示全部 9 个。自定义 tab 嵌入现有 CustomStampPanel。RightPanel stamps tab 从 CustomStampPanel 切换到 StampPanel。
@@ -332,14 +332,14 @@
 
 ## 未发版 · M2 视觉验证器骨架（2026-07-24，ISS-NEW-M M2 / DEC-182）
 
-- **新增 `scripts/verify-reader-reference-visual.mjs`**：reader-reference reference bbox 几何对齐验证器。策略为几何结构 diff（DOM bbox 对比），不做感知像素 diff（reader-reference 原生 vs FaroPDF web 像素 diff 必然失败）。从 measurements.json 读 reference bbox，Playwright 取 FaroPDF DOM boundingBox，超 ±12pt 容差返回 exit 1。
-- **新增 npm script** `verify:reader-reference-visual`。与现有 `verify:ui-layout`（结构回归）分工：前者做 reference bbox 对齐，后者做 L3 五段/DOM 顺序/模式路由。
-- **当前 run 结果 FAIL（期望行为）**：read toolbar 48pt vs 61pt（差 13pt）、annotate/edit toolbar 48pt vs 94pt（差 46pt）。验证器如实报告 FaroPDF 与 reader-reference 布局差距，这是交付价值。
+- **新增 `scripts/verify-reader-visual.mjs`**：参考阅读器reference bbox 几何对齐验证器。策略为几何结构 diff（DOM bbox 对比），不做感知像素 diff（参考阅读器原生 vs FaroPDF web 像素 diff 必然失败）。从 measurements.json 读 reference bbox，Playwright 取 FaroPDF DOM boundingBox，超 ±12pt 容差返回 exit 1。
+- **新增 npm script** `verify:reader-visual`。与现有 `verify:ui-layout`（结构回归）分工：前者做 reference bbox 对齐，后者做 L3 五段/DOM 顺序/模式路由。
+- **当前 run 结果 FAIL（期望行为）**：read toolbar 48pt vs 61pt（差 13pt）、annotate/edit toolbar 48pt vs 94pt（差 46pt）。验证器如实报告 FaroPDF 与 参考阅读器布局差距，这是交付价值。
 - **门禁处理**：用 measured reference（G01-G05）而非 accepted-golden（当前为 0）；M1 完成后换 reference 目录即可收紧容差。
 
-## 未发版 · reader-reference 补采证据入库（2026-07-24）
+## 未发版 · 参考阅读器补采证据入库（2026-07-24）
 
-- 新增 5 组 reader-reference 3.9.2 window-only crop：阅读默认、页面管理网格、批注、矩形工具、编辑画布；每组均保留 a/b 复采。
+- 新增 5 组 参考阅读器3.9.2 window-only crop：阅读默认、页面管理网格、批注、矩形工具、编辑画布；每组均保留 a/b 复采。
 - 新增 `docs/reference/reader-reference/measurements.json` 与 `supplemental-analysis-2026-07-24.md`，记录固定窗口、Retina crop、人工 bbox、状态机和下游实现约束。
 - 明确页面管理网格不是左栏缩略图列表；文本选择浮动工具条仍未捕获；本批次保持 `measured`，不产生 accepted-golden 或 visually-verified 声明。
 
@@ -375,7 +375,7 @@
 
 - 新建 `src/shared/i18n/`：dictionaries.ts（zh-CN + en 双字典）+ useI18n.ts（useSyncExternalStore + module-level listener）+ setCurrentLanguage runtime。
 - `StatusBar` / `WelcomeScreen` / `GeneralSection` 27 个查表点全切（OCR 模式状态栏新增 + i18n dict 扩）。
-- AppSettings 加 4 Preferences 字段：`defaultPdfViewer` / `reader_referenceOpenMode` / `resumeLastPage` / `pageNumberIndicator`。
+- AppSettings 加 4 Preferences 字段：`defaultPdfViewer` / `pdfOpenMode` / `resumeLastPage` / `pageNumberIndicator`。
 - Welcome 屏 3 段布局（转换卡 + drop zone + 最近文件网格 + 清除最近按钮）+ ReaderCanvas 转换卡接线（`onConvertFromImages / onConvertFromWord` 占位反馈）。
 
 ### 右栏真内容 panel（ISS-NEW-C 阶段 2 后续 / DEC-158）
@@ -387,7 +387,7 @@
 
 ## Unreleased
 
-> 历史条目记录当时已落地的代码，不自动等于当前高保真验收通过。reader-reference UI 的现行状态只看 `docs/TASKS.md` ISS-NEW-M、DEC-173 与 `docs/reference/reader-reference/`。
+> 历史条目记录当时已落地的代码，不自动等于当前高保真验收通过。参考阅读器UI 的现行状态只看 `docs/TASKS.md` ISS-NEW-M、DEC-173 与 `docs/reference/reader-reference/`。
 
 ## 2026-07-23
 
@@ -395,7 +395,7 @@ ISS-NEW-M 上下文与证据纠偏（DEC-173，部分纠正 DEC-172）：
 - 人工复核首批 15 张图片后，确认存在自动化失败、重复画面、状态误标和未统一裁剪；全部从 `golden/` 降级到 `captures/raw/` 并按真实画面重命名，当前 accepted-golden 为 0。
 - 重写 manifest、state matrix 和 acceptance contract；新增 implementation map、rebuild guide、completeness checklist 与 S4 验证报告，明确 raw capture 不能推导精确 CSS 或关闭视觉任务。
 - 撤销“T 编辑固定 5 列”的错误合同：现有固定 5 列、空白渐变缩略图、硬编码 A4、额外局部工具条和 noop 重排均登记为 M3 待修。
-- 清理源码注释、测试名称和编辑空态中的旧规格话术：不再声称 read 工具由 L4 接管、固定五列等于 reader-reference、截图 41/59 能证明固定分段或 forms 等于 T 编辑；本项不改变业务行为。
+- 清理源码注释、测试名称和编辑空态中的旧规格话术：不再声称 read 工具由 L4 接管、固定五列等于 参考阅读器、截图 41/59 能证明固定分段或 forms 等于 T 编辑；本项不改变业务行为。
 - 将后续工作固定为 M0 上下文纠偏 → M1 规范化重采/量测 → M2 视觉验证器 → M3 编辑闭环 → M4 Shell/Sidebar/RightPanel → M5 forms/export/OCR/异常态。
 - 独立 S4 三轮审计与 doc-curator 收口通过；M0 关闭，M1 成为唯一可领取下一项。
 - 增加多 Agent 阶段并发门禁（DEC-174）：M1/M2/M3 使用单一 owner，M4/M5 仅在 accepted-golden、可失败验证器和文件隔离齐备后条件式并行；明确“上下文一致”不等于“可以立刻多人改 UI”。
@@ -420,7 +420,7 @@ ISS-NEW-F 第 3 步：跨窗口 detach 状态共享 3 块 ship（PM 单 session 
 - **第 1 块**（commit `c6b31cb`）：`tabStore.tsx` 扩展 `PdfTab.lastPage` 字段 + `SET_LAST_PAGE` action + `setLastPage(tabId, lastPage)` API，非法输入（0 / 负数 / 浮点）no-op。tabStore +4 测（17/17 ✅）。
 - **第 2 块**（commit `4729231`）：`App.tsx` 加 `ActiveTabPageSync` 内层组件（TabProvider 子节点），把 `reader.state.document.currentPage` 同步到 active tab 的 `lastPage`。边界：document 为 null / active tab.filePath 不匹配 / lastPage === currentPage 都不 dispatch。App +4 测（10/10 ✅）。
 - **第 3 块**（commit `7a565ea`）：`TitlebarTabs.handleDragEnd` 拖到视口外时把 `{filePath, fileName, lastPage}` 写到 localStorage `faropdf:pending-detach`，然后 invoke Rust `create_faropdf_window` 开新 WebviewWindow；`App.tsx` 加 `PendingDetachRestore` 内层组件，新窗口 mount 时读 key → 调 `tabStore.openTab` + `readPdfFileFromPath` + `reader.openNativeFile` + `reader.setCurrentPage` → finally 清 key。异常路径（非法 JSON / 字段缺失 / 读 bytes 失败）都清 key + console.error。TitlebarTabs +3 测（10/10 ✅） + App +5 测（15/15 ✅）。test/setup.ts 加 testing-library auto-cleanup 受益全 suite。
-- 跨窗口状态共享闭环：源窗口 detach → localStorage 写 → 新窗口 mount 读 → tabStore + reader 状态恢复 → lastPage 跳页。新窗口能继续阅读同一 PDF 同页（与 reader-reference 多窗口行为对齐）。
+- 跨窗口状态共享闭环：源窗口 detach → localStorage 写 → 新窗口 mount 读 → tabStore + reader 状态恢复 → lastPage 跳页。新窗口能继续阅读同一 PDF 同页（与 参考阅读器多窗口行为对齐）。
 
 App.test.tsx ISS-NEW-I 同步修复（PM 单 session / DEC-169）：`uses contextual toolbars and task workspaces` 测试断言从 `PageOrganizerWorkspace` 时代的 `页面管理工作台 / 页面管理空态 / 页面管理工具条` 同步到 ISS-NEW-I（DEC-147）后的 `EditModeGridView` 实际暴露的 aria-label（`编辑模式网格 / 打开 PDF 后进入 T 编辑 / 编辑模式工具条`）。行为契约不变（点击 页面管理 → pages mode → 编辑模式网格）。commit `bdc0469` + 6/6 App 测 ✅ + typecheck ✅。
 
@@ -486,14 +486,14 @@ ISS-NEW-G 收口 4 块（PM 单 session / DEC-154）：
 - **Welcome 屏「图片转 PDF / Word 转 PDF」入口接通**：`ReaderCanvas` 加 `onConvertFromImages / onConvertFromWord` props 透传到 `<WelcomeScreen>`；`AppShell` 提供占位 handler（`setCommandFeedback` 反馈「图片转 PDF 功能开发中，等待 OCR pipeline / img2pdf engine 接入」+ Word 同步反馈）。真实转换依赖 OCR pipeline / img2pdf / merge engine，留后续 worker 接入。`AppShell` `command-feedback` 加 `data-testid` 方便测试。+7 单测（ReaderCanvas 4 + AppShell 3）。
 - **全量 UI 字符串 i18n 基础**：`src/shared/i18n/` 新建 `dictionaries.ts`（zh-CN + en 两套字典，覆盖 StatusBar / WelcomeScreen / GeneralSection / OCR 状态栏 / feedback / reader viewMode & textLayerStatus 选项）+ `useI18n.ts`（useSyncExternalStore + module-level listener + `setCurrentLanguage` / `getCurrentLanguage` runtime）。`StatusBar` / `WelcomeScreen` / `GeneralSection` 全部用户可见字符串从字典查表（5 + 11 + 11 = 27 个查表点）。`AppShell` 通过 `useEffect([settings.language])` 同步 settings → i18n runtime；`StatusBar` 内部也加 useEffect 兜底单组件直接渲染场景。+4 i18n 单测（含两套字典键集合一致性断言防漂移）。
 - **OCR 模式底部状态栏**：`StatusBar` 加 `activeMode?: AppModeId` + `ocrState?: { cursorPage, jobStatus }` props；`activeMode === "ocr"` 时切布局为「光标位置：第 X 页 / -」+「OCR 状态：running / queued / completed / failed / cancelled / idle」（从 i18n 字典 5+1 状态查表）。`AppShell` 计算 `cursorPage = reader.state.document?.currentPage ?? null` + `jobStatus`（OcrCommandJob.status narrow 5 枚举后回退到 busy 派生）。+7 单测（6 状态枚举 + idle 退化 + 默认 read 模式 + en/zh 切换）。
-- **Preferences 4 字段补齐**：AppSettings 加 `defaultPdfViewer?: string`（macOS LaunchServices 应用标识，占位 UI 真实读写留后续）+ `reader_referenceOpenMode: "always-reader-reference" | "system-default" | "ask-each-time"`（默认 `ask-each-time`）+ `resumeLastPage: boolean`（默认 `true`）+ `pageNumberIndicator: "current-only" | "current-of-total" | "page-prefix"`（默认 `current-of-total`）。`GeneralSection` 加 4 控件（input + 2 select + checkbox），`defaults.ts` 加默认 + `normalizeAppSettings` 加 narrow。`contracts.test.ts` 加 3 字段默认值补全。+ 持久化往返通过现有 normalize 流程自动覆盖。
+- **Preferences 4 字段补齐**：AppSettings 加 `defaultPdfViewer?: string`（macOS LaunchServices 应用标识，占位 UI 真实读写留后续）+ `pdfOpenMode: "always-reader-reference" | "system-default" | "ask-each-time"`（默认 `ask-each-time`）+ `resumeLastPage: boolean`（默认 `true`）+ `pageNumberIndicator: "current-only" | "current-of-total" | "page-prefix"`（默认 `current-of-total`）。`GeneralSection` 加 4 控件（input + 2 select + checkbox），`defaults.ts` 加默认 + `normalizeAppSettings` 加 narrow。`contracts.test.ts` 加 3 字段默认值补全。+ 持久化往返通过现有 normalize 流程自动覆盖。
 
 Preferences 默认作者字段（PM 单 session / DEC-153）：
 
-- ISS-NEW-G：AppSettings 加 `documentAuthor?: string`（对齐 reader-reference 截图 13「作者」）；GeneralSection 加 input（「默认作者（写 PDF 元数据时预填）」+ 持久化）；defaults normalize。PropertiesDialog（ISS-072）自动联动 settings.documentAuthor 留 TODO。typecheck/lint ✅ + GeneralSection 5/5。
+- ISS-NEW-G：AppSettings 加 `documentAuthor?: string`（对齐 参考阅读器截图 13「作者」）；GeneralSection 加 input（「默认作者（写 PDF 元数据时预填）」+ 持久化）；defaults normalize。PropertiesDialog（ISS-072）自动联动 settings.documentAuthor 留 TODO。typecheck/lint ✅ + GeneralSection 5/5。
 恢复 L3 旋转入口（PM 单 session / DEC-152，修正 DEC-144 回归）：
 
-- bug-fix：DEC-144（ISS-NEW-A 阶段 1）Toolbar 5 段重构时移除 L3 旋转按钮但**没补替代入口**，`reader.setRotation` 引擎在但 UI 无触发，**用户丢失页面旋转**（律师扫描件刚需）。本 commit 恢复：L3 reading section viewmode 后加 RotateCcw/RotateCw 2 按钮，engine 复用 reader.setRotation（handleRotate direction 计算）。reader-reference L3 严格 4 元素的纯粹性妥协给律师可用性（旋转高频，藏工具菜单多步不便）。typecheck/lint/build ✅ + Toolbar 19/19。
+- bug-fix：DEC-144（ISS-NEW-A 阶段 1）Toolbar 5 段重构时移除 L3 旋转按钮但**没补替代入口**，`reader.setRotation` 引擎在但 UI 无触发，**用户丢失页面旋转**（律师扫描件刚需）。本 commit 恢复：L3 reading section viewmode 后加 RotateCcw/RotateCw 2 按钮，engine 复用 reader.setRotation（handleRotate direction 计算）。参考阅读器L3 严格 4 元素的纯粹性妥协给律师可用性（旋转高频，藏工具菜单多步不便）。typecheck/lint/build ✅ + Toolbar 19/19。
 
 状态栏语言切换（PM 单 session / DEC-151）：
 
@@ -513,7 +513,7 @@ Welcome 屏 3 段布局（Wave 3 / DEC-149）：
 
 Toolbar 5 段布局重构 + L2 tab 上移（ISS-NEW-A 阶段 1，DEC-144）：
 
-- `src/components/layout/types.ts` 新增 `AppToolbarSectionId = "sidebar-toggles" | "file" | "reading" | "mode" | "right"`：与 reader-reference L3 5 段一一对应。
+- `src/components/layout/types.ts` 新增 `AppToolbarSectionId = "sidebar-toggles" | "file" | "reading" | "mode" | "right"`：与 参考阅读器L3 5 段一一对应。
 - `src/components/layout/Toolbar.tsx` +171/-35：DOM 严格 5 段（`data-section` 标识），「A 批注」「T 编辑」按钮在 L3 第 4 段（mode 段，按 `activeMode` 切 `aria-pressed`），视图模式 `<select>` combobox → `role="radiogroup"` 4-icon toggle（单页 / 连续 / 双页 / 适合宽度，lucide 图标 Maximize2 / Rows3 / Columns2 / LayoutGrid）。
 - `src/components/layout/Toolbar.css` +86 新建：5 段 grid + 视图模式 toggle 样式（独立文件，不动全局 `src/styles/app.css`）。
 - `src/components/layout/AppShell.tsx` +18：集成 L2 tab 上移，`<TitlebarTabs>` 从 `<Toolbar>` 下方移到上方独立行（修复 ISS-059 Phase 1 / DEC-142 位置错误）。
@@ -540,15 +540,15 @@ Toolbar 5 段布局重构 + L2 tab 上移（ISS-NEW-A 阶段 1，DEC-144）：
 - S2 加 B 类 cross-interaction 10 问（hover / drag / drop / double-click / right-click / long-press / shortcut / focus / gesture）+ C 类 cross-state-transition 5 问（时序 / 中断 / error / loading / empty）—— 反推问题从 10 个扩到 25 个
 - S3 抽 meta-checklist 框架（参数化 platform_profile，按 macos / web / ios / android / windows / linux 6 平台动态展开）—— 13 项从写死变为 build_checklist(profile) 函数
 - `computer-use` 加 state coverage matrix（capture 阶段 coverage guarantee，7 类 state × N 模式预定义）—— 解决 4 轮审漏的根因（capture 漏 state）
-- reader-reference E2E 重判：forms mode / annotation popover 仍 missing（v0.3 ISS-NEW-J），history panel / new-tab wizard 仍 YAGNI
+- 参考阅读器E2E 重判：forms mode / annotation popover 仍 missing（v0.3 ISS-NEW-J），history panel / new-tab wizard 仍 YAGNI
 - macOS Pages 适配验证：6-layer spine 80% 通用，**触发 v0.3.0 架构重构需求**（8+3 meta-layer + platform_profile）
 
 多 Tab 顶部 bar（ISS-059 Phase 1，DEC-142）：
 
 多 Tab 顶部 bar（ISS-059 Phase 1，DEC-142）：
 
-- 新增 `src/state/tabStore.tsx`：React Context + useReducer 实现的 tab 状态管理（openTab / activateTab / closeTab / closeOtherTabs / closeAllTabs / renameTab / markDirty / reorderTabs）。`PdfTab { id, title, filePath, customTitle, isDirty }` 模型；关闭当前 tab 自动激活相邻 tab（reader-reference 行为）；不持久化（关闭应用即清空）。13 项单元测试。
-- 新增 `src/components/layout/TitlebarTabs.tsx` + `TitlebarTabs.css`：1:1 复刻 reader-reference 顶部 tab 行（X 关闭按钮 + 文件名 + 右侧 + 号新建）。支持双击 inline rename（Enter 提交 / Esc 取消 / 空字符串清除 customTitle 回 null）；HTML5 drag-and-drop 拖动重排；空态不渲染。7 项 UI 测试。
+- 新增 `src/state/tabStore.tsx`：React Context + useReducer 实现的 tab 状态管理（openTab / activateTab / closeTab / closeOtherTabs / closeAllTabs / renameTab / markDirty / reorderTabs）。`PdfTab { id, title, filePath, customTitle, isDirty }` 模型；关闭当前 tab 自动激活相邻 tab（参考阅读器行为）；不持久化（关闭应用即清空）。13 项单元测试。
+- 新增 `src/components/layout/TitlebarTabs.tsx` + `TitlebarTabs.css`：1:1 对齐参考阅读器 顶部 tab 行（X 关闭按钮 + 文件名 + 右侧 + 号新建）。支持双击 inline rename（Enter 提交 / Esc 取消 / 空字符串清除 customTitle 回 null）；HTML5 drag-and-drop 拖动重排；空态不渲染。7 项 UI 测试。
 - `App.tsx` 包外层 `<TabProvider>`。
 - `AppShell.tsx` 集成：`useEffect` 监听 `reader.state.document` 自动 openTab；新增 `<TitlebarTabs>` 在 toolbar 与 main 之间；`onRequestNewTab` 复用 toolbar 的隐藏 file input（保持现有"打开"按钮行为）。
 - `AppShell.test.tsx` 加 `<TabProvider>` wrapper，48 项既有测试全部通过。
@@ -619,7 +619,7 @@ OCR 后自动生成目录（ISS-069 阶段 1，DEC-125）：
 - AppShell 注入 `onSelectSignature` 回调：annotate 模式 → 把 signature.image 当 stamp 落点（与 customStamp 同套路）；forms 模式 → 反馈提示（后续接入 formController.applySignature）。
 - 18 新测试覆盖：signatureStore 9（save/list/delete/上限/空 name/JSON 损坏/类型过滤/持久化）+ SignaturePanel 9（空态/已有签名/选中触发/删除/上限禁用/弹 SignaturePad/取消/保存 onSelectSignature + 列表刷新/达上限保险）+ RightPanel 3 新测试（annotate+signatures 真渲染 / forms+signatures 渲染 / forms+stamps 渲染）。
 
-reader-reference 风格右栏（ISS-060 阶段 2 + ISS-062 阶段 3，DEC-112）：
+参考阅读器风格右栏（ISS-060 阶段 2 + ISS-062 阶段 3，DEC-112）：
 
 - RightPanel `annotate + stamps` 配置从 skeleton placeholder → **真实渲染 `CustomStampPanel`**（Wave A ship 的自定义图章持久化模块）。
 - AppShell 把 `onSelectCustomStamp` 回调接入 annotationArmed：用户从右栏点击自定义图章 → 立即设置 `activeToolType="stamp"` + `stampName="custom"` + `stampLabel=stamp.name` + `stampImage=stamp.image` → 画布上可立即点按落点。
@@ -796,7 +796,7 @@ UI 改进：
 
 ## Unreleased (continued) — 保留为 0.1.2 历史段 — ISS-NEW-A PDF 插入 / 合并 / 提取（DEC-097 / PR #62 / DEC-098 / PR #64）
 
-> 2026-06-14 第 1 阶段排查报告 §3.2 指出 ROADMAP §5 行 66-67 "插入 PDF / 合并 / 提取页码范围" 整组标 [ ] 与 reader-reference / Folia / Adobe 全员标配能力不符。PR #62 阶段 1 推进后端能力 + 契约 + 单元测试；PR #64 阶段 2 落地 UI 入口。
+> 2026-06-14 第 1 阶段排查报告 §3.2 指出 ROADMAP §5 行 66-67 "插入 PDF / 合并 / 提取页码范围" 整组标 [ ] 与 主流阅读器 全员标配能力不符。PR #62 阶段 1 推进后端能力 + 契约 + 单元测试；PR #64 阶段 2 落地 UI 入口。
 
 引擎（PR #62 / DEC-097）：
 
@@ -995,7 +995,7 @@ v0.3 follow-ups（已在 `docs/RELEASE.md §4` 文档化，不阻塞 beta.1）�
   - **修改** `src/modules/forms/ui/FormsPanel.css`（+20 行）：新增 `@media (max-width: 479px) { .forms-panel { ... } }` + `.forms-panel[data-layout="bottom-sheet"]` 选择器，把浮层改为 `bottom: 0; left: 0; right: 0; width: 100%; max-height: 70vh; border-radius: 12px 12px 0 0;` 顶部圆角 + 阴影反方向的底部 sheet，避开工具栏。
   - **修改** `src/modules/forms/index.ts`（+3 行）：导出 `FORMS_PANEL_NARROW_BREAKPOINT` / `formsPanelNarrowMediaQuery`，让 `FormsPanel` 组件和测试都能引用同一数值。
   - **修改** `src/modules/forms/ui/FormsPanel.test.tsx`（+99 行）：新增 6 项窄屏单测（断点常量对齐 / 桌面默认 floating / 360px 切换 bottom-sheet / 视口缩放动态切换 / 480px 边界 / 窄屏下字段列表+编辑器内容仍可渲染）+ 1 个 `createMatchMediaMock(initialMatches)` helper（模拟 jsdom 默认 matchMedia stub，提供 setMatches 同步触发已注册 listener）。
-  - 范围严格遵守：**不**修改 `src/components/layout/{AppShell,Toolbar,Sidebar}.tsx`（layout worker 范围，避免与 `feat/reader-reference-shell-ia` 共享冲突）/ `src-tauri/**` / `config/**` / `package.json` scripts / 锁文件 / `docs/ROADMAP.md` / 任何 reader / search / annotation / ocr / export / pages / preprocess 模块。
+  - 范围严格遵守：**不**修改 `src/components/layout/{AppShell,Toolbar,Sidebar}.tsx`（layout worker 范围，避免与 `feat/reader-shell-ia` 共享冲突）/ `src-tauri/**` / `config/**` / `package.json` scripts / 锁文件 / `docs/ROADMAP.md` / 任何 reader / search / annotation / ocr / export / pages / preprocess 模块。
   - 同步 `docs/DECISIONS.md` 追加 DEC-055（方案选择 / 实现细节 / 范围 / 验证 / 已知限制）；`docs/TASKS.md` ISS-008 任务卡追加「窄屏适配收口」进度日志 + `fix/iss-008-forms-narrow` 分支建议 + 下一步指向 ISS-009 utility panel 路径。
   - 验证：`npm test -- --run src/modules/forms/ui/FormsPanel.test.tsx` 22 / 22（16 旧 + 6 新）；`npm test` 全套 738 / 738（worktree 场景下 2 个 suite 因 vite `fs.allow` 拒绝访问 worktree 外部 `node_modules` 加载失败，pre-existing 现象，0 tests reported，非 worktree 场景通过）；`npm run typecheck` 干净；`npm run lint` 干净（本 PR 文件 0 错误，全局 43 个 pre-existing 错误与 main 基线一致：fontLoader 4 + e2e/ocr-e2e.test.ts parserOptions.project 找不到 + tests/fixtures/ocr/generate-scan-fixture.mjs `Buffer`/`process` 4 + fontLoader 一处 irregular whitespace；与本 PR 无关）；`npm run build` 成功。
   - 已知限制：窄屏样式不含「拖动把手 / 关闭手势」，按底部 sheet 固定 70vh 设计；切到 utility panel 路径仍是 ISS-009 终极目标，本 PR 是过渡方案；断点 480 与 `AuthorCard` 对齐，是 forms 模块内临时值，后续 AppShell 收口断点时可统一为 `BREAKPOINTS.narrow` 共享常量。
@@ -1236,10 +1236,10 @@ v0.3 follow-ups（已在 `docs/RELEASE.md §4` 文档化，不阻塞 beta.1）�
 - 补齐 `typecheck`、测试、lint、构建和 Tauri/Rust 检查基础命令。
 - 并行接入 PDF.js 阅读底座：本地文件输入、PDF 元数据读取、独立 worker、阅读状态、缩放/视图模式和虚拟化范围计算。
 - 并行接入设置/OCR provider 配置：设置持久化 command、PaddleOCR/MinerU provider 编辑、API Key 脱敏和联网 OCR 确认策略。
-- 在 `feat/reader-reference-shell-ia` 分支参考 reader-reference 的页面逻辑推进 Shell 草案，方向为中央阅读优先、左侧摘要/设置抽屉、顶部搜索、模式上下文工具条和独立页面管理网格；该 UI 仍需继续 polish 后再合并。
-- `feat/reader-reference-shell-ia` 增加打开/拖拽空态、转换入口、最近文件占位、分组导出工具条、填写签名工具条、扫描/OCR 工具条和页面管理另存出口。
-- 收紧 `feat/reader-reference-shell-ia` 的窄屏顶栏布局，避免 900px 视口下任务按钮和搜索区溢出。
-- 修正 `feat/reader-reference-shell-ia` 评审问题：无文档页面管理不再显示假页面，视图设置绑定真实阅读模式，窄屏保留搜索入口，空态拖拽打开 PDF 可用。
+- 在 `feat/reader-shell-ia` 分支参考同类阅读器的页面逻辑推进 Shell 草案，方向为中央阅读优先、左侧摘要/设置抽屉、顶部搜索、模式上下文工具条和独立页面管理网格；该 UI 仍需继续 polish 后再合并。
+- `feat/reader-shell-ia` 增加打开/拖拽空态、转换入口、最近文件占位、分组导出工具条、填写签名工具条、扫描/OCR 工具条和页面管理另存出口。
+- 收紧 `feat/reader-shell-ia` 的窄屏顶栏布局，避免 900px 视口下任务按钮和搜索区溢出。
+- 修正 `feat/reader-shell-ia` 评审问题：无文档页面管理不再显示假页面，视图设置绑定真实阅读模式，窄屏保留搜索入口，空态拖拽打开 PDF 可用。
 - 增加 FaroPDF 临时应用图标：先采用纸页叠层与灯塔方案，并同步网页 favicon 与 Tauri 平台图标。
 - 建立批注 sidecar 模型第一版：支持高亮、下划线、删除线、备注、文本框、矩形、箭头、手写和图章的 JSON 持久化、仓储服务和 Markdown / HTML 摘要导出；摘要不包含真实用户文件名。
 - 新增扫描预处理第一版基础：preprocess-only 任务契约、参数校验、默认新 PDF 输出路径、路径脱敏、前端 service 和 Tauri command bridge stub。
@@ -1283,7 +1283,7 @@ v0.3 follow-ups（已在 `docs/RELEASE.md §4` 文档化，不阻塞 beta.1）�
 
 ## 0.1.0-alpha.10 - 2026-06-04
 
-- reader-reference Shell UI 收口（DEC-049 / ISS-009 第二阶段）：在 `feat/reader-reference-shell-ia` 完成 4 个 milestone（阅读态视觉 polish / 搜索结果层 / 页面管理多选撤销 / OCR 任务参数区），沿用「不修改 `Toolbar.tsx` / 不修改共享契约 / 不引入新依赖」原则。
+- 参考阅读器Shell UI 收口（DEC-049 / ISS-009 第二阶段）：在 `feat/reader-shell-ia` 完成 4 个 milestone（阅读态视觉 polish / 搜索结果层 / 页面管理多选撤销 / OCR 任务参数区），沿用「不修改 `Toolbar.tsx` / 不修改共享契约 / 不引入新依赖」原则。
   - **阅读态视觉 polish（M1）**：`src/components/layout/ReaderCanvas.tsx` 在 `ocrStatus === "needed"` 时显示醒目的提示条 + 跳转到 OCR 模式的按钮（新增 `onRequestOcr` 回调 prop，从 `App.tsx` 注入）。每个 `PdfPage` fallback 区增加 `data-testid="text-layer-badge-N"` 文字层状态徽章（`available` / `missing` / `poor` 颜色区分）。`Toolbar.tsx` `fileSubtitle` 在无文档时区分"未打开文档" / "打开失败"中文文案。`src/styles/app.css` 新增 `.reader__status-banner` / `.pdf-page__text-layer-badge--*` 样式。
   - **搜索结果层（M2）**：`Toolbar.tsx` `SearchResultsPopover` 头部从 `命中 N 处` 升级为 `命中 X / N（N 处）` 索引计数 + 索引进度 `索引 X / Y 页`；新增命中页码 chip 行（`p.N` 按钮，点击直接 `selectHit`）；按钮文案精简为「上一个」「下一个」。`DocumentReader` 在 `activeHit.pageNumber` 变化时自动 `scrollIntoView`，对应 `PdfPage` 加 `data-active-hit="true"`（CSS `outline: 2px solid var(--accent)` 高亮）。`searchUi.test.tsx` 同步更新文本断言。
   - **页面管理多选 / 撤销 / 风险（M3）**：`PageOrganizerWorkspace` 从 `AppShell.tsx` 内部函数拆出为独立组件 + CSS + 测试。多选状态 `Set<pageNumber>` + shift+click 区间选择（修复 `lastClickedPageRef` 在 React updater 异步运行时的 stale 读 bug）。7 个操作按钮按选择态正确启用/禁用；删除前弹 `RiskConfirmDialog`（列出页码 + 风险说明）；另存为新 PDF 弹 `ExportRiskDialog`（明确不覆盖原始文件）；撤销按钮 + 计数占位。`PageOrganizerWorkspace.css` 独立文件，`app.css` 不动。
@@ -1304,14 +1304,14 @@ v0.3 follow-ups（已在 `docs/RELEASE.md §4` 文档化，不阻塞 beta.1）�
   - **范围控制**：worker 不超 allowed files；PM 自身 docs 改动也走 TASKS / DECISIONS / CHANGELOG 闭环
 - 导火索：Wave 1 W1 (ISS-NEW-A 阶段 1) ship 后 PM 直接 `git merge --ff-only` 跳 PR 流程，违反 `multi-agent-orchestration` §8.0；git revert 链修复后落地本章
 - 不覆盖 subagent / Agent Teams / ACP 等其他执行模式（仅针对 `tmux + worktree`）
-# 未发版 · reader-reference 搜索态补采与缺口复核（2026-07-24）
+# 未发版 · 参考阅读器搜索态补采与缺口复核（2026-07-24）
 
 - 新增 `N-CROP-L3-SEARCH` a/b raw 与 window-only crop：完整 L3 工具栏、左侧大纲、右侧搜索结果栏、`Purpose` 两页命中高亮。
 - 更新 `manifest.json`、`measurements.json`、状态矩阵、覆盖缺口和补采分析；该组保持 `measured`，不宣称 `accepted-golden`。
 - 记录真实文字层拖选未触发浮动工具栏、当前会话缩略图入口 disabled 的负面证据；`ISS-NEW-N-SEL` 与 `ISS-NEW-N-THUMB` 继续保持缺口。
 ## 未发版 · 功能框架真实性与页面/OCR/导出闭环（2026-07-30，DEC-187）
 
-- **验收目标调整**：reader-reference 改为功能框架参考，不再把像素一致、accepted-golden 或截图补采作为 M3～M5 的功能前置；完成标准改为入口接真实模块、产物可重开、未实现能力 fail-closed。
+- **验收目标调整**：参考阅读器改为功能框架参考，不再把像素一致、accepted-golden 或截图补采作为 M3～M5 的功能前置；完成标准改为入口接真实模块、产物可重开、未实现能力 fail-closed。
 - **页面管理**：真实选择/多选、拖拽重排、旋转、删除、撤销和 `*-organized.pdf` 导出接线；Playwright 下载后重开确认 5 页且第一页旋转 90°。复制/粘贴显式禁用。
 - **功能真实性**：T 编辑、图片/Word 转换、翻译及 planned 原生命令不再产生假状态/假反馈；“文档助手/共享”改为真实“摘要/导出与交付”。
 - **右栏与批注**：文档摘要接当前 PDF bytes/metadata；OCR 状态与页码范围接真实 controller；批注 sidecar 使用 localStorage 持久化并在不可用时回退内存。

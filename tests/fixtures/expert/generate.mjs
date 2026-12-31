@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // @ts-check
 /**
- * 生成 reader-reference 高保真复刻 M1/M2 阶段使用的参考 fixture。
+ * 生成 阅读与几何回归使用的基准 fixture。
  *
  * 目的：构造一份「带真实 PDF 文字层、多页、内容差异化、未加密、A4」的
  * 受控 PDF，供 docs/reference/reader-reference/ 采集与视觉比对复用。
@@ -138,7 +138,7 @@ function buildCoverPage(pdfDoc, font, bold, pageNo) {
     "",
     "Purpose:",
     "This five-page fixture is generated deterministically to provide",
-    "a stable, text-layer PDF baseline for the reader-reference capture",
+    "a stable, text-layer PDF baseline for reader regression",
     "and visual-diff workflow described in",
     "docs/reference/reader-reference/.",
   ];
@@ -319,7 +319,7 @@ async function main() {
   const outputPath = join(scriptDir, "reference.pdf");
 
   const pdfDoc = await PDFDocument.create();
-  pdfDoc.setTitle("reader-reference Reference Fixture (M1/M2 capture baseline)");
+  pdfDoc.setTitle("FaroPDF Reader Reference Fixture");
   pdfDoc.setSubject("Deterministic 5-page A4 text-layer fixture for high-fidelity capture");
   pdfDoc.setProducer("tests/fixtures/expert/generate.mjs");
   pdfDoc.setCreator("faropdf-m1");

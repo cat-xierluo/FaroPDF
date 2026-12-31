@@ -19,7 +19,7 @@ FaroPDF 是一个清亮、快速、法律材料友好的 PDF 阅读器。它要�
 
 ## 当前 P0：单文档阅读内核与可用版本
 
-2026-12-29 的通用阅读候选以打开、翻阅、查找、定位、回到原段和重开为一组验收场景。操作流程对照 reader-reference，视觉使用蓝色点阵。现有阅读版在本机验证，继续以真实材料试读和高频阻断反馈作为恢复专项工作流的依据。源码候选、项目许可决定和正式对外分发分别验收。
+2026-12-29 的通用阅读候选以打开、翻阅、查找、定位、回到原段和重开为一组验收场景。操作流程以成熟桌面阅读器的通用习惯为对照，视觉使用蓝色点阵。现有阅读版在本机验证，继续以真实材料试读和高频阻断反馈作为恢复专项工作流的依据。源码候选、项目许可决定和正式对外分发分别验收。
 
 路线图只保留里程碑；可领取任务、状态、依赖和 allowed files 只以 `docs/TASKS.md` 的「活跃区」（2026-08-29 单文档可用版重组）为准。历史 ISS-NEW-M/N、ISS-T01～T12 与“完整基础版”checklist 只作代码资产来源，不可绕过新顺序直接领取。
 
@@ -150,15 +150,15 @@ FaroPDF 是一个清亮、快速、法律材料友好的 PDF 阅读器。它要�
 ## 进度日志
 
 - 2026-12-30：发布 v0.4.0（PR #104，DEC-222）：点阵阅读体验修订、独立窗口、本机 RapidOCR（复用 PDF processor）与 PaddleOCR/MinerU 接口、旋转页签名和《索拉里斯星·值班记录》。合入云端 OCR 草稿 PR #92/#97/#98 原提交并关闭草稿。Release 三平台构建与 publish 成功，草稿资产、minisign、更新清单逐项核验后公开（2026-12-30T16:53:11Z，DEC-222）；本机 /Applications/FaroPDF.app 覆盖安装为 v0.4.0，用户数据与批注逐字节保留。
-- 2026-07-23：DEC-175~178 + ISS-NEW-N 启动 reader-reference 证据治理与补采归档：新建 `tests/fixtures/expert/` 受控 fixture（5 页 A4 文字层英文法律样例），把 `manifest.json` `observed_version` 由 25.2.1 更正为实机 3.9.2，新增 `capture-protocol.md` 复现协议；15 张首批图片重新分级为 6 raw-Aminus / 4 raw-B + 1 raw-B-low-confidence / 4 raw-C；4 块硬缺图（chrome 精确尺寸 / 缩略图 / selection 浮条 / shape 6 段合同）归档为 ISS-NEW-N-CROP / THUMB / SEL / SHAPE 子卡；6 处面板修正子卡（ISS-NEW-N-P01~P06）允许基于 raw-Aminus 推进，最高交付等级 wired + geometry-coarse-verified，禁止 visually-verified。
-- 2026-07-23：DEC-173 纠正 reader-reference 复刻上下文：首批 15 张误标参考图全部迁入 `captures/raw/`，正式证据分类为 11 raw + 4 rejected，accepted-golden 归零；撤销固定 5 列编辑网格和“第一阶段高保真完成”的错误表述；后续只按 TASKS 的 M0～M5 推进。
+- 2026-07-23：DEC-175~178 + ISS-NEW-N 启动 参考阅读器证据治理与补采归档：新建 `tests/fixtures/expert/` 受控 fixture（5 页 A4 文字层英文法律样例），把 `manifest.json` `observed_version` 由 25.2.1 更正为实机 3.9.2，新增 `capture-protocol.md` 复现协议；15 张首批图片重新分级为 6 raw-Aminus / 4 raw-B + 1 raw-B-low-confidence / 4 raw-C；4 块硬缺图（chrome 精确尺寸 / 缩略图 / selection 浮条 / shape 6 段合同）归档为 ISS-NEW-N-CROP / THUMB / SEL / SHAPE 子卡；6 处面板修正子卡（ISS-NEW-N-P01~P06）允许基于 raw-Aminus 推进，最高交付等级 wired + geometry-coarse-verified，禁止 visually-verified。
+- 2026-07-23：DEC-173 纠正 参考阅读器视觉对齐上下文：首批 15 张误标参考图全部迁入 `captures/raw/`，正式证据分类为 11 raw + 4 rejected，accepted-golden 归零；撤销固定 5 列编辑网格和“第一阶段高保真完成”的错误表述；后续只按 TASKS 的 M0～M5 推进。
 - 2026-06-02：初始化 FaroPDF 项目上下文，固定独立项目定位、技术选型、首版功能范围和文档体系。
 - 2026-06-02：将 v0.1 推进方式调整为先完成 Foundation Gate，再按任务包使用多分支、多 worktree 并行实现完整基础版。
 - 2026-06-02：纳入 `pdf-processor`、`pdf-organizer`、`img2pdf` 的脚本算法来源，新增扫描清洁校正、压缩算法、OCR 质量检查、证据图片编排和文书整理 manifest。
 - 2026-06-02：在 foundation 分支完成 Tauri/React 脚手架、基础阅读器 Shell、共享契约、设置入口和验证命令。
 - 2026-06-02：并行完成 PDF.js 阅读底座和设置/OCR provider 配置第一版，进入阅读深化、搜索、批注和 OCR bridge 前置状态。
 - 2026-06-02：完成 `ISS-016` 第一版扫描预处理基础：preprocess-only job model、参数校验、默认新输出 PDF 路径、Tauri command bridge stub 和测试；真实 OpenCV/PyMuPDF 处理继续后续接入。
-- 2026-06-02：参考 reader-reference 的信息架构，在 `feat/reader-reference-shell-ia` 分支启动 Shell 重排草案；当前记录为 UI 方向和任务边界，尚未达到最终视觉验收。
+- 2026-06-02：参考同类桌面阅读器的信息架构，在 `feat/reader-shell-ia` 分支启动 Shell 重排草案；当前记录为 UI 方向和任务边界，尚未达到最终视觉验收。
 - 2026-06-02：完成批注 sidecar 模型第一版，建立 schema version 1、仓储服务和 Markdown / HTML 摘要导出；具体批注 UI 交互后续接入。
 - 2026-06-02：完成 `ISS-003` 文本层检测与全文搜索第一版：按需内存索引、结果列表、上下一个命中、当前页轻量高亮和 OCR 提示已落地；真实 PDF text-layer 几何高亮继续随阅读渲染深化。
 - 2026-06-02：完成 `ISS-005` 导出引擎底座第一版：bytes-first pdf-lib 复制导出、路径型新文件输出保护、表单 flatten、批注 sidecar plan-only 摘要和页面操作 plan-only 入口已落地；真实批注绘制和页面操作改写继续后续接入。
@@ -177,6 +177,6 @@ FaroPDF 是一个清亮、快速、法律材料友好的 PDF 阅读器。它要�
 - 2026-06-03：合并 `ISS-017` OCR 质量检查第一版（可检索页比例、关键词命中、CER、体积比、耗时和问题页）和 `ISS-018` 证据图片 A4 编排计划器第一版（auto 布局、方向检测、边距校验、安全输出路径）。
 - 2026-06-05：跨仓 cleanup（personal-site `ISS-005` 联动 / DEC-058）：官网 / 文档站入口由 `cat-xierluo/personal-site` 仓统一维护；FaroPDF 仓 README / ROADMAP 同步指向 `https://cat-xierluo.github.io/personal-site/faropdf/`，不引入 `website/` 子目录或独立的 GitHub Pages workflow。
 - 2026-06-05：封箱 0.1.0-alpha.18（DEC-063）：把 `## Unreleased`（ISS-022 lazy load）+ `## Unreleased (continued)`（DEC-061 keychain / DEC-058 跨仓 cleanup / DEC-062 ISS-029 真实 QR）四条 Unreleased 条目合并为 `## 0.1.0-alpha.18 - 2026-06-05` 段；`package.json` / `src-tauri/tauri.conf.json` 版本号 `0.1.0` → `0.1.0-alpha.18`；v0.1 阶段状态从「待开始」更正为「进行中（alpha.0 ~ 0.1.0-alpha.18 已封箱）」；本段详细子项审计留 follow-up，alpha.19 起的 CHANGELOG / ROADMAP 同步按已完成能力逐节刷新；`v*.*.*` tag pattern 改 `["v*.*.*", "v*.*.*-*"]` 让 `v0.1.0-alpha.18` 也能触发 release.yml。
-- 2026-06-15：撤回 working tree 半做的 0.1.2 updater 启用尝试（DEC-099）：2026-06-14 session 末尾按 `v0.1.2` tag 注释 6 步配方只走 1.5 步就停了（`src-tauri/Cargo.lock` 升 0.1.2 + `tauri.conf.json` 加回旧 placeholder pubkey），`updater.active: false` 和 `createUpdaterArtifacts: false` 没改、没 commit、没生成新 keypair。直接 `git checkout --` 撤回，working tree 回到与 `cce1ce5` / `v0.1.2` tag 完全一致；6 步配方整体后移到 0.1.3 之后，前置条件 ISS-036（仓库私有）+ 新 keypair 一起解。同时落地 `docs/handoffs/2026-06-14-context-handoff.md`（上下文接续文档），把 §3.1 决策点 A 落实为本次撤回；`research/reader-reference/` 30 张 reader-reference 参考截图保留，下一阶段补 README §"仍待截" 9 项。
-- 2026-06-15：补完 `research/reader-reference/` §"仍待截" 9 项（详见 `research/reader-reference/batch-2026-06-15/README.md`）。用 computer-use skill 在 reader-reference.app 上跑菜单 + 对话框 + 工具激活：35 张核心截图（31-69 编号）+ 4 张辅助 + 1 个 fixture 副本（2nd-pdf.pdf）；9 项中 **7 项完全覆盖**（Item 1 顶栏菜单 10 张、Item 2 签名单列、Item 3 合并/密码/OCR/拆分 4 个对话框、Item 4 multi-tab、Item 5 搜索结果 3 位置、Item 6 缩放 4 档、Item 9 图章 + 5 种形状）+ **2 项 known limitation**（Item 7 浮动高亮菜单 / Item 8 缩略图拖动重排，本机 `brew` 启动失败无法装 `cliclick`，JXA + Quartz 拖拽事件送达但 reader-reference 沙箱内未识别为有效手势）。父 README 的"仍待截"清单已更新为下一波（cliclick 装好后 retry + reader-reference 设置改 multi-tab + 主题/表单/导出子菜单等补充项）。
+- 2026-06-15：撤回 working tree 半做的 0.1.2 updater 启用尝试（DEC-099）：2026-06-14 session 末尾按 `v0.1.2` tag 注释 6 步配方只走 1.5 步就停了（`src-tauri/Cargo.lock` 升 0.1.2 + `tauri.conf.json` 加回旧 placeholder pubkey），`updater.active: false` 和 `createUpdaterArtifacts: false` 没改、没 commit、没生成新 keypair。直接 `git checkout --` 撤回，working tree 回到与 `cce1ce5` / `v0.1.2` tag 完全一致；6 步配方整体后移到 0.1.3 之后，前置条件 ISS-036（仓库私有）+ 新 keypair 一起解。同时落地 `docs/handoffs/2026-06-14-context-handoff.md`（上下文接续文档），把 §3.1 决策点 A 落实为本次撤回；`research/reader-reference/` 30 张 参考阅读器截图保留，下一阶段补 README §"仍待截" 9 项。
+- 2026-06-15：补完 `research/reader-reference/` §"仍待截" 9 项（详见 `research/reader-reference/batch-2026-06-15/README.md`）。用 computer-use skill 在对照用的阅读器应用上跑菜单 + 对话框 + 工具激活：35 张核心截图（31-69 编号）+ 4 张辅助 + 1 个 fixture 副本（2nd-pdf.pdf）；9 项中 **7 项完全覆盖**（Item 1 顶栏菜单 10 张、Item 2 签名单列、Item 3 合并/密码/OCR/拆分 4 个对话框、Item 4 multi-tab、Item 5 搜索结果 3 位置、Item 6 缩放 4 档、Item 9 图章 + 5 种形状）+ **2 项 known limitation**（Item 7 浮动高亮菜单 / Item 8 缩略图拖动重排，本机 `brew` 启动失败无法装 `cliclick`，JXA + Quartz 拖拽事件送达但 参考阅读器沙箱内未识别为有效手势）。父 README 的"仍待截"清单已更新为下一波（cliclick 装好后 retry + 参考阅读器设置改 multi-tab + 主题/表单/导出子菜单等补充项）。
 - 2026-06-21：完成 ISS-NEW-A 阶段 1 Toolbar 5 段布局重构 + L2 tab 上移（DEC-144 / commit `5b2b285`）。Wave 1 W1 worker（minimax-1 slot）独立 worktree TDD 完成，6 files / +664 / -36，typecheck pass；W2 worker（ISS-NEW-G Welcome + statusbar）14 min 0 commit，按 memory contingency graceful kill 释放 MiniMax 配额，W2 任务留 PM 单 session 后续推进。Multi-agent 收口：worker 撞 pre-existing vitest 环境问题时 PM 纠偏（停止 debug、commit code、标记 verification known-fail），最终 commit rebase 后 FF merge 到 main。ISS-NEW-A 阶段 2（阅读区瘦身到 4 元素 + 「书签」侧栏按钮）+ ISS-NEW-B（旋转/适合页面下移 L4）待启动。
