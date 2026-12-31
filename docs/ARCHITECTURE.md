@@ -854,7 +854,7 @@ FaroPDF 可复用本机 `legal-skills` 中成熟 PDF 脚本的算法，但不直
 - 外部 API 和密钥由设置页管理；联网 OCR 必须主动确认。
 - 所有处理默认输出新 PDF，不覆盖原始材料。
 
-## reader-reference 复刻架构现状
+## 参考阅读器视觉对齐架构现状
 
 现行证据、状态矩阵和完成门禁位于 `docs/reference/reader-reference/`。被忽略的 `research/reader-reference/` 与本节旧版本仅是历史材料，不能直接驱动实现。
 

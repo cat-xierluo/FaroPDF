@@ -39,7 +39,7 @@
 - **Q&A 聊天**：右侧抽屉 `AgentDrawer`，点击主工具栏按钮滑出，Esc 关闭。批注在左、agent 在右，互不冲突。
 - **OCR 后处理**：OCR 模式上下文条新增「用 agent 校 OCR 文本」按钮，结果在 `AgentDrawer` 或独立结果区显示。
 - **跨卷宗分析**：独立全屏工作台（独立 mode），v0 只搭命令骨架和占位 UI。
-- 抽屉与现有右侧 area 不冲突：批注侧栏在左，agent 抽屉在右，遵循 reader-reference 风格的无常驻 Inspector 原则。
+- 抽屉与现有右侧 area 不冲突：批注侧栏在左，agent 抽屉在右，遵循 参考阅读器风格的无常驻 Inspector 原则。
 
 ## 6. 架构
 
