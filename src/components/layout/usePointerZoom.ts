@@ -56,6 +56,21 @@ export function usePointerZoom(
       const delta = Math.max(-180, Math.min(180, event.deltaY * units));
       change(event.clientX, event.clientY, Math.exp(-delta / 260));
     }
+    // A non-passive wheel listener on the scroll container forces WebKit to route every
+    // trackpad/mouse scroll through the busy main thread, which stalls while PDF.js renders
+    // new pages. Attach it only while ⌘/Ctrl is held; ordinary scrolling never touches it.
+    let modified = false;
+    const sync = (down: boolean) => {
+      if (down === modified) return;
+      modified = down;
+      if (down) element.addEventListener("wheel", wheel, { passive: false });
+      else element.removeEventListener("wheel", wheel);
+    };
+    const key = (event: KeyboardEvent) => sync(event.metaKey || event.ctrlKey);
+    const release = () => sync(false);
+    window.addEventListener("keydown", key, true);
+    window.addEventListener("keyup", key, true);
+    window.addEventListener("blur", release);
     let pinchScale = 1;
     const start = (event: Event) => { event.preventDefault(); pinchScale = 1; };
     const gesture = (event: Event) => {
@@ -66,11 +81,13 @@ export function usePointerZoom(
       change(e.clientX ?? box.left + box.width / 2, e.clientY ?? box.top + box.height / 2, e.scale / pinchScale);
       pinchScale = e.scale;
     };
-    element.addEventListener("wheel", wheel, { passive: false });
     element.addEventListener("gesturestart", start, { passive: false });
     element.addEventListener("gesturechange", gesture, { passive: false });
     return () => {
-      element.removeEventListener("wheel", wheel);
+      release();
+      window.removeEventListener("keydown", key, true);
+      window.removeEventListener("keyup", key, true);
+      window.removeEventListener("blur", release);
       element.removeEventListener("gesturestart", start);
       element.removeEventListener("gesturechange", gesture);
     };
