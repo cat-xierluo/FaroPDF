@@ -2,7 +2,7 @@
 
 ## 主题索引
 
-> 本节是历史主题索引，正文当前已到 DEC-221。旧索引存在漏项/重复编号，完整唯一性由机械门禁核验（doc-curator `decisions-id-unique` / `decisions-dec-numbering-continuous` / `context_truth`，见 DEC-204）。2026-08-29 ISS-AUD-01 已补登 DEC-201、合并 DEC-196 两段同号、恢复 DEC-122/138、登记 DEC-060 撤销 tombstone；其余编号不得据此推断连续或完整。
+> 本节是历史主题索引，正文当前已到 DEC-222。旧索引存在漏项/重复编号，完整唯一性由机械门禁核验（doc-curator `decisions-id-unique` / `decisions-dec-numbering-continuous` / `context_truth`，见 DEC-204）。2026-08-29 ISS-AUD-01 已补登 DEC-201、合并 DEC-196 两段同号、恢复 DEC-122/138、登记 DEC-060 撤销 tombstone；其余编号不得据此推断连续或完整。
 
 ### 项目奠基与策略
 - DEC-001 项目命名为 FaroPDF
@@ -236,6 +236,7 @@
 - DEC-219 联网 OCR 传输范围必须明确（2026-12-29）
 - DEC-220 OCR 取消与产物发布使用同一终态边界（2026-12-29）
 - DEC-221 本机 OCR 复用 PDF Processor/RapidOCR，多窗口按窗口路由事件（2026-12-30）
+- DEC-222 v0.4.0 发布与本机覆盖安装记录（2026-12-30）
 
 ### DOC维护
 - DEC-058 官网 / 文档站入口迁出到 personal-site 仓（跨仓 cleanup）
@@ -8364,3 +8365,14 @@ v0.3.0 Apple 芯片托管 runner 三次调度失败。三平台打包改用 GitH
 用户要求本机默认 OCR 使用 RapidOCR，并复用其 PDF Processor 技能已验证的方向校正、倾斜校正与双层文字层实现，PaddleOCR/MinerU 作为可选接口。云端 Dot 的三个草稿 PR 先按原提交合入，补齐安全发布、整份上传 fail-closed 与真实取消。本机引擎不再自行实现识别：Rust 内嵌桥接脚本，按设置或默认路径定位 pdf-processor 的 `scripts` 目录与可导入依赖的 Python，复用其模块只处理所选页并输出报告；RapidOCR 不可用时沿用技能 `auto` 策略回退 ocrmypdf。联网服务改用技能的 API 客户端，凭证只经子进程环境传递，前端逐次确认整份上传。重新评估条件：pdf-processor 独立发布或 RapidOCR 依赖变更时，重新核对桥接脚本的模块接口。
 
 独立窗口按「事件归属窗口、设置归属本机」实现：菜单与拖入事件只送达聚焦或接收窗口，前端监听器绑定自身标签；设置写入后通知其他窗口重读，各窗口保留自己的标签与草稿。第二个可见窗口的真实操作留待实机复验，不以自动化路由测试替代。
+
+## DEC-222 v0.4.0 发布与本机覆盖安装记录
+
+- 日期 2026-12-30
+- 关联 PR #104、DEC-217 至 DEC-221
+
+v0.4.0 经 PR #104 以 squash 合入 main（merge `32f3a975`），合并后核对主干树与 PR head `244eddfe` 完全一致，CI 两项检查通过（test job 9m59s、reader e2e）。打标签 `v0.4.0` 触发 Release：三个平台构建与 publish 全部成功，草稿含 9 个资产。发布前在草稿状态逐项核验：GitHub 资产 digest 与下载文件一致；`latest.json` 的 `darwin-aarch64`、`darwin-x86_64`、`windows-x86_64` 签名与各 `.sig` 相同且 URL 指向 v0.4.0；`FaroPDF_aarch64.app.tar.gz` 通过 minisign 验签；DMG 与更新归档的可执行文件哈希相同（`a0893e90…`）；版本 0.4.0、bundle id、arm64、图标与源码一致。随后取消草稿公开，2026-12-30T16:53:11Z 发布，线上 `releases/latest/download/latest.json` 返回 0.4.0。
+
+发布节奏说明：距上一标签 v0.3.1 约 3.4 小时，未满足 release-workflow 的 24 小时常规间隔；本次按用户明确指令「测试通过后发布 v0.4.0」执行，macOS Actions 配额用量因 billing API 需要 user scope 无法读取，未据此判断。CI 产物仅带链接器 ad-hoc 签名（未配置 Developer ID 公证密钥），与 v0.3.0/v0.3.1 一致；发布真实性由上签名的更新归档与更新清单承担。本机安装沿用 v0.3.x 做法：对交付副本补本地 ad-hoc 签名并 `codesign --verify --deep --strict` 通过后，原子替换 `/Applications/FaroPDF.app`。安装前备份 8 个应用/数据根（58 个文件、32 MiB），安装后核对全部用户数据（settings、WebKit localStorage 中的批注与阅读会话、偏好）逐字节一致，二进制哈希与验证过的发布产物一致；旧 v0.3.1 应用保留在备份目录。安装后未自动启动应用，首次启动由用户进行。
+
+云端草稿 PR #92/#97/#98 的原提交已随 #104 合入并关闭；#93/#94/#95/#96 保持开放。后续观察：真实 PaddleOCR/MinerU 服务调用、第二个可见窗口的真实鼠标操作、原生保存面板与联网取消的实机体验仍为 NOT_VERIFIED，记录在 ISS-UX-03/06/08。
