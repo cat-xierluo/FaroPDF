@@ -15,7 +15,7 @@ FaroPDF 是一个清亮、快速、法律材料友好的 PDF 阅读器。它要�
 | 第一阶段：单文档可用版 | 安全打开一份 PDF、连续阅读、缩放旋转、导航、选择复制、搜索、最近文件、阅读恢复和错误处理 | **机器侧 DELIVERED**：自动化与打包 WKWebView 代表性交互通过；待用户实际材料持续试用后关闭 ISS-CORE-01 |
 | 第二阶段：真实使用反馈 | 用户以单文档版本处理实际材料，记录阻断、性能和工作流需求 | 可开始试用；反馈进入 TASKS 后重新排序，不用历史功能数量决定优先级 |
 | 第三阶段：逐项恢复 | 在同一窗口对照多份 PDF，分别批注、汇总、整理和另存 | ISS-CORE-20 与 ISS-DOC-02 分别核对 PDF 往返、标签切换与阅读状态隔离。v0.3.1 已正式发布；同窗多标签、批注和整理继续试用 |
-| 第四阶段：阅读工作流体验修订 | 常用工具可辨识、空白工作区、定位缩放、扫描识别、图片和填写交付、版本简报 | v0.4.0 体验候选，剩余范围及验证见 ISS-UX-02 至 09 |
+| 第四阶段：阅读工作流体验修订 | 常用工具可辨识、空白工作区、独立窗口、定位缩放、RapidOCR/联网 OCR、图片和填写交付、旋转页签名、版本简报 | v0.4.0 已发布（2026-12-30）；ISS-UX-02 至 09 完成，NOT_VERIFIED 项留在任务卡 |
 
 ## 当前 P0：单文档阅读内核与可用版本
 
@@ -149,6 +149,7 @@ FaroPDF 是一个清亮、快速、法律材料友好的 PDF 阅读器。它要�
 
 ## 进度日志
 
+- 2026-12-30：发布 v0.4.0（PR #104，DEC-222）：点阵阅读体验修订、独立窗口、本机 RapidOCR（复用 PDF processor）与 PaddleOCR/MinerU 接口、旋转页签名和《索拉里斯星·值班记录》。合入云端 OCR 草稿 PR #92/#97/#98 原提交并关闭草稿。Release 三平台构建与 publish 成功，草稿资产、minisign、更新清单逐项核验后公开（2026-12-30T16:53:11Z，DEC-222）；本机 /Applications/FaroPDF.app 覆盖安装为 v0.4.0，用户数据与批注逐字节保留。
 - 2026-07-23：DEC-175~178 + ISS-NEW-N 启动 PDF Expert 证据治理与补采归档：新建 `tests/fixtures/expert/` 受控 fixture（5 页 A4 文字层英文法律样例），把 `manifest.json` `observed_version` 由 25.2.1 更正为实机 3.9.2，新增 `capture-protocol.md` 复现协议；15 张首批图片重新分级为 6 raw-Aminus / 4 raw-B + 1 raw-B-low-confidence / 4 raw-C；4 块硬缺图（chrome 精确尺寸 / 缩略图 / selection 浮条 / shape 6 段合同）归档为 ISS-NEW-N-CROP / THUMB / SEL / SHAPE 子卡；6 处面板修正子卡（ISS-NEW-N-P01~P06）允许基于 raw-Aminus 推进，最高交付等级 wired + geometry-coarse-verified，禁止 visually-verified。
 - 2026-07-23：DEC-173 纠正 PDF Expert 复刻上下文：首批 15 张误标参考图全部迁入 `captures/raw/`，正式证据分类为 11 raw + 4 rejected，accepted-golden 归零；撤销固定 5 列编辑网格和“第一阶段高保真完成”的错误表述；后续只按 TASKS 的 M0～M5 推进。
 - 2026-06-02：初始化 FaroPDF 项目上下文，固定独立项目定位、技术选型、首版功能范围和文档体系。
