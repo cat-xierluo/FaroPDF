@@ -36,6 +36,7 @@ import { beforeAll, describe, expect, test } from "vitest";
 import { createMixedChineseSample, createReadingSample } from "./readingSample";
 import { exerciseBoard, exerciseReview, exerciseThinStroke, exerciseVolatile } from "./reviewInteractions";
 import { registerPreviewCleanup } from "./previewCleanup";
+import { sourceKey } from "../../src/modules/reader/tabIdentity";
 import { chromium, type Browser } from "playwright";
 
 const PROJECT_ROOT = process.cwd();
@@ -797,6 +798,8 @@ describe.skipIf(!RUN_SURFACE_GATE)("单文档阅读路径 · 构建产物", () =
 
   test("高倍率阅读可以回到原段，检索同页与跨页可逐步返回，重开和禁用恢复互不干扰", async () => {
     const page = await browser!.newPage({ viewport: { width: 1120, height: 748 } });
+    const referenceFingerprint = await sourceKey(new Uint8Array(await readFile(REFERENCE_PDF)), "reference.pdf");
+    const referenceSessionKey = `faropdf:reader-session:${referenceFingerprint}`;
     const button = (name: string) => page.getByRole("button", { name, exact: true });
     const scroller = page.locator("main.reader");
     const number = page.locator('input[aria-label="页码"]');
@@ -861,12 +864,11 @@ describe.skipIf(!RUN_SURFACE_GATE)("单文档阅读路径 · 构建产物", () =
       await go(1);
       await move(origin);
       await button("关闭当前 PDF").click();
-      const savedPoint = () => page.evaluate(() => {
-        const key = Object.keys(window.localStorage).find(value => value.startsWith("faropdf:reader-session:"));
-        if (!key) throw new Error("阅读记录没有写入");
+      const savedPoint = () => page.evaluate((key) => {
         const record = JSON.parse(window.localStorage.getItem(key)!);
+        if (!record) throw new Error("当前文档的阅读记录没有写入");
         return { x: record.point?.x, y: record.point?.y, currentPage: record.currentPage };
-      });
+      }, referenceSessionKey);
       const before = await savedPoint();
       expect(before.currentPage).toBe(1);
       expect(before.x).toBeCloseTo(origin.x, 3);
