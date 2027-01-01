@@ -2,6 +2,7 @@
 
 ### Added
 
+- 新增独立的 Rust CI（`.github/workflows/rust-ci.yml`）：在 ubuntu-24.04 安装 Tauri Linux 构建依赖、poppler 与内置 RapidOCR 运行库，用 `scripts/ocr/fetch_models.py` 拉取并校验三份 ONNX 模型后运行 `cargo test --locked --lib`，并断言内置 OCR 集成测试实际执行而非静默跳过。
 - OCR 首次使用引导：打开「扫描与 OCR」时检查 Python 运行库与识别模型，未就绪则显示「首次使用需下载识别模块」卡片，列出项目与大小；点击「下载并安装」后逐项显示已下载/总字节、百分比与阶段，可暂停并断点续传，校验失败或断网给出重试入口。
 
 ### Changed
