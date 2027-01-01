@@ -43,7 +43,7 @@ jobs:
           python3 -m pip install --upgrade --disable-pip-version-check --no-warn-script-location \
             --target "$RUNNER_TEMP/faropdf-ocr-python" \
             "rapidocr==3.9.2" "onnxruntime>=1.17,<2" "pymupdf>=1.23,<2" "pillow>=10" "opencv-python-headless" "numpy"
-          python3 -c "import rapidocr, onnxruntime, fitz, cv2, numpy; print('builtin ocr runtime importable')"
+          PYTHONPATH="$RUNNER_TEMP/faropdf-ocr-python" python3 -c "import rapidocr, onnxruntime, fitz, cv2, numpy; print('builtin ocr runtime importable')"
 
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
