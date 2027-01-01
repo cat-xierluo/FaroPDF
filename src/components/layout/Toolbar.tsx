@@ -6,7 +6,6 @@ import {
   ChevronLeft,
   ChevronRight,
   FolderOpen,
-  Maximize,
   Minus,
   PanelLeft,
   Plus,
@@ -223,9 +222,9 @@ export function Toolbar(props: ToolbarProps) {
             value=""
           >
             <option disabled value="">当前 {formatZoom(zoom)}</option>
-            <option value="fit-page">适合整页</option>
+            <option value="fit-page">适合整页 (⌘9 / Ctrl+9)</option>
             <option value="fit-width">适合宽度</option>
-            <option value="1">实际大小 (100%)</option>
+            <option value="1">实际大小 (100%, ⌘0 / Ctrl+0)</option>
             {[0.5, 0.75, 1.25, 1.5, 2, 3, 4].map((value) => (
               <option key={value} value={value}>{value * 100} %</option>
             ))}
@@ -239,9 +238,6 @@ export function Toolbar(props: ToolbarProps) {
             <Plus aria-hidden="true" size={17} />
           </button>
         </div>
-        <button aria-label="适合整页" className="compact-button" disabled={!document} onClick={() => reader.setZoomPreset("fit-page")} title="适合整页 (⌘9 / Ctrl+9)" type="button">
-          <Maximize aria-hidden="true" size={16} />
-        </button>
         <select aria-label="视图模式" className="toolbar__view" disabled={!document} onChange={(event) => reader.setViewMode(event.target.value as typeof viewMode)} value={viewMode}>
           {viewModes.map((option) => <option key={option.id} value={option.id}>{option.label}</option>)}
         </select>

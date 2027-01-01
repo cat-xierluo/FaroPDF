@@ -6,7 +6,7 @@ import { useOpenDocumentCoordinator, useReaderController, type ReaderController,
 import { registerReadModeTools } from "./modules/reader/readerModeTools";
 import { readPdfFileFromPath } from "./modules/reader/tauriPdfFileService";
 import { useTextSearchController } from "./modules/search";
-import type { AppCommandSignal } from "./shared/app/commands";
+import { isActiveNativeMenuCommandId, type AppCommandSignal } from "./shared/app/commands";
 import { subscribeNativeMenuCommands } from "./shared/app/nativeMenuBridge";
 import { listenOptions } from "./shared/app/windowTarget";
 import { normalizeError } from "./shared/error";
@@ -286,7 +286,7 @@ function App() {
     let unlisten: (() => void) | undefined;
 
     void subscribeNativeMenuCommands((id) => {
-      if (disposed) return;
+      if (disposed || !isActiveNativeMenuCommandId(id)) return;
       if (id === "file-new-workspace") {
         if (handles.current.get(current.current.active)?.allowSwitch()) dispatch({ type: "new" });
         return;

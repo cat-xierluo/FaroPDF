@@ -37,6 +37,8 @@ function makeReader(loaded = false): ReaderController {
     zoomOut: vi.fn(),
     zoomIn: vi.fn(),
     setViewMode: vi.fn(),
+    setZoom: vi.fn(),
+    setZoomPreset: vi.fn(),
     rotateCounterClockwise: vi.fn(),
     rotateClockwise: vi.fn(),
   } as unknown as ReaderController;
@@ -162,6 +164,17 @@ describe("第一阶段生产工具栏", () => {
     expect(reader.rotateClockwise).toHaveBeenCalledTimes(1);
     expect(screen.queryByRole("button", { name: "关闭当前 PDF" })).not.toBeInTheDocument();
     expect(screen.queryByText("contract.pdf")).not.toBeInTheDocument();
+  });
+
+  test("适合整页与实际大小仅通过缩放预设选择，分别派发一次", async () => {
+    const user = userEvent.setup();
+    const reader = makeReader(true);
+    renderToolbar({ loaded: true, reader });
+    expect(screen.queryByRole("button", { name: "适合整页" })).not.toBeInTheDocument();
+    await user.selectOptions(screen.getByRole("combobox", { name: "缩放预设" }), "fit-page");
+    expect(reader.setZoomPreset).toHaveBeenCalledExactlyOnceWith("fit-page");
+    await user.selectOptions(screen.getByRole("combobox", { name: "缩放预设" }), "1");
+    expect(reader.setZoom).toHaveBeenCalledExactlyOnceWith(1);
   });
 
   test("文件名是独立文档标签，只有关闭按钮能关闭文档", async () => {

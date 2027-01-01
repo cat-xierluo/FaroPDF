@@ -1120,6 +1120,25 @@ export function getToolLauncherSections(): AppToolLauncherSection[] {
   }));
 }
 
+/** 历史功能地图查询；生产菜单必须使用 ACTIVE_NATIVE_MENU_COMMAND_IDS。 */
 export function getNativeMenuCommands(): AppCommandDefinition[] {
   return APP_COMMANDS.filter((command) => command.entryPoints.includes("native-menu"));
+}
+
+/**
+ * 生产原生菜单的显式许可清单（ISS-UX-12：阅读/设置切片）。
+ * APP_COMMANDS 是历史功能地图，entryPoints 不等于当前注册；冻结命令、
+ * 已归属阅读顶栏的命令以及 Rust 系统窗口动作一律不经此桥。
+ * 文件菜单迁移在下一切片处理，当前保留已接通的多选打开 / 新建标签。
+ */
+export const ACTIVE_NATIVE_MENU_COMMAND_IDS = [
+  "file-new-workspace", "file-open",
+  "go-first-page", "go-last-page",
+  "go-history-1", "go-history-2", "go-history-3", "go-history-4", "go-history-5",
+  "help-about",
+] as const satisfies readonly AppCommandId[];
+
+const activeNativeMenuIds: ReadonlySet<string> = new Set(ACTIVE_NATIVE_MENU_COMMAND_IDS);
+export function isActiveNativeMenuCommandId(id: unknown): id is AppCommandId {
+  return typeof id === "string" && activeNativeMenuIds.has(id);
 }

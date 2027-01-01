@@ -1,6 +1,7 @@
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
-import { colors, isMarkup, kinds, strokes, type Mark, type ReviewTool } from "../../modules/annotation/reviewModel";
+import { colors, kinds, strokes, type ReviewTool } from "../../modules/annotation/reviewModel";
 import { STAMP_TEMPLATES } from "../../modules/annotation/stamps";
+import { propertyKeys, REVIEW_FONT_SIZES, REVIEW_STAMP_CHOICES } from "../../modules/annotation/reviewProperties";
 import { X } from "../layout/MatrixIcons";
 import { markIcons, Pointer, Erase, Notes, Save, Undo, Redo, Trash, Copy, ReviewPen, PageGrid } from "./ReviewIcons";
 import { useCurrentReview } from "./useReview";
@@ -15,7 +16,7 @@ function Palette({ chosen, onChange, ink = false, label = "批注颜色" }: {
 }) {
   return <div className="review-palette" role="group" aria-label={label}>
     {(ink ? strokes : colors).map(([value, name]) => <button type="button" key={value} aria-label={name}
-      title={name} aria-pressed={value === chosen} onClick={() => onChange(value)}>
+      title={name} aria-pressed={value.toUpperCase() === chosen.toUpperCase()} onClick={() => onChange(value)}>
       <span aria-hidden="true" style={{ backgroundColor: value }}/>
     </button>)}
   </div>;
@@ -71,10 +72,8 @@ function Tool({ id, caption }: { id: ReviewTool; caption?: string }) {
 
 export function ReviewBar() {
   const r = useCurrentReview();
-  const { journal: j, tool, style } = r;
+  const { journal: j, tool } = r;
   if (!r.enabled) return null;
-  const pen = tool === "underline" || tool === "strikeout";
-  const stroke = !isMarkup(tool) && !["pointer", "note", "eraser"].includes(tool);
   return <div role="toolbar" aria-label="批注工具" className="review-bar review-ui">
     <div className="review-tools">
       <Tool id="pointer"/>
@@ -86,76 +85,118 @@ export function ReviewBar() {
       <Tool id="ink"/>
       <Tool id="eraser"/>
       <Tool id="textbox"/>
-      <Tool id={r.shapes ? tool : "rectangle"} caption="形状"/>
+      <select aria-label="选择形状工具" title="形状工具" value={r.shapes ? tool : ""}
+        onChange={e => r.choose(e.target.value as ReviewTool)}>
+        <option value="" disabled>形状</option>
+        {shapes.map(id => <option key={id} value={id}>{kinds[id]}</option>)}
+      </select>
       <Tool id="note" caption="便笺"/>
       <Tool id="stamp"/>
-      <i/>
-      {!r.shapes && tool !== "eraser" && <Palette chosen={pen ? r.pen : stroke ? style.color : r.marker}
-        ink={pen || stroke} onChange={v => pen ? r.setPen(v) : stroke ? r.setStyle({ ...style, color: v }) : r.setMarker(v)} />}
-      {tool === "stamp" && <select aria-label="图章内容" value={style.stamp}
-        onChange={e => r.setStyle({ ...style, stamp: e.target.value as typeof style.stamp })}>
-        {(["reviewed", "important", "todo", "evidence"] as const).map(id =>
-          <option key={id} value={id}>{STAMP_TEMPLATES[id].label}</option>)}
-      </select>}
-      {(tool === "ink" || tool === "textbox") && <select aria-label={tool === "ink" ? "笔宽" : "字号"}
-        value={tool === "ink" ? style.width : style.size}
-        onChange={e => r.setStyle({ ...style, [tool === "ink" ? "width" : "size"]: Number(e.target.value) })}>
-        {(tool === "ink" ? [1, 2, 3, 4, 5, 6, 7, 8] : [10, 12, 14, 16, 20, 24]).map(v =>
-          <option key={v} value={v}>{v} pt</option>)}
-      </select>}
     </div>
     <div className="review-actions">
       {(!!j.local.length || j.unsaved) && <small>{j.error ? "仅本次" : "本机已存"} · {j.local.length}</small>}
-      <button type="button" aria-label="撤销批注" title="撤销批注（⌘Z）" disabled={!j.undo} onClick={() => r.history("undo")}><Undo/></button>
-      <button type="button" aria-label="重做批注" title="重做批注（⌘⇧Z）" disabled={!j.redo} onClick={() => r.history("redo")}><Redo/></button>
+      <button type="button" aria-label="撤销批注" title="撤销批注（⌘Z）" disabled={!j.undo || r.pendingDraft} onClick={() => r.history("undo")}><Undo/></button>
+      <button type="button" aria-label="重做批注" title="重做批注（⌘⇧Z）" disabled={!j.redo || r.pendingDraft} onClick={() => r.history("redo")}><Redo/></button>
       <i/>
       <button type="button" aria-label="另存批注副本" title="保留可识别的 PDF 批注（⌘S）" className="accent"
-        disabled={(!j.local.length && !j.unsaved) || r.busy} onClick={() => void r.output("copy")}><Save/>另存副本</button>
+        disabled={(!j.local.length && !j.unsaved) || r.busy || r.pendingDraft} onClick={() => void r.output("copy")}><Save/>另存副本</button>
       <button type="button" onClick={r.toggle}>完成</button>
     </div>
   </div>;
 }
 
-export function ShapeProperties() {
+export function ReviewPropertyPanel({ collapsed, onCollapse }: { collapsed: boolean; onCollapse: () => void }) {
   const r = useCurrentReview();
-  const { tool, style: p, setStyle: set } = r;
-  const Icon = icons[tool];
-  const filled = tool === "rectangle" || tool === "ellipse";
-  return <aside aria-label="形状工具" className="shape-controls review-ui">
-    <header><strong>形状工具</strong><button type="button" title="关闭形状工具" aria-label="关闭形状工具"
-      onClick={() => r.choose("pointer")}><X/></button></header>
-    <div className="shape-preview" style={{ color: p.color }}>
-      <svg viewBox="0 0 140 80" aria-hidden="true"><g opacity={p.opacity} fill={p.fill || "none"} stroke={p.color}
-        strokeWidth={p.width} strokeDasharray={p.dashed ? "5 3" : undefined}>
-        {tool === "rectangle" ? <rect x="26" y="12" width="88" height="56" /> :
-          tool === "ellipse" ? <ellipse cx="70" cy="40" rx="44" ry="29" /> :
-            <><path d="M24 60L116 20"/>{tool !== "line" && <path d="M97 18L116 20L104 36" strokeDasharray="none" fill="none"/>}
-              {tool === "double-arrow" && <path d="M36 44L24 60L43 62" strokeDasharray="none" fill="none"/>}</>}
-      </g></svg>
-    </div>
-    <div className="review-tools">{shapes.map(id => <Tool key={id} id={id}/>)}</div>
-    <label>线宽 <span>{p.width} pt</span>
-      <input aria-label="线宽" type="range" min="1" max="8" value={p.width} onChange={e => set({ ...p, width: +e.target.value })}/>
-    </label>
-    <div className="review-tools">
-      <button type="button" aria-pressed={!p.dashed} onClick={() => set({ ...p, dashed: false })}>实线</button>
-      <button type="button" aria-pressed={p.dashed} onClick={() => set({ ...p, dashed: true })}>虚线</button>
-    </div>
-    <label>不透明度 <span>{Math.round(p.opacity * 100)}%</span>
-      <input aria-label="不透明度" type="range" min="10" max="100" step="5" value={Math.round(p.opacity * 100)}
-        onChange={e => set({ ...p, opacity: +e.target.value / 100 })}/>
-    </label>
-    <p>边框颜色</p>
-    <Palette ink chosen={p.color} onChange={color => set({ ...p, color })} label="边框颜色"/>
-    {filled && <>
-      <p>填充颜色</p>
-      <div className="review-tools">
-        <button className="shape-no-fill" type="button" aria-pressed={!p.fill} title="无填充"
-          aria-label="无填充" onClick={() => set({ ...p, fill: "" })}><X size={13}/></button>
-        <Palette chosen={p.fill} onChange={fill => set({ ...p, fill })} label="填充颜色"/>
-      </div>
-    </>}
-    <footer><Icon/> 拖动画出{kinds[tool as Mark["type"]]}</footer>
+  const { propertyType: type, properties: p, setProperties: set } = r;
+  if (!type || !p) return null;
+  const keys = propertyKeys(type);
+  const selected = r.selected;
+  const readOnly = !!selected?.embedded;
+  const editing = !!r.pop?.editing;
+  const isCreate = !!r.pop?.create;
+  const required = type === "note" || type === "textbox";
+  const ink = type !== "highlight" && type !== "note";
+  const strokeLabel = ["rectangle", "ellipse", "line", "arrow", "double-arrow"].includes(type) ? "边框颜色" : "颜色";
+  const stampEditable = !selected || (REVIEW_STAMP_CHOICES.some(id => id === selected.stamp?.name) && !selected.stamp?.image);
+  const optionsWithCurrent = (options: readonly number[], current?: number) =>
+    current !== undefined && !options.includes(current) ? [current, ...options] : options;
+  const scope = isCreate ? "新建批注草稿" : selected ? readOnly ? "原文档批注 · 只读" : "已选批注" : "新建批注默认值";
+  const title = kinds[type] + (selected ? " · 第 " + (selected.pageIndex + 1) + " 页" : "");
+  return <aside aria-label="批注属性" className="review-properties review-ui" data-collapsed={collapsed}>
+    <header><strong>{collapsed ? "属性" : "批注属性"}</strong>
+      <button type="button" aria-label={collapsed ? "展开批注属性" : "折叠批注属性"} title={collapsed ? "展开" : "折叠"}
+        aria-expanded={!collapsed} aria-controls="review-property-content" onClick={onCollapse}>{collapsed ? "›" : "‹"}</button>
+      {!collapsed && <button type="button" aria-label="关闭批注属性" title="关闭属性" onClick={r.closeProperties}><X/></button>}
+    </header>
+    <div className="review-property-content" id="review-property-content" hidden={collapsed}>{!collapsed && <>
+      <p className="review-property-scope">{scope}</p>
+      <h3>{title}</h3>
+      {selected?.quote && <blockquote>{selected.quote}</blockquote>}
+      {readOnly ? <>
+        <p role="status">原文档内的批注不会被修改。</p>
+        <p>颜色：{selected.color}</p>
+        {selected.opacity !== undefined && <p>不透明度：{Math.round(selected.opacity * 100)}%</p>}
+        {selected.style?.strokeWidth !== undefined && <p>线宽：{selected.style.strokeWidth} pt</p>}
+        {selected.style?.fontSize !== undefined && <p>字号：{selected.style.fontSize} pt</p>}
+        {selected.stamp?.label && <p>图章内容：{selected.stamp.label}</p>}
+      </> : <>
+        <p>{strokeLabel} <small>{p.color}</small></p>
+        <Palette ink={ink} chosen={p.color} onChange={color => set({ color })} label={strokeLabel}/>
+        {keys.includes("strokeWidth") && <label>线宽
+          <select aria-label="线宽" value={p.strokeWidth} onChange={e => set({ strokeWidth: Number(e.target.value) })}>
+            {optionsWithCurrent([1, 2, 3, 4, 5, 6, 7, 8], p.strokeWidth).map(v =>
+              <option key={v} value={v}>{v} pt</option>)}
+          </select>
+        </label>}
+        {keys.includes("strokeStyle") && <div className="review-tools" role="group" aria-label="线型">
+          <button type="button" aria-pressed={p.strokeStyle === "solid"} onClick={() => set({ strokeStyle: "solid" })}>实线</button>
+          <button type="button" aria-pressed={p.strokeStyle === "dashed"} onClick={() => set({ strokeStyle: "dashed" })}>虚线</button>
+        </div>}
+        {keys.includes("opacity") && <label>不透明度 <span>{Math.round((p.opacity ?? 1) * 100)}%</span>
+          <input aria-label="不透明度" type="range" min="10" max="100" step="5" value={Math.round((p.opacity ?? 1) * 100)}
+            onChange={e => set({ opacity: Number(e.target.value) / 100 })}/>
+        </label>}
+        {keys.includes("fillColor") && <>
+          <p>填充颜色</p>
+          <div className="review-tools"><button className="shape-no-fill" type="button" aria-pressed={!p.fillColor}
+            title="无填充" aria-label="无填充" onClick={() => set({ fillColor: "" })}><X size={13}/></button>
+            <Palette chosen={p.fillColor ?? ""} onChange={fillColor => set({ fillColor })} label="填充颜色"/></div>
+        </>}
+        {keys.includes("fontSize") && <label>字号
+          <select aria-label="字号" value={p.fontSize} onChange={e => set({ fontSize: Number(e.target.value) })}>
+            {optionsWithCurrent(REVIEW_FONT_SIZES, p.fontSize).map(v => <option key={v} value={v}>{v} pt</option>)}
+          </select>
+        </label>}
+        {keys.includes("stampName") && (stampEditable ? <label>图章内容
+          <select aria-label="图章内容" value={p.stampName} onChange={e => {
+            const stampName = REVIEW_STAMP_CHOICES.find(id => id === e.target.value);
+            if (stampName) set({ stampName });
+          }}>
+            {REVIEW_STAMP_CHOICES.map(id => <option key={id} value={id}>{STAMP_TEMPLATES[id].label}</option>)}
+          </select>
+        </label> : <p>原有图章内容：{selected?.stamp?.label ?? "未记录"}（保留原模板）</p>)}
+      </>}
+      {editing ? <>
+        <textarea autoFocus spellCheck={false} value={r.value} aria-label="批注内容"
+          placeholder={type === "textbox" ? "输入纸面文字" : "写下批注…"} onChange={e => r.setValue(e.target.value)}
+          onKeyDown={e => { if (e.key === "Enter" && !e.nativeEvent.isComposing && (e.ctrlKey || e.metaKey)) {
+            e.preventDefault(); r.saveProperties();
+          } }}/>
+      </> : selected?.content && <p>{selected.content}</p>}
+      {r.overflow && <p role="alert">文字无法按当前字号完整放入页面。请缩小字号、缩短文字或取消修改。</p>}
+      {!readOnly && selected && <footer className="review-actions">
+        {r.pendingDraft ? <>
+          <button type="button" onClick={r.dismiss}>取消修改</button>
+          {editing && r.overflow && !!r.value.trim() && <button type="button" onClick={r.asNote}>转为便笺</button>}
+          <button type="button" className="primary" disabled={r.overflow || (!!editing && required && !r.value.trim())}
+            onClick={r.saveProperties}>{editing ? "保存批注" : "保存属性"}</button>
+        </> : <>
+          <button type="button" onClick={() => r.inspect(selected, { x: 0, y: 0 }, true)}>{type === "textbox" ? "编辑文字" : type === "note" ? "编辑便笺" : selected.content ? "编辑备注" : "加备注"}</button>
+          <button type="button" className="danger" aria-label="删除批注" onClick={() => r.remove(selected)}><Trash size={15}/></button>
+        </>}
+      </footer>}
+      {!selected && <p className="review-property-scope">仅影响之后新建的批注，不修改已有标记。</p>}
+    </>} </div>
   </aside>;
 }
 
@@ -199,7 +240,7 @@ export function PendingClose({ stay, close }: { stay: () => void; close: () => v
 
 export function ReviewPopup() {
   const r = useCurrentReview();
-  const { pick, pop } = r;
+  const { pick } = r;
   if (!r.available) return null;
   if (pick) return <Float x={pick.x} y={pick.y} label="选文工具">
     <div className="review-tools">
@@ -218,42 +259,6 @@ export function ReviewPopup() {
         } catch { r.tell("无法自动复制，可按 ⌘C 或 Ctrl+C 复制选区。", true); }
       }}><Copy size={15}/></button>
     </div>
-    <Palette chosen={r.marker} onChange={c => { r.setMarker(c); r.selectText("highlight", pick, c); }}/>
   </Float>;
-  if (!pop) return null;
-  const { mark: m, editing } = pop;
-  const required = m.type === "note" || m.type === "textbox";
-  const ink = m.type !== "highlight" && m.type !== "note";
-  const label = kinds[m.type] + " · 第 " + (m.pageIndex + 1) + " 页";
-  return <Float x={pop.x} y={pop.y} label="批注详情">
-    <header><strong><b style={{ background: editing ? r.editColor : m.color }}/>{label}</strong>
-      {m.embedded && <small>原文档 · 只读</small>}
-      <button type="button" title="关闭" aria-label="关闭批注详情" onClick={r.dismiss}><X size={13}/></button></header>
-    {m.quote && <blockquote>{m.quote}</blockquote>}
-    {editing ? <>
-      <textarea autoFocus spellCheck={false} value={r.value} aria-label="批注内容" placeholder={m.type === "textbox" ? "输入纸面文字" : "写下批注…"}
-        onChange={e => r.setValue(e.target.value)} onKeyDown={e => {
-          if (e.key === "Enter" && !e.nativeEvent.isComposing && (e.ctrlKey || e.metaKey)) {
-            e.preventDefault();
-            r.saveComment();
-          }
-        }}/>
-      <Palette chosen={r.editColor} ink={ink} onChange={r.setEditColor}/>
-      {r.overflow && <p role="alert">文字超出页面，请缩短或转为便笺保留全文。</p>}
-      <div className="review-actions">
-        {!pop.create && <button type="button" className="danger" onClick={() => r.remove(m)}><Trash size={14}/>删除</button>}
-        <button type="button" onClick={r.dismiss}>取消</button>
-        {r.overflow ? <button type="button" className="primary" disabled={!r.value.trim()} onClick={r.asNote}>转为便笺</button>
-          : <button type="button" className="primary" disabled={required && !r.value.trim()} onClick={r.saveComment}>保存批注</button>}
-      </div>
-    </> : <>
-      {m.content && <p>{m.content}</p>}
-      {!m.embedded && <div className="review-actions">
-        <Palette chosen={m.color} ink={ink}
-          onChange={color => r.commit([{ ...m, color }])} />
-        <button type="button" onClick={() => r.inspect(m, pop, true)}>{m.content ? "编辑" : "加备注"}</button>
-        <button type="button" className="danger" aria-label="删除批注" title="删除批注" onClick={() => r.remove(m)}><Trash size={15}/></button>
-      </div>}
-    </>}
-  </Float>;
+  return null;
 }

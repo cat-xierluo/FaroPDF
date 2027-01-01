@@ -1,5 +1,5 @@
 import { listen } from "@tauri-apps/api/event";
-import { getCommandById, type AppCommandId } from "./commands";
+import { isActiveNativeMenuCommandId, type AppCommandId } from "./commands";
 import { listenOptions } from "./windowTarget";
 
 export const NATIVE_MENU_COMMAND_EVENT = "faropdf://command";
@@ -24,16 +24,9 @@ export async function subscribeNativeMenuCommands(handler: NativeMenuCommandHand
 }
 
 function parseNativeMenuCommand(payload: NativeMenuCommandPayload): AppCommandId | null {
-  if (typeof payload.id !== "string") {
-    return null;
-  }
-
-  const command = getCommandById(payload.id as AppCommandId);
-  if (!command || !command.entryPoints.includes("native-menu")) {
-    return null;
-  }
-
-  return command.id;
+  // 无法从历史 catalog 推断当前发布面。已迁移入口、冻结能力和 OS 命令
+  // 均不应由此事件触发；异常 payload 同样拒绝。
+  return isActiveNativeMenuCommandId(payload?.id) ? payload.id : null;
 }
 
 function isTauriRuntime(): boolean {

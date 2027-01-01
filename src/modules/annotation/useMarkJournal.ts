@@ -4,17 +4,18 @@ import { buildAnnotationSidecar } from "./sidecar";
 import { readReviewDraft } from "./reviewDraftStorage";
 import { embeddedMarks, fillQuotes } from "./embeddedMarks";
 import { isMarkup, sortMarks, type Mark } from "./reviewModel";
+import { reviseSelectedMark, type MarkPropertyEdit } from "./reviewProperties";
 
-interface Journal {
+export interface Journal {
   local: Mark[];
   before: Mark[][];
   after: Mark[][];
   ready: boolean;
   changed: boolean;
 }
-type Edit = { type: "load" | "put" | "restore"; items: Mark[] } | { type: "remove"; id: string } | { type: "undo" | "redo" | "pending" };
+type Edit = { type: "load" | "put" | "restore"; items: Mark[] } | { type: "remove"; id: string } | { type: "undo" | "redo" | "pending" } | { type: "properties"; edit: MarkPropertyEdit };
 
-function reducer(s: Journal, edit: Edit): Journal {
+export function reduceMarkJournal(s: Journal, edit: Edit): Journal {
   if (edit.type === "pending") return empty;
   if (edit.type === "load") return { ...empty, ready: true, local: edit.items };
   if (edit.type === "restore") return { ...empty, ready: true, changed: true, local: edit.items, before: [[]] };
@@ -25,6 +26,12 @@ function reducer(s: Journal, edit: Edit): Journal {
   if (edit.type === "redo") return after.length ? { ...s, changed: true,
     local: after.at(-1)!, after: after.slice(0, -1), before: [...before, local] } : s;
   let next = local;
+  if (edit.type === "properties") {
+    const result = reviseSelectedMark(local, edit.edit);
+    // No-op, invalid and stale selections do not touch undo/redo or sidecar.
+    if (result.status !== "changed") return s;
+    next = local.map(m => m.id === result.mark.id ? result.mark : m);
+  }
   if (edit.type === "remove") next = local.filter(m => m.id !== edit.id);
   if (edit.type === "put") {
     const incoming = new Map(edit.items.filter(m => !m.embedded).map(m => [m.id, m]));
@@ -38,7 +45,7 @@ const empty: Journal = { local: [], before: [], after: [], ready: false, changed
 
 /** ReadingSession 按 documentId 重建。编辑历史不跨文档，落盘前检查其他窗口是否已改同一稿。 */
 export function useMarkJournal(reader: ReaderController, scanAll: boolean) {
-  const [s, dispatch] = useReducer(reducer, empty);
+  const [s, dispatch] = useReducer(reduceMarkJournal, empty);
   const [error, setError] = useState("");
   const [pendingLegacy, setPendingLegacy] = useState<Mark[]>([]);
   const saved = useRef<{ key: string; identity: string; raw: string | null } | null>(null);
