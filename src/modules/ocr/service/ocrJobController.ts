@@ -12,7 +12,7 @@ import type { OcrJob } from "../../../shared/ocr/types";
  * Controller for the persistent OCR job queue.
  *
  * The Tauri side owns the on-disk `ocr-jobs.json` and runs the actual
- * `ocrmypdf` / `curl` dispatch in a background task. This controller
+ * 内置 RapidOCR / `curl` dispatch in a background task. This controller
  * just polls the Rust state and exposes high-level operations:
  *
  * - `startOcrJob` triggers `start_ocr_job` (which spawns the task and

@@ -4,9 +4,9 @@ import { createOcrNetworkConsentDecision, createOcrPrivacyNotice } from "../../.
 import { createOcrPrivacyConsentGuard } from "./consentGuard";
 
 const localProvider: OcrProviderConfig = {
-  id: "local-ocrmypdf",
-  type: "local-ocrmypdf",
-  displayName: "本地 OCRmyPDF",
+  id: "rapidocr",
+  type: "rapidocr",
+  displayName: "RapidOCR（本机）",
   enabled: true,
   requiresNetworkConsent: false,
 };
@@ -22,8 +22,8 @@ const cloudProvider: OcrProviderConfig = {
 };
 
 const cloudRequest: PreparedOcrRequest = {
-  inputPath: "/Users/alice/Cases/secret/source.pdf",
-  outputPath: "/Users/alice/Cases/secret/source-ocr.pdf",
+  inputPath: "/tmp/faropdf-fixtures/Cases/secret/source.pdf",
+  outputPath: "/tmp/faropdf-fixtures/Cases/secret/source-ocr.pdf",
   outputStrategy: "new-layered-pdf",
   providerId: "paddleocr",
   pageRange: "1-2",
@@ -44,7 +44,7 @@ describe("OCR privacy consent guard", () => {
     expect(result.errors).toContain("联网 OCR 需要本次隐私确认。");
     expect(result.notice?.providerId).toBe("paddleocr");
     expect(result.auditRecord.consentStatus).toBe("missing");
-    expect(JSON.stringify(result.auditRecord)).not.toContain("/Users/alice/Cases/secret/source.pdf");
+    expect(JSON.stringify(result.auditRecord)).not.toContain("/tmp/faropdf-fixtures/Cases/secret/source.pdf");
   });
 
   test("allows cloud OCR only when consent matches the current provider, page range, and output path", () => {
@@ -132,7 +132,7 @@ describe("OCR privacy consent guard", () => {
     const result = guard.evaluate({
       request: {
         ...cloudRequest,
-        outputPath: "/Users/alice/Cases/secret/changed-ocr.pdf",
+        outputPath: "/tmp/faropdf-fixtures/Cases/secret/changed-ocr.pdf",
         privacyNotice: staleNotice,
         privacyConsent: staleConsent,
       },
@@ -162,7 +162,7 @@ describe("OCR privacy consent guard", () => {
     const result = guard.evaluate({
       request: {
         ...cloudRequest,
-        inputPath: "/Users/alice/Cases/secret/different-source.pdf",
+        inputPath: "/tmp/faropdf-fixtures/Cases/secret/different-source.pdf",
         privacyNotice: staleNotice,
         privacyConsent: staleConsent,
       },
@@ -257,7 +257,7 @@ describe("OCR privacy consent guard", () => {
     const result = guard.evaluate({
       request: {
         ...cloudRequest,
-        providerId: "local-ocrmypdf",
+        providerId: "rapidocr",
       },
       provider: localProvider,
       now: "2026-06-02T12:00:00.000Z",

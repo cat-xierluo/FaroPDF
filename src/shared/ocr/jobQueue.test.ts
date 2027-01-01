@@ -14,8 +14,8 @@ function makeJob(overrides: Partial<OcrCommandJob> = {}): OcrCommandJob {
     inputPathSummary: { kind: "local-pdf", fingerprint: "abc", redacted: "[path].pdf" },
     outputPath: "/tmp/source-ocr.pdf",
     outputPathSummary: { kind: "local-pdf", fingerprint: "def", redacted: "[path]-ocr.pdf" },
-    backend: "local-ocrmypdf",
-    providerId: "local-ocrmypdf",
+    backend: "rapidocr",
+    providerId: "rapidocr",
     status: "queued",
     outputStrategy: "new-layered-pdf",
     progress: { stage: "queued", completedPages: 0, totalPages: 0 },
@@ -28,7 +28,8 @@ function makeJob(overrides: Partial<OcrCommandJob> = {}): OcrCommandJob {
 
 describe("OCR job queue helpers", () => {
   test("formats known backend labels", () => {
-    expect(formatOcrBackendLabel("local-ocrmypdf")).toBe("本地 ocrmypdf");
+    expect(formatOcrBackendLabel("rapidocr")).toBe("RapidOCR（本机）");
+    expect(formatOcrBackendLabel("legal-skills")).toBe("RapidOCR（本机）");
     expect(formatOcrBackendLabel("paddleocr")).toBe("PaddleOCR");
     expect(formatOcrBackendLabel("mineru")).toBe("MinerU");
     expect(formatOcrBackendLabel("custom")).toBe("custom");
@@ -56,7 +57,7 @@ describe("OCR job queue helpers", () => {
 
   test("stores redacted summaries without leaking the full path", () => {
     const job = makeJob({
-      inputPath: "/Users/secret/Cases, confidential/source.pdf",
+      inputPath: "/tmp/faropdf-fixtures/Cases, confidential/source.pdf",
       inputPathSummary: { kind: "local-pdf", fingerprint: "deadbeef", redacted: "[path].pdf" },
     });
     expect(job.inputPathSummary.redacted).toBe("[path].pdf");

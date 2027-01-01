@@ -7,7 +7,7 @@
  * 受控 PDF，供 docs/reference/reader-reference/ 采集与视觉比对复用。
  *
  * 为什么不用 tests/fixtures/ocr/scan-only-sample.pdf：
- *  - 该文件刻意无文字层（扫描件，为 ocrmypdf 路径设计），只有 2 页，
+ *  - 该文件刻意无文字层（扫描件，供 OCR 路径验证），只有 2 页，
  *    且被 .gitignore 排除。M1 要求 read/thumbnails/annotate/edit 四状态
  *    共用同一份 fixture 并复采两次做稳定性 diff；无文字层则搜索/选区/
  *    批注态都无法真实呈现，多页多样性也不足。

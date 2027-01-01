@@ -33,8 +33,7 @@ describe("default app settings", () => {
     expect(settings.autoUpdateCheck).toBe(true);
     expect(settings.recentFiles).toEqual([]);
     expect(settings.ocrProviders.map((provider) => provider.type)).toEqual([
-      "local-ocrmypdf",
-      "legal-skills",
+      "rapidocr",
       "paddleocr",
       "mineru",
     ]);

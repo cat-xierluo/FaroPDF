@@ -57,7 +57,7 @@ export interface OcrWorkspaceParameters {
 
 /**
  * Provider 类别归一化：根据 id / endpoint / known provider 列表推断 "local" vs "cloud"。
- * 本地 provider（local-ocrmypdf / legal-skills）走本机二进制；云端 provider
+ * 本地 provider（rapidocr）走内置识别运行时；云端 provider
  * （paddleocr / mineru / 其他 endpoint 形式）需要网络。
  */
 function classifyProviderKind(provider: OcrProviderConfig | null | undefined): "local" | "cloud" {
@@ -65,7 +65,7 @@ function classifyProviderKind(provider: OcrProviderConfig | null | undefined): "
     return "local";
   }
   const id = provider.id.toLowerCase();
-  if (id.startsWith("local-") || id === "legal-skills") {
+  if (id === "rapidocr" || id.startsWith("local-") || id === "legal-skills") {
     return "local";
   }
   if (provider.endpoint && /^https?:\/\//.test(provider.endpoint) && !/localhost|127\.|::1/.test(provider.endpoint)) {

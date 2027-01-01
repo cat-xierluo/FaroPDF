@@ -1,7 +1,7 @@
-//! OCR provider dispatch — spawns the local `ocrmypdf` subprocess or
-//! shells out to `curl` for cloud providers. The dispatch layer keeps
-//! process lifecycle and progress reporting in one place so the queue
-//! state machine can stay focused on persistence.
+//! OCR provider dispatch — runs the built-in RapidOCR runtime or shells out
+//! to `curl` for cloud providers. The dispatch layer keeps process lifecycle
+//! and progress reporting in one place so the queue state machine can stay
+//! focused on persistence.
 
 use std::{
     fs,
@@ -12,31 +12,21 @@ use std::{
 
 use crate::ocr_process::{configure_cancellable_command, ensure_not_cancelled, wait_cancellable_child};
 
-/// Embedded bridge that reuses the pdf-processor skill modules for RapidOCR.
-const PDF_PROCESSOR_BRIDGE: &str = include_str!("../../scripts/ocr/faropdf_pdf_processor_bridge.py");
-
-/// Where the host found the pdf-processor skill and a Python that can run it.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct PdfProcessorPaths {
-    pub python: PathBuf,
-    pub scripts_dir: PathBuf,
-    /// The interpreter imports `rapidocr`; otherwise only the API backends are usable.
-    pub rapid_ocr: bool,
-}
+use crate::ocr_runtime::{python_path_env, OcrRuntimePaths};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum OcrDispatchBackend {
-    LocalOcrMyPdf,
-    LegalSkills,
+    /// Built-in RapidOCR runtime (local, offline after the first-run module setup).
+    RapidOcr,
     PaddleOcr,
     MinerU,
 }
 
 impl OcrDispatchBackend {
+    /// Legacy queued jobs recorded `local-ocrmypdf` / `legal-skills`; both now mean the built-in runtime.
     pub fn from_str(value: &str) -> Option<Self> {
         match value {
-            "local-ocrmypdf" => Some(Self::LocalOcrMyPdf),
-            "legal-skills" => Some(Self::LegalSkills),
+            "rapidocr" | "local-ocrmypdf" | "legal-skills" => Some(Self::RapidOcr),
             "paddleocr" => Some(Self::PaddleOcr),
             "mineru" => Some(Self::MinerU),
             _ => None,
@@ -45,8 +35,7 @@ impl OcrDispatchBackend {
 
     pub fn as_str(&self) -> &'static str {
         match self {
-            Self::LocalOcrMyPdf => "local-ocrmypdf",
-            Self::LegalSkills => "legal-skills",
+            Self::RapidOcr => "rapidocr",
             Self::PaddleOcr => "paddleocr",
             Self::MinerU => "mineru",
         }
@@ -59,10 +48,9 @@ pub struct OcrDispatchRequest {
     pub input_path: String,
     pub output_path: String,
     pub page_range: Option<String>,
-    pub language: Option<String>,
     pub endpoint: Option<String>,
     pub api_key: Option<String>,
-    pub pdf_processor: Option<PdfProcessorPaths>,
+    pub runtime: Option<OcrRuntimePaths>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -163,28 +151,15 @@ pub(crate) fn dispatch_ocr_staged(
     let mut staged_request = request.clone();
     staged_request.output_path = staged.to_string_lossy().into_owned();
     match request.backend {
-        OcrDispatchBackend::LocalOcrMyPdf => {
-            dispatch_local(&staged_request, cancelled)?;
-        }
-        OcrDispatchBackend::LegalSkills => {
-            // Same policy as pdf-processor `auto`: RapidOCR first, ocrmypdf when unavailable.
-            let paths = request.pdf_processor.clone().filter(|paths| paths.rapid_ocr);
-            match paths {
-                Some(paths) => match dispatch_pdf_processor_rapid(&staged_request, &paths, cancelled) {
-                    Err(OcrDispatchError::ToolMissing { .. }) => {
-                        eprintln!("RapidOCR 不可用，回退本地 ocrmypdf。");
-                        dispatch_local(&staged_request, cancelled)?
-                    }
-                    other => other?,
-                },
-                None => dispatch_local(&staged_request, cancelled)?,
-            }
+        OcrDispatchBackend::RapidOcr => {
+            let runtime = request.runtime.clone().ok_or_else(|| OcrDispatchError::ToolMissing {
+                tool: "RapidOCR 识别模块".to_string(),
+                install_hint: "在扫描与 OCR 面板完成首次模块下载".to_string(),
+            })?;
+            dispatch_rapid(&staged_request, &runtime, cancelled)?;
         }
         OcrDispatchBackend::PaddleOcr | OcrDispatchBackend::MinerU => {
-            match request.pdf_processor.clone() {
-                Some(paths) => dispatch_pdf_processor_api(&staged_request, &paths, cancelled)?,
-                None => dispatch_cloud(&staged_request, cancelled)?,
-            }
+            dispatch_cloud(&staged_request, cancelled)?;
         }
     }
 
@@ -227,44 +202,73 @@ fn ensure_new_output(destination: &Path) -> Result<(), OcrDispatchError> {
     }
 }
 
-fn dispatch_local(request: &OcrDispatchRequest, cancelled: &dyn Fn() -> bool) -> Result<(), OcrDispatchError> {
-    let language = ocr_language_argument(request.language.as_deref())
-        .ok_or_else(|| OcrDispatchError::ProcessFailed { exit_code: None, message: "OCR 识别语言不受支持。".into() })?;
-    let tool = "ocrmypdf";
-    let mut command = build_local_command(request, language, Path::new(&request.output_path));
-
+/// Built-in RapidOCR runtime: `python -m faropdf_ocr run` with the embedded package on PYTHONPATH.
+fn dispatch_rapid(
+    request: &OcrDispatchRequest,
+    runtime: &OcrRuntimePaths,
+    cancelled: &dyn Fn() -> bool,
+) -> Result<(), OcrDispatchError> {
+    // Keep the JSON report out of the user's output directory and remove it
+    // automatically on every return path, including success and cancellation.
+    let report_dir = tempfile::Builder::new()
+        .prefix("faropdf-ocr-report-")
+        .tempdir()
+        .map_err(|_| output_failed("无法创建 OCR 报告临时目录。"))?;
+    let report_path = report_dir.path().join("report.json");
+    let mut command = build_rapid_command(runtime, request, Path::new(&request.output_path), &report_path);
     configure_cancellable_command(&mut command);
     ensure_not_cancelled(cancelled)?;
-
     let output = match command.spawn() {
         Ok(child) => wait_cancellable_child(child, cancelled)?,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-            return Err(OcrDispatchError::ToolMissing {
-                tool: tool.to_string(),
-                install_hint: "通过 brew install ocrmypdf 或 pip install ocrmypdf 安装".to_string(),
-            });
-        }
-        Err(error) => {
-            return Err(OcrDispatchError::SpawnFailed {
-                command: tool.to_string(),
-                message: error.to_string(),
-            });
-        }
+        Err(error) => return Err(OcrDispatchError::SpawnFailed {
+            command: runtime.python.to_string_lossy().into_owned(),
+            message: error.to_string(),
+        }),
     };
-
-    if !output.status.success() {
-        let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
-        return Err(OcrDispatchError::ProcessFailed {
-            exit_code: output.status.code(),
-            message: if stderr.is_empty() {
-                "未知错误。".to_string()
-            } else {
-                stderr
-            },
-        });
+    if output.status.success() {
+        return Ok(());
     }
+    let report = std::fs::read_to_string(&report_path)
+        .ok()
+        .and_then(|text| serde_json::from_str::<serde_json::Value>(&text).ok());
+    let error_text = report
+        .as_ref()
+        .and_then(|value| value.get("error"))
+        .and_then(|value| value.as_str())
+        .map(|text| text.to_string())
+        .unwrap_or_else(|| stderr_tail(&output.stderr));
+    match output.status.code() {
+        Some(3) => Err(OcrDispatchError::ToolMissing {
+            tool: "RapidOCR 识别模块".to_string(),
+            install_hint: "在扫描与 OCR 面板完成首次模块下载".to_string(),
+        }),
+        Some(2) => Err(OcrDispatchError::ProcessFailed { exit_code: Some(2), message: if error_text.is_empty() { "页码范围无效。".into() } else { error_text } }),
+        _ => Err(OcrDispatchError::ProcessFailed {
+            exit_code: output.status.code(),
+            message: if error_text.is_empty() { "识别模块未能完成识别。".into() } else { error_text },
+        }),
+    }
+}
 
-    Ok(())
+fn build_rapid_command(
+    runtime: &OcrRuntimePaths,
+    request: &OcrDispatchRequest,
+    output: &Path,
+    report: &Path,
+) -> Command {
+    let mut command = Command::new(&runtime.python);
+    command
+        .args(["-m", crate::ocr_runtime::RUNTIME_PACKAGE_DIR, "run"])
+        .arg("--input").arg(&request.input_path)
+        .arg("--output").arg(output)
+        .arg("--model-dir").arg(&runtime.model_dir)
+        .arg("--report").arg(report)
+        .current_dir(&runtime.package_parent)
+        .env("PYTHONPATH", python_path_env(&runtime.site_dir));
+    if let Some(range) = request.page_range.as_deref().map(str::trim).filter(|range| !range.is_empty()) {
+        command.arg("--pages").arg(range);
+    }
+    command
 }
 
 fn dispatch_cloud(request: &OcrDispatchRequest, cancelled: &dyn Fn() -> bool) -> Result<(), OcrDispatchError> {
@@ -332,29 +336,7 @@ fn dispatch_cloud(request: &OcrDispatchRequest, cancelled: &dyn Fn() -> bool) ->
     Ok(())
 }
 
-fn build_local_command(request: &OcrDispatchRequest, language: &'static str, output: &Path) -> Command {
-    let mut command = Command::new("ocrmypdf");
-    command.arg("-l").arg(language).arg("--skip-text").arg("--output-type").arg("pdf")
-        .arg(&request.input_path).arg(output);
-    if let Some(page_range) = request.page_range.as_ref() {
-        let trimmed = page_range.trim();
-        if !trimmed.is_empty() { command.arg("--pages").arg(trimmed); }
-    }
-    command
-}
-
-/// Exact whitelist: no user-controlled value is ever forwarded as a CLI argument.
-pub(crate) fn ocr_language_argument(language: Option<&str>) -> Option<&'static str> {
-    match language {
-        None | Some("chi_sim+eng") => Some("chi_sim+eng"),
-        Some("chi_sim") => Some("chi_sim"),
-        Some("chi_tra+eng") => Some("chi_tra+eng"),
-        Some("eng") => Some("eng"),
-        _ => None,
-    }
-}
-
-/// Stage in a private sibling directory, then publish with a no-replace hard link.
+// Stage in a private sibling directory, then publish with a no-replace hard link.
 /// Shared with scan preprocessing so a cleaned PDF never replaces an existing file.
 pub(crate) struct StagedOutput { dir: PathBuf, pub(crate) file: PathBuf }
 
@@ -392,137 +374,6 @@ impl Drop for StagedOutput {
         // Private 0700 directory owned by this job; also removes bridge/report helpers.
         let _ = std::fs::remove_dir_all(&self.dir);
     }
-}
-
-/// RapidOCR through the pdf-processor bridge; the report file survives process exit.
-fn dispatch_pdf_processor_rapid(
-    request: &OcrDispatchRequest,
-    paths: &PdfProcessorPaths,
-    cancelled: &dyn Fn() -> bool,
-) -> Result<(), OcrDispatchError> {
-    let staged = Path::new(&request.output_path);
-    let work_dir = StagedOutput::new(staged)?;
-    let bridge = work_dir.dir.join("faropdf_pdf_processor_bridge.py");
-    let report_path = work_dir.dir.join("report.json");
-    std::fs::write(&bridge, PDF_PROCESSOR_BRIDGE)
-        .map_err(|_| output_failed("无法写入 OCR 桥接脚本。"))?;
-    let mut command = build_pdf_processor_rapid_command(
-        &paths.python, &paths.scripts_dir, &bridge, &report_path, request, staged,
-    );
-    configure_cancellable_command(&mut command);
-    ensure_not_cancelled(cancelled)?;
-    let output = match command.spawn() {
-        Ok(child) => wait_cancellable_child(child, cancelled)?,
-        Err(error) => return Err(OcrDispatchError::SpawnFailed {
-            command: paths.python.to_string_lossy().into_owned(),
-            message: error.to_string(),
-        }),
-    };
-    if output.status.success() {
-        return Ok(());
-    }
-    let report = std::fs::read_to_string(&report_path)
-        .ok()
-        .and_then(|text| serde_json::from_str::<serde_json::Value>(&text).ok());
-    let error_text = report
-        .as_ref()
-        .and_then(|value| value.get("error"))
-        .and_then(|value| value.as_str())
-        .map(|text| text.to_string())
-        .unwrap_or_else(|| stderr_tail(&output.stderr));
-    match output.status.code() {
-        Some(3) => Err(OcrDispatchError::ToolMissing {
-            tool: "RapidOCR（PDF Processor）".to_string(),
-            install_hint: "安装 rapidocr：pip install rapidocr，并确认 OCR 设置中的 PDF Processor 目录".to_string(),
-        }),
-        Some(2) => Err(OcrDispatchError::ProcessFailed { exit_code: Some(2), message: if error_text.is_empty() { "页码范围无效。".into() } else { error_text } }),
-        _ => Err(OcrDispatchError::ProcessFailed {
-            exit_code: output.status.code(),
-            message: if error_text.is_empty() { "PDF Processor 未能完成识别。".into() } else { error_text },
-        }),
-    }
-}
-
-fn build_pdf_processor_rapid_command(
-    python: &Path,
-    scripts_dir: &Path,
-    bridge: &Path,
-    report: &Path,
-    request: &OcrDispatchRequest,
-    output: &Path,
-) -> Command {
-    let mut command = Command::new(python);
-    command.arg(bridge)
-        .arg("--input").arg(&request.input_path)
-        .arg("--output").arg(output)
-        .arg("--scripts-dir").arg(scripts_dir)
-        .arg("--report").arg(report);
-    if let Some(range) = request.page_range.as_deref().map(str::trim).filter(|range| !range.is_empty()) {
-        command.arg("--pages").arg(range);
-    }
-    command
-}
-
-/// PaddleOCR / MinerU through the skill's real API clients; credentials travel by env only.
-fn dispatch_pdf_processor_api(
-    request: &OcrDispatchRequest,
-    paths: &PdfProcessorPaths,
-    cancelled: &dyn Fn() -> bool,
-) -> Result<(), OcrDispatchError> {
-    let endpoint = request.endpoint.as_deref().filter(|value| !value.trim().is_empty())
-        .ok_or_else(|| OcrDispatchError::CredentialMissing("缺少 endpoint。".to_string()))?;
-    let api_key = request.api_key.as_deref().filter(|value| !value.trim().is_empty())
-        .ok_or_else(|| OcrDispatchError::CredentialMissing("缺少 API 凭证。".to_string()))?;
-    let mut command = build_pdf_processor_api_command(
-        &paths.python, &paths.scripts_dir, request, Path::new(&request.output_path),
-    );
-    match request.backend {
-        OcrDispatchBackend::PaddleOcr => {
-            command.env("PADDLE_OCR_API_ENDPOINT", endpoint).env("PADDLE_OCR_API_KEY", api_key);
-        }
-        OcrDispatchBackend::MinerU => {
-            command.env("MINERU_API_BASE", endpoint).env("MINERU_API_TOKEN", api_key);
-        }
-        _ => {}
-    }
-    configure_cancellable_command(&mut command);
-    ensure_not_cancelled(cancelled)?;
-    let output = match command.spawn() {
-        Ok(child) => wait_cancellable_child(child, cancelled)?,
-        Err(error) => return Err(OcrDispatchError::SpawnFailed {
-            command: paths.python.to_string_lossy().into_owned(),
-            message: error.to_string(),
-        }),
-    };
-    if output.status.success() {
-        return Ok(());
-    }
-    let stderr = stderr_tail(&output.stderr);
-    Err(OcrDispatchError::ProcessFailed {
-        exit_code: output.status.code(),
-        message: if stderr.is_empty() { "云端 OCR 服务未返回可用结果。".into() } else { stderr },
-    })
-}
-
-fn build_pdf_processor_api_command(
-    python: &Path,
-    scripts_dir: &Path,
-    request: &OcrDispatchRequest,
-    output: &Path,
-) -> Command {
-    let backend = match request.backend {
-        OcrDispatchBackend::MinerU => "mineru_api",
-        _ => "paddle_api",
-    };
-    let mut command = Command::new(python);
-    command.arg(scripts_dir.join("pdf-ocr.py"))
-        .arg("--input").arg(&request.input_path)
-        .arg("--output").arg(output)
-        .arg("--backend").arg(backend)
-        .arg("--no-env-file")
-        .arg("--quality-min-searchable-ratio").arg("0")
-        .arg("--quiet");
-    command
 }
 
 fn build_endpoint_url(endpoint: &str, backend: &str) -> Result<String, OcrDispatchError> {
@@ -621,10 +472,9 @@ mod tests {
             input_path: input.to_string_lossy().to_string(),
             output_path: output.to_string_lossy().to_string(),
             page_range: None,
-            language: None,
             endpoint: Some(endpoint),
             api_key: Some("mock-value".into()),
-            pdf_processor: None,
+            runtime: None,
         }
     }
 
@@ -686,45 +536,45 @@ mod tests {
     }
 
     #[test]
-    fn pdf_processor_commands_pass_paths_pages_and_credentials_safely() {
-        use super::{build_pdf_processor_api_command, build_pdf_processor_rapid_command, PdfProcessorPaths};
-        let paths = PdfProcessorPaths { python: PathBuf::from("/opt/python3"), scripts_dir: PathBuf::from("/skills/pdf-processor/scripts"), rapid_ocr: true };
-        let mut request = OcrDispatchRequest { backend: OcrDispatchBackend::PaddleOcr, input_path: "/tmp/in.pdf".into(), output_path: "/tmp/staged/out.pdf".into(), page_range: Some("1,3-5".into()), language: None, endpoint: Some("https://ocr.example.test".into()), api_key: Some("secret-token".into()), pdf_processor: Some(paths.clone()) };
-        let rapid = build_pdf_processor_rapid_command(&paths.python, &paths.scripts_dir, Path::new("/tmp/staged/bridge.py"), Path::new("/tmp/staged/report.json"), &request, Path::new("/tmp/staged/out.pdf"));
-        let rapid_args: Vec<String> = rapid.get_args().map(|arg| arg.to_string_lossy().into_owned()).collect();
-        assert_eq!(rapid_args, vec!["/tmp/staged/bridge.py", "--input", "/tmp/in.pdf", "--output", "/tmp/staged/out.pdf", "--scripts-dir", "/skills/pdf-processor/scripts", "--report", "/tmp/staged/report.json", "--pages", "1,3-5"]);
-        assert!(rapid.get_envs().next().is_none(), "local bridge never receives credentials");
-
-        request.page_range = None;
-        let paddle = build_pdf_processor_api_command(&paths.python, &paths.scripts_dir, &request, Path::new("/tmp/staged/out.pdf"));
-        let paddle_args: Vec<String> = paddle.get_args().map(|arg| arg.to_string_lossy().into_owned()).collect();
-        assert_eq!(paddle_args, vec!["/skills/pdf-processor/scripts/pdf-ocr.py", "--input", "/tmp/in.pdf", "--output", "/tmp/staged/out.pdf", "--backend", "paddle_api", "--no-env-file", "--quality-min-searchable-ratio", "0", "--quiet"]);
-        assert!(!paddle_args.iter().any(|arg| arg.contains("secret-token")));
-
-        request.backend = OcrDispatchBackend::MinerU;
-        let mineru = build_pdf_processor_api_command(&paths.python, &paths.scripts_dir, &request, Path::new("/tmp/staged/out.pdf"));
-        assert!(mineru.get_args().any(|arg| arg == "mineru_api"));
+    fn rapid_command_uses_embedded_runtime_models_and_never_credentials() {
+        use super::{build_rapid_command, OcrDispatchBackend, OcrDispatchRequest};
+        use crate::ocr_runtime::OcrRuntimePaths;
+        let runtime = OcrRuntimePaths {
+            python: PathBuf::from("/opt/python3"),
+            model_dir: PathBuf::from("/data/ocr/models"),
+            package_parent: PathBuf::from("/data/ocr/package"),
+            site_dir: PathBuf::from("/data/ocr/python"),
+        };
+        let request = OcrDispatchRequest {
+            backend: OcrDispatchBackend::RapidOcr,
+            input_path: "/tmp/in.pdf".into(),
+            output_path: "/tmp/staged/out.pdf".into(),
+            page_range: Some("1,3-5".into()),
+            endpoint: Some("https://ocr.example.test".into()),
+            api_key: Some("secret-token".into()),
+            runtime: Some(runtime.clone()),
+        };
+        let command = build_rapid_command(&runtime, &request, Path::new("/tmp/staged/out.pdf"), Path::new("/tmp/staged/report.json"));
+        let args: Vec<String> = command.get_args().map(|arg| arg.to_string_lossy().into_owned()).collect();
+        assert_eq!(
+            args,
+            vec![
+                "-m", "faropdf_ocr", "run", "--input", "/tmp/in.pdf", "--output", "/tmp/staged/out.pdf",
+                "--model-dir", "/data/ocr/models", "--report", "/tmp/staged/report.json", "--pages", "1,3-5",
+            ]
+        );
+        assert!(!args.iter().any(|arg| arg.contains("secret-token")));
+        let envs: Vec<(String, String)> = command.get_envs().map(|(key, value)| (key.to_string_lossy().into_owned(), value.map(|value| value.to_string_lossy().into_owned()).unwrap_or_default())).collect();
+        assert!(envs.iter().any(|(key, value)| key == "PYTHONPATH" && value.starts_with("/data/ocr/python")));
+        assert_eq!(command.get_current_dir(), Some(Path::new("/data/ocr/package")));
     }
 
     #[test]
-    fn language_whitelist_preserves_default_and_rejects_cli_injection() {
-        use super::ocr_language_argument;
-        assert_eq!(ocr_language_argument(None), Some("chi_sim+eng"));
-        for language in ["chi_sim+eng", "chi_sim", "chi_tra+eng", "eng"] {
-            assert_eq!(ocr_language_argument(Some(language)), Some(language));
-        }
-        for language in ["", "eng --force-ocr", "--output-type", "eng+chi_sim"] {
-            assert_eq!(ocr_language_argument(Some(language)), None);
-        }
-    }
-
-    #[test]
-    fn selected_language_is_passed_as_one_ocrmypdf_argument() {
-        use super::{build_local_command, ocr_language_argument, OcrDispatchBackend, OcrDispatchRequest};
-        let request = OcrDispatchRequest { backend: OcrDispatchBackend::LocalOcrMyPdf, input_path: "/tmp/input.pdf".into(), output_path: "/tmp/output.pdf".into(), page_range: None, language: Some("eng".into()), endpoint: None, api_key: None, pdf_processor: None };
-        let command = build_local_command(&request, ocr_language_argument(request.language.as_deref()).unwrap(), std::path::Path::new("/tmp/staged.pdf"));
-        let args: Vec<_> = command.get_args().map(|arg| arg.to_string_lossy().into_owned()).collect();
-        assert_eq!(&args[..2], &["-l", "eng"]);
+    fn legacy_backend_strings_map_to_the_built_in_runtime() {
+        assert_eq!(OcrDispatchBackend::from_str("local-ocrmypdf"), Some(OcrDispatchBackend::RapidOcr));
+        assert_eq!(OcrDispatchBackend::from_str("legal-skills"), Some(OcrDispatchBackend::RapidOcr));
+        assert_eq!(OcrDispatchBackend::RapidOcr.as_str(), "rapidocr");
+        assert_eq!(OcrDispatchBackend::from_str("ocrmypdf"), None);
     }
 
     #[test]
@@ -766,8 +616,8 @@ mod tests {
     #[test]
     fn parses_known_backend_strings() {
         assert_eq!(
-            OcrDispatchBackend::from_str("local-ocrmypdf"),
-            Some(OcrDispatchBackend::LocalOcrMyPdf)
+            OcrDispatchBackend::from_str("rapidocr"),
+            Some(OcrDispatchBackend::RapidOcr)
         );
         assert_eq!(
             OcrDispatchBackend::from_str("paddleocr"),
@@ -791,29 +641,29 @@ mod tests {
         assert_eq!(counter.running(), 2);
     }
     // ISS-NEW-M M5：OcrDispatchError 各失败/取消变体的 short_message 文案覆盖。
-    // 纯构造 + 字符串断言，不依赖 ocrmypdf/curl 等真实工具，CI 无工具环境稳定通过。
+    // 纯构造 + 字符串断言，不依赖真实工具，CI 无工具环境稳定通过。
     #[test]
     fn short_message_for_tool_missing_includes_tool_and_hint() {
         let err = OcrDispatchError::ToolMissing {
-            tool: "ocrmypdf".to_string(),
-            install_hint: "通过 brew 安装".to_string(),
+            tool: "RapidOCR 识别模块".to_string(),
+            install_hint: "在 OCR 面板完成首次下载".to_string(),
         };
         let msg = err.short_message();
-        assert!(msg.contains("ocrmypdf"), "应包含工具名: {msg}");
-        assert!(msg.contains("通过 brew 安装"), "应包含安装提示: {msg}");
-        assert!(msg.starts_with("未检测到 ocrmypdf"), "开头应为检测提示: {msg}");
+        assert!(msg.contains("RapidOCR 识别模块"), "应包含工具名: {msg}");
+        assert!(msg.contains("在 OCR 面板完成首次下载"), "应包含安装提示: {msg}");
+        assert!(msg.starts_with("未检测到 RapidOCR 识别模块"), "开头应为检测提示: {msg}");
     }
 
     #[test]
     fn short_message_for_spawn_failed_includes_command_and_message() {
         let err = OcrDispatchError::SpawnFailed {
-            command: "ocrmypdf".to_string(),
+            command: "python".to_string(),
             message: "Permission denied".to_string(),
         };
         let msg = err.short_message();
-        assert!(msg.contains("ocrmypdf"), "应包含命令名: {msg}");
+        assert!(msg.contains("python"), "应包含命令名: {msg}");
         assert!(msg.contains("Permission denied"), "应包含底层 message: {msg}");
-        assert!(msg.starts_with("启动 ocrmypdf 失败"), "开头应为启动失败提示: {msg}");
+        assert!(msg.starts_with("启动 python 失败"), "开头应为启动失败提示: {msg}");
     }
 
     #[test]

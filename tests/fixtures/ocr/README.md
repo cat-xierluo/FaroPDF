@@ -29,20 +29,19 @@ base64 -i /tmp/ocr-fixture.png | tr -d '\n'
 
 | 工具 | 版本（最低） | 用途 | 安装（macOS） |
 | --- | --- | --- | --- |
-| `ocrmypdf` | 13+ | 本地 OCR provider 实际执行 | `brew install ocrmypdf` |
+| Python 3 + `rapidocr` / `onnxruntime` / `pymupdf` | rapidocr 3.x | 内置 RapidOCR 运行时实际执行 | `pip install rapidocr onnxruntime pymupdf`（模型可用 `FAROPDF_OCR_MODEL_DIR` 指定） |
 | `pdftotext`（poppler-utils） | 22+ | OCR 后双层 PDF 文本提取 + 质量抽查 | `brew install poppler` |
-| `curl` | 7+ | 云端 OCR provider HTTP 派发 | `xcode-select --install` |
-| `tesseract` + `eng` / `chi_sim` 语言包 | 5+ | ocrmypdf 内部依赖 | 随 `ocrmypdf` 一并安装 |
+| `curl` | 7+ | 联网 OCR provider HTTP 派发与模块下载 | `xcode-select --install` |
 
 可用性自检（任一缺失会清晰报错）：
 
 ```bash
-ocrmypdf --version
+python3 -c "import rapidocr, onnxruntime, fitz"
 pdftotext -v 2>&1 | head -1
 ```
 
 ## 已知限制
 
 - 夹具 PDF 是 2 页相同图像；`pageRange` 参数用 `1` 或 `1-2` 都能命中，`2` 单独命中第二页。
-- 内嵌 PNG 用 `pointsize 22 / 14` 渲染，tesseract 5.x 在 macOS 上英文 + 数字识别率近 100%；中文需 `-l chi_sim+eng`（与 `ocr_dispatch.rs` 默认一致）。
-- 体积比（`fileSizeRatio`）会大于 1：源 PDF 已经是嵌入图像（≈ 5 KB），ocrmypdf 输出的双层 PDF 包含 OCR 文字层 + 图像（≈ 9 KB）。这是嵌入图像 PDF 的固有现象，不是 bug。
+- 内嵌 PNG 用 `pointsize 22 / 14` 渲染，内置 RapidOCR 中英文模型在 macOS 上对英文 + 数字识别率近 100%。
+- 体积比（`fileSizeRatio`）会大于 1：源 PDF 已经是嵌入图像（≈ 5 KB），OCR 输出的双层 PDF 包含文字层 + 图像（≈ 9 KB）。这是嵌入图像 PDF 的固有现象，不是 bug。

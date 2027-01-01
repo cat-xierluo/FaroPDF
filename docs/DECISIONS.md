@@ -2,7 +2,7 @@
 
 ## 主题索引
 
-> 本节是历史主题索引，正文当前已到 DEC-222。旧索引存在漏项/重复编号，完整唯一性由机械门禁核验（doc-curator `decisions-id-unique` / `decisions-dec-numbering-continuous` / `context_truth`，见 DEC-204）。2026-08-29 ISS-AUD-01 已补登 DEC-201、合并 DEC-196 两段同号、恢复 DEC-122/138、登记 DEC-060 撤销 tombstone；其余编号不得据此推断连续或完整。
+> 本节是历史主题索引，正文当前已到 DEC-223。旧索引存在漏项/重复编号，完整唯一性由机械门禁核验（doc-curator `decisions-id-unique` / `decisions-dec-numbering-continuous` / `context_truth`，见 DEC-204）。2026-08-29 ISS-AUD-01 已补登 DEC-201、合并 DEC-196 两段同号、恢复 DEC-122/138、登记 DEC-060 撤销 tombstone；其余编号不得据此推断连续或完整。
 
 ### 项目奠基与策略
 - DEC-001 项目命名为 FaroPDF
@@ -235,8 +235,9 @@
 - DEC-218 OCR 派发输出在验证后无覆盖发布（2026-12-29）
 - DEC-219 联网 OCR 传输范围必须明确（2026-12-29）
 - DEC-220 OCR 取消与产物发布使用同一终态边界（2026-12-29）
-- DEC-221 本机 OCR 复用 PDF Processor/RapidOCR，多窗口按窗口路由事件（2026-12-30）
+- DEC-221 本机 OCR 复用 作者自有预处理实现/RapidOCR，多窗口按窗口路由事件（2026-12-30）
 - DEC-222 v0.4.0 发布与本机覆盖安装记录（2026-12-30）
+- DEC-223 内置 OCR 运行时、首次模块下载与 WebKit 滚动监听（2026-12-31）
 
 ### DOC维护
 - DEC-058 官网 / 文档站入口迁出到 personal-site 仓（跨仓 cleanup）
@@ -399,11 +400,11 @@ FaroPDF v0.1 采用“两段式”推进：先在主线完成可运行应用脚�
 - 日期：2026-06-02
 - 状态：已采纳
 
-FaroPDF 将吸收本机 `legal-skills` 中 `pdf-processor`、`pdf-organizer`、`img2pdf` 的脚本算法能力，但不把这些 skill 的 Agent 工作流原样复制为产品实现。算法素材和任务归属统一记录在 `docs/TASKS.md`，不另建算法任务文档。
+FaroPDF 将吸收本机 `legal-skills` 中 作者自有的 PDF 预处理实现、`pdf-organizer`、`img2pdf` 的脚本算法能力，但不把这些 skill 的 Agent 工作流原样复制为产品实现。算法素材和任务归属统一记录在 `docs/TASKS.md`，不另建算法任务文档。
 
 采用方式：
 
-- `pdf-processor` 提供扫描清洁校正、OpenCV 倾斜检测、PyMuPDF 压缩、OCR provider 调度和 OCR 质量检查的算法来源。
+- 作者自有的 PDF 预处理实现 提供扫描清洁校正、OpenCV 倾斜检测、PyMuPDF 压缩、OCR provider 调度和 OCR 质量检查的算法来源。
 - `pdf-organizer` 提供文字层检测、页级检查、文书边界 manifest、规范命名和 A4 标准化的算法来源。
 - `img2pdf` 提供证据图片/PDF 页面 A4 多图编排的算法来源。
 
@@ -500,7 +501,7 @@ ISS-016 的第一版不把 `legal-skills` 的 PDF 预处理脚本工作流直接
 
 - 前端共享契约记录增强扫描、90 度方向检测、微倾斜校正、拆分、裁剪、清边、分块和并行参数。
 - 默认输出模式为 `preprocess-only`，默认生成 `*-preprocessed.pdf`，不覆盖原始 PDF。
-- 默认参数吸收 `pdf-processor` 脚本中的保守值：300 DPI、JPEG 90、旋转置信度 0.5、倾斜阈值 0.3 度、最大微倾斜 5 度、串行处理、不分块。
+- 默认参数吸收 作者自有的 PDF 预处理实现 脚本中的保守值：300 DPI、JPEG 90、旋转置信度 0.5、倾斜阈值 0.3 度、最大微倾斜 5 度、串行处理、不分块。
 - 错误展示前脱敏完整本地路径，避免把真实卷宗路径写入 UI 错误或日志。
 - Tauri command 当前返回 queued stub，后续再接入后台 Python/Rust bridge、页面级统计和真实输出文件。
 
@@ -1016,7 +1017,7 @@ FaroPDF 的项目级文档（`docs/TASKS.md` / `docs/DECISIONS.md` / `docs/ROADM
 - 2026-06-02：按 `project-init` skill 校准上下文初始化，补齐 Claude Code 配置和本地开发协作 skills。
 - 2026-06-02：初始化 Git 仓库并准备推送到 GitHub 私有仓库 `FaroPDF`，本机 skill 符号链接不纳入版本库。
 - 2026-06-02：确定 v0.1 先完成 Foundation Gate，再按 `docs/TASKS.md` 的任务包进行多 worktree 并行开发；设置页、外部 OCR provider、水印、压缩和直接编辑调研已纳入任务源。
-- 2026-06-02：完成 `pdf-processor`、`pdf-organizer`、`img2pdf` 脚本算法梳理，并将算法素材、候选议题和任务归属纳入 `docs/TASKS.md` 唯一任务源。
+- 2026-06-02：完成 作者自有的 PDF 预处理实现、`pdf-organizer`、`img2pdf` 脚本算法梳理，并将算法素材、候选议题和任务归属纳入 `docs/TASKS.md` 唯一任务源。
 - 2026-06-02：在 `feat/foundation-scaffold` 落地 Tauri/React 工程、基础阅读器 Shell、设置入口、共享契约、模块 README 和 fixture 规则，并通过基础验证。
 - 2026-06-02：并行合并 `feat/reader-core` 与 `feat/settings-ocr-providers`，完成 ISS-002 和 ISS-014 第一版实现，并通过前端、测试和 Tauri/Rust 验证。
 - 2026-06-02：观察 参考阅读器页面编排后，在 `feat/reader-shell-ia` 建立 FaroPDF Shell 信息架构草案，并将二次探索结论、当前差距和后续 UI 验收要求写入 `docs/TASKS.md`、`docs/DESIGN.md` 和本决策记录。
@@ -8357,12 +8358,12 @@ v0.3.0 Apple 芯片托管 runner 三次调度失败。三平台打包改用 GitH
 - **隐私**：取消本地 curl 不代表撤回已经上传的数据，也不证明远端停止处理；用户界面明确提示这一边界。
 - **验证**：基线在本机延迟响应 HTTP mock 中复现取消未及时终止；修复后实际阻断等待，且无输出、原件保持，另验证 Unix 子进程组与启动前取消，Rust 116 项及生产 cargo check 通过。真实本地 OCR 往返非跳过；Windows 真机和真实云服务不在验证范围。
 
-## DEC-221 本机 OCR 复用 PDF Processor/RapidOCR，多窗口按窗口路由事件
+## DEC-221 本机 OCR 复用 作者自有预处理实现/RapidOCR，多窗口按窗口路由事件
 
 - 日期 2026-12-30
 - 关联 ISS-UX-03、ISS-UX-06、ISS-UX-08、DEC-218 至 DEC-220
 
-用户要求本机默认 OCR 使用 RapidOCR，并复用其 PDF Processor 技能已验证的方向校正、倾斜校正与双层文字层实现，PaddleOCR/MinerU 作为可选接口。云端 Dot 的三个草稿 PR 先按原提交合入，补齐安全发布、整份上传 fail-closed 与真实取消。本机引擎不再自行实现识别：Rust 内嵌桥接脚本，按设置或默认路径定位 pdf-processor 的 `scripts` 目录与可导入依赖的 Python，复用其模块只处理所选页并输出报告；RapidOCR 不可用时沿用技能 `auto` 策略回退 ocrmypdf。联网服务改用技能的 API 客户端，凭证只经子进程环境传递，前端逐次确认整份上传。重新评估条件：pdf-processor 独立发布或 RapidOCR 依赖变更时，重新核对桥接脚本的模块接口。
+用户要求本机默认 OCR 使用 RapidOCR，并复用其 作者自有的 PDF 预处理实现 技能已验证的方向校正、倾斜校正与双层文字层实现，PaddleOCR/MinerU 作为可选接口。云端 Dot 的三个草稿 PR 先按原提交合入，补齐安全发布、整份上传 fail-closed 与真实取消。本机引擎不再自行实现识别：Rust 内嵌桥接脚本，按设置或默认路径定位 作者自有的 PDF 预处理实现 的 `scripts` 目录与可导入依赖的 Python，复用其模块只处理所选页并输出报告；RapidOCR 不可用时沿用技能 `auto` 策略回退 ocrmypdf。联网服务改用技能的 API 客户端，凭证只经子进程环境传递，前端逐次确认整份上传。重新评估条件：作者自有的 PDF 预处理实现 独立发布或 RapidOCR 依赖变更时，重新核对桥接脚本的模块接口。
 
 独立窗口按「事件归属窗口、设置归属本机」实现：菜单与拖入事件只送达聚焦或接收窗口，前端监听器绑定自身标签；设置写入后通知其他窗口重读，各窗口保留自己的标签与草稿。第二个可见窗口的真实操作留待实机复验，不以自动化路由测试替代。
 
@@ -8376,3 +8377,12 @@ v0.4.0 经 PR #104 以 squash 合入 main（merge `32f3a975`），合并后核�
 发布节奏说明：距上一标签 v0.3.1 约 3.4 小时，未满足 release-workflow 的 24 小时常规间隔；本次按用户明确指令「测试通过后发布 v0.4.0」执行，macOS Actions 配额用量因 billing API 需要 user scope 无法读取，未据此判断。CI 产物仅带链接器 ad-hoc 签名（未配置 Developer ID 公证密钥），与 v0.3.0/v0.3.1 一致；发布真实性由上签名的更新归档与更新清单承担。本机安装沿用 v0.3.x 做法：对交付副本补本地 ad-hoc 签名并 `codesign --verify --deep --strict` 通过后，原子替换 `/Applications/FaroPDF.app`。安装前备份 8 个应用/数据根（58 个文件、32 MiB），安装后核对全部用户数据（settings、WebKit localStorage 中的批注与阅读会话、偏好）逐字节一致，二进制哈希与验证过的发布产物一致；旧 v0.3.1 应用保留在备份目录。安装后未自动启动应用，首次启动由用户进行。
 
 云端草稿 PR #92/#97/#98 的原提交已随 #104 合入并关闭；#93/#94/#95/#96 保持开放。后续观察：真实 PaddleOCR/MinerU 服务调用、第二个可见窗口的真实鼠标操作、原生保存面板与联网取消的实机体验仍为 NOT_VERIFIED，记录在 ISS-UX-03/06/08。
+
+## DEC-223 内置 OCR 运行时、首次模块下载与 WebKit 滚动监听
+
+- 日期 2026-12-31
+- 关联 ISS-UX-11、ISS-UX-15、ISS-UX-16、DEC-221
+
+用户要求 OCR 不介入外部技能、只复用其双层 PDF 与纠偏代码且不点名，默认仅 RapidOCR，首次 OCR 要有模块下载引导。决策：把倾斜检测/内容流纠偏/透明文字层排版/RapidOCR 封装迁入仓库自有 Python 包并由 Rust 嵌入，运行时只依赖一个 Python 3 解释器与三份 ONNX 模型；运行库用 `pip --target` 装进应用数据目录、模型用 `curl -C -` 断点续传并校验 SHA-256，由宿主任务提供进度与取消，前端只在用户点击后开始。provider 收敛为 rapidocr/paddleocr/mineru，旧值只作历史映射，不再保留 OCRmyPDF 回退：缺 RapidOCR 时明确提示下载，避免静默降级到另一种识别质量。
+
+连续滚动问题的根因判断依据：Chromium 与 Playwright WebKit 下真实滚轮均正常，用户只在原生 WKWebView 看到；v0.4.0 新增的常驻非 passive wheel 监听会让 WebKit 把该容器滚动改为主线程同步处理。修复后普通滚动不再经过该监听。重新评估条件：若原生触控板仍有复现，需在可见窗口用真实设备录制 rAF 与 scroll 事件时序。

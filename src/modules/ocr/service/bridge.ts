@@ -60,8 +60,7 @@ const progressStages = new Set<OcrJobProgressStage>([
 const outputStrategies = new Set<OcrOutputStrategy>(["new-layered-pdf", "text-sidecar", "quality-check-only"]);
 
 const adapters: Record<OcrProviderType, OcrProviderAdapter> = {
-  "local-ocrmypdf": createProviderAdapter("local-ocrmypdf", "local-command"),
-  "legal-skills": createProviderAdapter("legal-skills", "local-command"),
+  rapidocr: createProviderAdapter("rapidocr", "local-command"),
   paddleocr: createProviderAdapter("paddleocr", "cloud-api"),
   mineru: createProviderAdapter("mineru", "cloud-api"),
 };
@@ -347,7 +346,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 function isProviderType(value: unknown): value is OcrProviderType {
-  return ["local-ocrmypdf", "legal-skills", "paddleocr", "mineru"].includes(String(value));
+  return ["rapidocr", "local-ocrmypdf", "legal-skills", "paddleocr", "mineru"].includes(String(value));
 }
 
 function isJobStatus(value: unknown): value is OcrJobStatus {

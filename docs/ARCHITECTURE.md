@@ -60,9 +60,10 @@
 工具菜单按需加载 ReaderImageExport、ReaderFillSign 和 ReaderOcrPanel。ReadingShell 将运行中或未保存的工作交给同一会话保护逻辑。整理稿在退出网格回读后仍保留原实例。
 
 - 图片导出按页渲染 PDF.js viewport，允许设置像素 DPI、PNG/JPEG、页码和批注是否印入。成品经已有新文件保存 bridge 保存，取消或同名时保持原文件。
-- OCR/裁边由 Rust bridge 后台任务执行，通过来源路径恢复状态，明确指定页码、语言和新目标文件。同目录临时产物经 lopdf 校验非空后才以无覆盖方式发布；取消会终止进程组，迟到结果不发布（DEC-218/220）。
-- 本机默认引擎 `legal-skills` 显示为「PDF Processor · RapidOCR」：Rust 内嵌 `scripts/ocr/faropdf_pdf_processor_bridge.py`，按设置或默认路径找到 pdf-processor 的 `scripts` 目录和可导入 pymupdf/rapidocr 的 Python，桥接脚本复用该技能的内容流纠偏与文字层写入，仅处理所选页并输出 JSON 报告；RapidOCR 缺失时按 `auto` 策略回退 ocrmypdf。`ocrmypdf` 引擎保留为通用兜底。
-- PaddleOCR/MinerU 在 pdf-processor 可用时通过其 `pdf-ocr.py --backend paddle_api|mineru_api` 调用，凭证由钥匙串解析后仅经子进程环境变量传递，并要求前端与 IPC 双层整份上传同意（DEC-219）；无 pdf-processor 时退回旧 curl 直传并由输出校验兜底。
+- OCR/裁边由 Rust bridge 后台任务执行，通过来源路径恢复状态，明确指定页码和新目标文件。同目录临时产物经 lopdf 校验非空后才以无覆盖方式发布；取消会终止进程组，迟到结果不发布（DEC-218/220）。
+- 本机引擎只有 `rapidocr`（「RapidOCR（本机）」）：仓库内置 `scripts/ocr/faropdf_ocr` Python 包（内容流无损纠偏、透明文字层排版、RapidOCR 引擎封装、模型清单与 CLI），Rust 以 `include_str!` 嵌入全部文件并在应用数据目录 `ocr/package/` 物化，通过 `python -m faropdf_ocr run|check|models` 调用；解释器按设置覆盖 → Homebrew → /usr/local → PATH → 系统探测，`PYTHONPATH` 以受管 `ocr/python/` 目录优先。模型从受管 `ocr/models/`（或设置 `ocrModelDir`）按文件名加载，缺模型时运行时退出码 3、不下载、不产出。没有 OCRmyPDF 回退；旧 provider `local-ocrmypdf` / `legal-skills` 仅作历史映射（DEC-223）。
+- PaddleOCR/MinerU 为可选联网接口：凭证由钥匙串解析后仅经 curl 子进程参数传递，要求前端与 IPC 双层整份上传同意（DEC-219），服务需兼容 `POST {endpoint}/ocr/pdf`（MinerU 为 `/mineru/ocr`）返回双层 PDF 的上传接口；输出经 lopdf 校验后才发布。
+- 首次使用模块下载（`ocr_setup.rs`）：`ocr_setup_status` 运行 `check` 返回解释器、pip、依赖与三份 ONNX 模型（含 SHA-256）的就绪状态；面板在未就绪时显示引导卡，用户点击后才执行 `ocr_setup_start`：先用 `pip --target ocr/python/` 安装 rapidocr/onnxruntime/pymupdf/pillow，再以 `curl -C -` 断点续传下载模型到 `.part`，校验大小与 SHA-256 后原子改名；进度按项（已下载/总字节、当前阶段、pip 当前包）由 `ocr_setup_poll` 轮询，`ocr_setup_cancel` 终止子进程并保留断点。
 - 表单和签名面板读写 pdf-lib 支持的字段，可放置文字、手绘或导入的图形签名，另存时可扁平化字段。`placementGeometry` 按 PDF.js 同一变换把旋转页面上的显示坐标映射到用户空间（0/90/180/270 与非零 CropBox 原点），图形签名不承担数字证书签署。
 
 ### 第一阶段目标：单文档阅读内核
@@ -723,7 +724,7 @@ Foundation Gate 已落地以下边界，后续 worker 默认只修改自己任�
 
 `src/shared/preprocess/` 与 `src/modules/preprocess/` 已建立扫描预处理第一版 job bridge：
 
-- `createDefaultScanPreprocessOptions`：从 `pdf-processor` 脚本吸收保守默认值，默认 preprocess-only、300 DPI、JPEG 90、旋转置信度 0.5、倾斜阈值 0.3 度、最大微倾斜 5 度、串行处理、不分块、不默认裁剪。
+- `createDefaultScanPreprocessOptions`：从作者自有的 PDF 预处理实现吸收保守默认值，默认 preprocess-only、300 DPI、JPEG 90、旋转置信度 0.5、倾斜阈值 0.3 度、最大微倾斜 5 度、串行处理、不分块、不默认裁剪。
 - `validateScanPreprocessRequest`：校验 PDF 输入输出、页码范围、DPI、JPEG 质量、旋转置信度、倾斜阈值、并行数、分块页数和清边参数；错误信息不包含完整本地路径。
 - `suggestScanPreprocessOutputPath`：默认生成 `*-preprocessed.pdf`，不覆盖原始 PDF。
 - `createScanPreprocessService`：准备请求、调用 `start_scan_preprocess_job`，并脱敏 bridge 错误。
@@ -829,7 +830,7 @@ FaroPDF 可复用本机 `legal-skills` 中成熟 PDF 脚本的算法，但不直
 
 当前吸收范围：
 
-- `pdf-processor`：扫描预处理、纠偏、压缩、OCR provider、OCR 质量检查。
+- 作者自有的 PDF 预处理实现：扫描预处理、纠偏、压缩、OCR provider、OCR 质量检查。
 - `pdf-organizer`：文字层检测、页级检查、文书边界 manifest、A4 标准化。
 - `img2pdf`：证据图片和 PDF 页面 A4 多图编排。
 
@@ -839,10 +840,10 @@ FaroPDF 可复用本机 `legal-skills` 中成熟 PDF 脚本的算法，但不直
 
 | 来源 | 重点脚本 | 可复用能力 | 当前归属 |
 | --- | --- | --- | --- |
-| `pdf-processor` | `pdf-preprocess-core.py`、`pdf_preprocess_skew.py`、`pdf-preprocess-ocr.py` | 扫描清洁、90 度方向检测、微倾斜校正、裁边、分块/并行预处理 | ISS-016 |
-| `pdf-processor` | `pdf-compress.py` | PyMuPDF 图像资源重编码、降采样、保留文字层/批注/书签的压缩统计 | ISS-013 |
-| `pdf-processor` | `pdf-ocr.py`、`pdf_ocr_paddle_api.py`、`pdf_ocr_mineru.py`、`pdf_ocr_layered.py` | PaddleOCR / MinerU / ocrmypdf provider、双层 PDF 叠层、API fallback | ISS-007、ISS-014 |
-| `pdf-processor` | `pdf-ocr-quality-check.py` | 可检索页比例、关键词命中率、体积比、耗时、可选 CER | ISS-017 |
+| 作者自有实现 | `pdf-preprocess-core.py`、`pdf_preprocess_skew.py`、`pdf-preprocess-ocr.py` | 扫描清洁、90 度方向检测、微倾斜校正、裁边、分块/并行预处理 | ISS-016 |
+| 作者自有实现 | `pdf-compress.py` | PyMuPDF 图像资源重编码、降采样、保留文字层/批注/书签的压缩统计 | ISS-013 |
+| 作者自有 MIT 实现（已内置） | `scripts/ocr/faropdf_ocr/{skew,deskew,textlayer,rapid,models,runner}.py` | 倾斜检测与内容流纠偏、透明文字层排版、RapidOCR 引擎与模型清单 | ISS-UX-15 |
+| 作者自有实现 | `pdf-ocr-quality-check.py` | 可检索页比例、关键词命中率、体积比、耗时、可选 CER | ISS-017 |
 | `pdf-organizer` | `pdf_organizer.py` | 文字层检测、页级检查、文书边界信号、manifest、A4 标准化、拆分/合并/命名 | ISS-006、ISS-019 |
 | `img2pdf` | `img_to_pdf.py` | 图片或 PDF 页面按 A4 1/2/3/4 张每页编排 | ISS-018 |
 

@@ -76,3 +76,5 @@ docs/reference/reader-reference/
 *.sig
 tauri-key*
 .tauri/
+__pycache__/
+*.pyc

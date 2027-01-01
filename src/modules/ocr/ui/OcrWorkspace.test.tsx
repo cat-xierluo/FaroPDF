@@ -11,8 +11,8 @@ function makeStoredJob(overrides: Partial<OcrCommandJob> = {}): OcrCommandJob {
     inputPathSummary: { kind: "local-pdf", fingerprint: "x", redacted: "[path].pdf" },
     outputPath: "/tmp/source-ocr.pdf",
     outputPathSummary: { kind: "local-pdf", fingerprint: "y", redacted: "[path]-ocr.pdf" },
-    backend: "local-ocrmypdf",
-    providerId: "local-ocrmypdf",
+    backend: "rapidocr",
+    providerId: "rapidocr",
     status: "queued",
     outputStrategy: "new-layered-pdf",
     progress: { stage: "queued", completedPages: 0, totalPages: 0 },
@@ -37,8 +37,8 @@ function makeController(overrides: Partial<OcrWorkspaceController> = {}): OcrWor
     outputLayeredPdf: vi.fn(async () => undefined),
     parameters: {
       activeProvider: {
-        id: "local-ocrmypdf",
-        label: "本机 ocrmypdf",
+        id: "rapidocr",
+        label: "RapidOCR（本机）",
         kind: "local",
         requiresNetworkConsent: false,
       },
@@ -70,7 +70,7 @@ describe("OcrWorkspace", () => {
     });
     render(<OcrWorkspace controller={controller} />);
     const item = screen.getByRole("listitem");
-    expect(within(item).getByText(/本地 ocrmypdf · 运行中/)).toBeInTheDocument();
+    expect(within(item).getByText(/RapidOCR（本机） · 运行中/)).toBeInTheDocument();
     fireEvent.click(within(item).getByRole("button", { name: "取消" }));
     expect(cancelJob).toHaveBeenCalledTimes(1);
   });
@@ -102,7 +102,7 @@ describe("OcrWorkspace", () => {
     expect(reportHeadings.length).toBeGreaterThan(0);
     expect(screen.getByText(/OCR 质量报告/)).toBeInTheDocument();
     // 点击第一个列表项触发 selectJob
-    const summaryButtons = screen.getAllByRole("button", { name: /本地 ocrmypdf/ });
+    const summaryButtons = screen.getAllByRole("button", { name: /RapidOCR（本机）/ });
     fireEvent.click(summaryButtons[0]);
     expect(selectJob).toHaveBeenCalled();
   });
@@ -118,12 +118,12 @@ describe("OcrWorkspace", () => {
 
   test("surfaces the error message as an alert", () => {
     const controller = makeController({
-      errorMessage: "OCR 桥接失败：无法找到 ocrmypdf",
+      errorMessage: "OCR 桥接失败：无法找到 RapidOCR 识别模块",
       jobs: [makeStoredJob({ id: "ocr-1" })],
       selectedJobId: "ocr-1",
     });
     render(<OcrWorkspace controller={controller} />);
-    expect(screen.getByRole("alert")).toHaveTextContent("OCR 桥接失败：无法找到 ocrmypdf");
+    expect(screen.getByRole("alert")).toHaveTextContent("OCR 桥接失败：无法找到 RapidOCR 识别模块");
   });
 
   test("auto-selects the active job when one appears and selectedJobId is empty", () => {

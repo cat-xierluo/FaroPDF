@@ -11,9 +11,9 @@ import {
 } from "./useOcrWorkspaceController";
 
 const localProvider: OcrProviderConfig = {
-  id: "local-ocrmypdf",
-  type: "local-ocrmypdf",
-  displayName: "本地 OCRmyPDF",
+  id: "rapidocr",
+  type: "rapidocr",
+  displayName: "RapidOCR（本机）",
   enabled: true,
   requiresNetworkConsent: false,
 };
@@ -35,8 +35,8 @@ function makeStoredJob(overrides: Partial<OcrCommandJob> = {}): OcrCommandJob {
     inputPathSummary: { kind: "local-pdf", fingerprint: "x", redacted: "[path].pdf" },
     outputPath: "/tmp/source-ocr.pdf",
     outputPathSummary: { kind: "local-pdf", fingerprint: "y", redacted: "[path]-ocr.pdf" },
-    backend: "local-ocrmypdf",
-    providerId: "local-ocrmypdf",
+    backend: "rapidocr",
+    providerId: "rapidocr",
     status: "queued",
     outputStrategy: "new-layered-pdf",
     progress: { stage: "queued", completedPages: 0, totalPages: 0 },
@@ -94,7 +94,7 @@ function makeBridgeMock(): OcrBridgeService {
         id: job.id,
         inputPath: job.inputPath,
         pageRange: job.pageRange,
-        backend: "local-ocrmypdf",
+        backend: "rapidocr",
         providerId: job.providerId,
         status: "running",
         outputStrategy: "new-layered-pdf",
@@ -168,7 +168,7 @@ describe("useOcrWorkspaceController", () => {
         bridge={{ ...bridge, startOcr } as OcrBridgeService}
         controller={controller}
         controllerRef={ref}
-        documentPath="/Users/alice/cases/case.pdf"
+        documentPath="/tmp/faropdf-fixtures/cases/case.pdf"
       />,
     );
     await act(async () => {
@@ -176,10 +176,10 @@ describe("useOcrWorkspaceController", () => {
     });
     expect(startOcr).toHaveBeenCalledWith(
       expect.objectContaining({
-        inputPath: "/Users/alice/cases/case.pdf",
-        outputPath: "/Users/alice/cases/case-ocr.pdf",
+        inputPath: "/tmp/faropdf-fixtures/cases/case.pdf",
+        outputPath: "/tmp/faropdf-fixtures/cases/case-ocr.pdf",
         pageRange: "2-4",
-        providerId: "local-ocrmypdf",
+        providerId: "rapidocr",
         outputStrategy: "new-layered-pdf",
       }),
       expect.objectContaining({ providers: expect.any(Array) }),
@@ -254,7 +254,7 @@ describe("useOcrWorkspaceController", () => {
         controller={controller}
         controllerRef={ref}
         documentPath="/tmp/source.pdf"
-        providerId="local-ocrmypdf"
+        providerId="rapidocr"
       />,
     );
     await act(async () => {
@@ -393,8 +393,8 @@ describe("useOcrWorkspaceController", () => {
 
 describe("deriveLayeredOutputPath", () => {
   test("appends -ocr.pdf to the basename in the same directory", () => {
-    expect(deriveLayeredOutputPath("/Users/alice/cases/case.pdf")).toBe(
-      "/Users/alice/cases/case-ocr.pdf",
+    expect(deriveLayeredOutputPath("/tmp/faropdf-fixtures/cases/case.pdf")).toBe(
+      "/tmp/faropdf-fixtures/cases/case-ocr.pdf",
     );
   });
 

@@ -36,7 +36,7 @@ const allowedPageNumberIndicators = new Set<PageNumberIndicator>([
   "page-prefix",
 ]);
 const networkProviderTypes = new Set<OcrProviderType>(["paddleocr", "mineru"]);
-const localProviderTypes = new Set<OcrProviderType>(["local-ocrmypdf", "legal-skills"]);
+const localProviderTypes = new Set<OcrProviderType>(["rapidocr"]);
 
 export interface SettingsValidationResult {
   valid: boolean;
@@ -46,16 +46,9 @@ export interface SettingsValidationResult {
 function createDefaultOcrProviders(): OcrProviderConfig[] {
   return [
     {
-      id: "local-ocrmypdf",
-      type: "local-ocrmypdf",
-      displayName: "本地 OCRmyPDF",
-      enabled: true,
-      requiresNetworkConsent: false,
-    },
-    {
-      id: "legal-skills",
-      type: "legal-skills",
-      displayName: "PDF Processor · RapidOCR（本机）",
+      id: "rapidocr",
+      type: "rapidocr",
+      displayName: "RapidOCR（本机）",
       enabled: true,
       requiresNetworkConsent: false,
     },
@@ -88,7 +81,7 @@ export function createDefaultAppSettings(): AppSettings {
     defaultSavePolicy: "always-export-copy",
     themePreference: "light",
     recentFiles: [],
-    defaultOcrProviderId: "legal-skills",
+    defaultOcrProviderId: "rapidocr",
     requireNetworkOcrConfirmation: true,
     ocrProviders: createDefaultOcrProviders(),
     autoUpdateCheck: true,
@@ -176,8 +169,10 @@ export function normalizeAppSettings(input: unknown): AppSettings {
       : defaults.themePreference,
     recentFiles: normalizeRecentFiles(input.recentFiles),
     defaultOcrProviderId:
-      typeof input.defaultOcrProviderId === "string" ? input.defaultOcrProviderId : defaults.defaultOcrProviderId,
-    pdfProcessorDir: typeof input.pdfProcessorDir === "string" && input.pdfProcessorDir.trim() ? input.pdfProcessorDir : undefined,
+      typeof input.defaultOcrProviderId === "string" && providerIdsInclude(input, input.defaultOcrProviderId)
+        ? input.defaultOcrProviderId
+        : defaults.defaultOcrProviderId,
+    ocrModelDir: typeof input.ocrModelDir === "string" && input.ocrModelDir.trim() ? input.ocrModelDir : undefined,
     ocrPythonPath: typeof input.ocrPythonPath === "string" && input.ocrPythonPath.trim() ? input.ocrPythonPath : undefined,
     ocrProviders: normalizeOcrProviders(input.ocrProviders),
     requireNetworkOcrConfirmation:
@@ -278,6 +273,12 @@ function sanitizeApiKeyRefForDisplay(apiKeyRef: string | undefined): string | un
   }
 
   return maskSecret(trimmed);
+}
+
+function providerIdsInclude(input: unknown, id: string): boolean {
+  // Legacy ids (`local-ocrmypdf`, `legal-skills`) both resolve to the built-in rapidocr provider.
+  if (id === "local-ocrmypdf" || id === "legal-skills") return false;
+  return Array.isArray(input) && input.some((provider) => isRecord(provider) && provider.id === id);
 }
 
 function normalizeOcrProviders(input: unknown): OcrProviderConfig[] {

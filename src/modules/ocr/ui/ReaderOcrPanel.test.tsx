@@ -9,7 +9,7 @@ vi.mock("@tauri-apps/api/core", () => ({ invoke }));
 const reader = { state: { status: "ready", document: { documentId: "doc", path: "/tmp/synthetic.pdf", name: "synthetic.pdf", pageCount: 3 } } } as unknown as ReaderController;
 const settings = createDefaultAppSettings();
 const onOpen = vi.fn();
-const stored = (patch: Record<string, unknown> = {}) => ({ id: "job-1", inputPath: "/tmp/synthetic.pdf", outputPath: "/tmp/result.pdf", backend: "local-ocrmypdf", providerId: "local-ocrmypdf", status: "completed", outputStrategy: "new-layered-pdf", progress: { stage: "completed", completedPages: 1, totalPages: 1 }, qualityCheck: { enabled: false, samplePages: [], keywords: [] }, createdAt: "2026-01-01", updatedAt: "2026-01-01", ...patch });
+const stored = (patch: Record<string, unknown> = {}) => ({ id: "job-1", inputPath: "/tmp/synthetic.pdf", outputPath: "/tmp/result.pdf", backend: "rapidocr", providerId: "rapidocr", status: "completed", outputStrategy: "new-layered-pdf", progress: { stage: "completed", completedPages: 1, totalPages: 1 }, qualityCheck: { enabled: false, samplePages: [], keywords: [] }, createdAt: "2026-01-01", updatedAt: "2026-01-01", ...patch });
 
 beforeEach(() => { invoke.mockReset(); onOpen.mockReset(); invoke.mockImplementation(async (command: string) => { if (command === "list_ocr_jobs" || command === "list_scan_preprocess_jobs") return []; throw new Error("unexpected command"); }); });
 function mount() { return render(<ReaderOcrPanel reader={reader} settings={settings} onOpen={onOpen} onClose={vi.fn()} onSettings={vi.fn()} />); }
@@ -23,12 +23,10 @@ describe("ReaderOcrPanel", () => {
       throw new Error("unexpected command");
     });
     mount(); await ready();
-    expect(screen.getByLabelText("识别语言")).toHaveValue("chi_sim+eng");
-    fireEvent.change(screen.getByLabelText("识别语言"), { target: { value: "eng" } });
     fireEvent.change(screen.getByLabelText("识别页码"), { target: { value: "1,3" } });
     fireEvent.change(screen.getByLabelText("输出新文件路径"), { target: { value: "/tmp/result.pdf" } });
     fireEvent.click(screen.getByRole("button", { name: "开始本地识别" }));
-    await waitFor(() => expect(invoke).toHaveBeenCalledWith("start_ocr_job", expect.objectContaining({ request: expect.objectContaining({ inputPath: "/tmp/synthetic.pdf", outputPath: "/tmp/result.pdf", pageRange: "1,3", language: "eng", networkConsentGranted: false }) })));
+    await waitFor(() => expect(invoke).toHaveBeenCalledWith("start_ocr_job", expect.objectContaining({ request: expect.objectContaining({ inputPath: "/tmp/synthetic.pdf", outputPath: "/tmp/result.pdf", pageRange: "1,3", networkConsentGranted: false }) })));
     fireEvent.click(await screen.findByRole("button", { name: "打开识别后的 PDF" }));
     expect(onOpen).toHaveBeenCalledWith("/tmp/result.pdf");
   });
@@ -38,7 +36,7 @@ describe("ReaderOcrPanel", () => {
     fireEvent.change(screen.getByLabelText("识别服务"), { target: { value: "paddleocr" } });
     expect(screen.getByRole("button", { name: "上传整份 PDF 并识别" })).toBeDisabled();
     expect(screen.getByLabelText("识别页码")).toBeDisabled();
-    fireEvent.change(screen.getByLabelText("识别服务"), { target: { value: "local-ocrmypdf" } });
+    fireEvent.change(screen.getByLabelText("识别服务"), { target: { value: "rapidocr" } });
     fireEvent.change(screen.getByLabelText("识别页码"), { target: { value: "4" } });
     expect(screen.getByRole("button", { name: "开始本地识别" })).toBeDisabled();
     fireEvent.change(screen.getByLabelText("识别页码"), { target: { value: "1" } });
@@ -93,6 +91,36 @@ describe("ReaderOcrPanel", () => {
     fireEvent.click(cancel);
     await waitFor(() => expect(invoke).toHaveBeenCalledWith("cancel_ocr_job", { jobId: "running" }));
     expect(await screen.findByText(/任务状态：已取消/)).toBeInTheDocument();
+  });
+
+  test("首次使用显示模块下载卡，下载期间展示逐项进度，完成后解锁识别", async () => {
+    const model = (id: string, name: string, bytes: number) => ({ id, name, file: id + ".onnx", url: "https://modelscope.example/" + id + ".onnx", sha256: "0".repeat(64), bytes, present: false, ok: false, size: null });
+    let environment: unknown = { python: "/opt/homebrew/bin/python3", python_source: "Homebrew", model_dir: "/data/ocr/models", pip_available: true, deps_ok: false, missing_dependencies: ["rapidocr"], models: [model("det", "文字检测模型", 9_929_594), model("rec", "文字识别模型（中英文）", 21_234_383), model("cls", "方向分类模型", 585_532)], models_ok: false, ready: false };
+    let progress: unknown = { status: "idle", stage: "", title: "", detail: "", received: 0, total: 0, items: [], error: null };
+    invoke.mockImplementation(async (command: string) => {
+      if (command === "ocr_setup_status") return environment;
+      if (command === "ocr_setup_start") { progress = { status: "running", stage: "models", title: "下载识别模型", detail: "正在下载 文字检测模型", received: 3_000_000, total: 9_929_594, items: [{ id: "deps", label: "Python 运行库", status: "done", received: 0, total: 0, error: null }, { id: "det", label: "文字检测模型", status: "running", received: 3_000_000, total: 9_929_594, error: null }], error: null }; return progress; }
+      if (command === "ocr_setup_poll") {
+        if ((progress as { status: string }).status === "running") {
+          progress = { ...(progress as object), status: "done", stage: "done", title: "识别模块就绪", detail: "可以开始识别", items: [{ id: "deps", label: "Python 运行库", status: "done", received: 0, total: 0, error: null }, { id: "det", label: "文字检测模型", status: "done", received: 9_929_594, total: 9_929_594, error: null }] } as object;
+          environment = { ...(environment as object), deps_ok: true, missing_dependencies: [], models: [model("det", "文字检测模型", 9_929_594), model("rec", "文字识别模型（中英文）", 21_234_383), model("cls", "方向分类模型", 585_532)].map(m => ({ ...m, present: true, ok: true })), models_ok: true, ready: true } as object;
+        }
+        return progress;
+      }
+      if (command === "list_ocr_jobs" || command === "list_scan_preprocess_jobs") return [];
+      throw new Error("unexpected command " + command);
+    });
+    mount();
+    const card = await screen.findByTestId("ocr-setup-card");
+    expect(card).toHaveTextContent("文字检测模型 · 9.5 MB");
+    expect(card).toHaveTextContent("Python 运行库");
+    expect(screen.getByRole("button", { name: "开始本地识别" })).toBeDisabled();
+    fireEvent.click(screen.getByRole("button", { name: "下载并安装" }));
+    await waitFor(() => expect(invoke).toHaveBeenCalledWith("ocr_setup_start"));
+    await screen.findByText(/30%/);
+    expect(screen.getByRole("button", { name: "暂停下载" })).toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByTestId("ocr-setup-card")).not.toBeInTheDocument(), { timeout: 4000 });
+    await waitFor(() => expect(screen.getByRole("button", { name: "开始本地识别" })).toBeEnabled());
   });
 
   test("restores completed result on reopen", async () => {

@@ -32,7 +32,7 @@
 
 ## 为什么不用 `tests/fixtures/ocr/scan-only-sample.pdf`
 
-- 该文件刻意**无文字层**（扫描件，为 ocrmypdf OCR 路径设计），只有 2 页，且被 `.gitignore` 排除。
+- 该文件刻意**无文字层**（扫描件，供 OCR 路径验证），只有 2 页，且被 `.gitignore` 排除。
 - M1 要求 read/thumbnails/annotate/edit 四状态共用同一 fixture 并复采两次做稳定性 diff；无文字层则搜索/选区/批注态都无法真实呈现，多页多样性也不足。
 
 ## 已知局限

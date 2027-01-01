@@ -23,6 +23,7 @@ export type CredentialReferenceKind =
 const KEYCHAIN_PROVIDER_WHITELIST = new Set([
   "paddleocr",
   "mineru",
+  "rapidocr",
   "local-ocrmypdf",
   "legal-skills",
 ]);
