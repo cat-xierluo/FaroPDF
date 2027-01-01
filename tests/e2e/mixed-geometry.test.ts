@@ -271,7 +271,7 @@ beforeAll(async () => {
 registerPreviewCleanup(() => ({ browser, previewProc }));
 
 describe("ISS-RDR-02 mixed-geometry（production preview + chromium）", () => {
-  test("适宽随双栏变化，工具栏与菜单按画布倍率缩放，适合页面按旋转后尺寸重算", async () => {
+  test("适宽随双栏变化，工具栏和快捷键统一缩放，原生保留前往命令", async () => {
     const context = await browser!.newContext({ viewport: { width: 960, height: 640 }, deviceScaleFactor: 2 });
     try {
       // 只模拟 Tauri 的事件传输，命令解析、阅读控制器和 PDF.js 均走生产入口。
@@ -332,18 +332,22 @@ describe("ISS-RDR-02 mixed-geometry（production preview + chromium）", () => {
       await expectZoom("continuous", fit + 0.1);
       await mode.selectOption("fit-width");
       await expectZoom("fit-width", fit);
-      await command("view-zoom-out");
+      await command("view-zoom-out"); // 旧原生镜像应拒绝
+      await expectZoom("fit-width", fit);
+      await page.getByRole("button", { name: "缩小", exact: true }).click();
       await expectZoom("continuous", fit - 0.1);
       await mode.selectOption("fit-width");
       await expectZoom("fit-width", fit);
-      await command("view-actual-size");
+      await page.getByRole("combobox", { name: "缩放预设" }).selectOption("1");
       await expectZoom("continuous", 1);
 
+      await command("go-last-page");
+      await page.waitForFunction((count) => document.querySelector<HTMLInputElement>('input[aria-label="页码"]')?.value === String(count), PAGE_COUNT);
       await command("go-first-page");
       await page.waitForFunction(() => document.querySelector<HTMLInputElement>('input[aria-label="页码"]')?.value === "1");
       for (const landscape of [false, true]) {
         if (landscape) await page.getByRole("button", { name: "顺时针旋转" }).click();
-        await command("view-fit-page");
+        await page.getByRole("combobox", { name: "缩放预设" }).selectOption("fit-page");
         await page.waitForFunction((landscape) => {
           const scroller = document.querySelector(".reader");
           const reader = scroller?.getBoundingClientRect();

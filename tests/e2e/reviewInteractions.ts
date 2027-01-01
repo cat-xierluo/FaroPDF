@@ -92,11 +92,11 @@ export async function exerciseReview(page: Page) {
       rangeRects: Array.from(range.getClientRects(), r => r.toJSON()),
     };
   });
-  const pop = page.locator(".review-pop");
+  const pop = page.locator(".review-pop"), properties = page.getByRole("complementary", { name: "批注属性" });
   await click(pop, "加批注");
   await page.getByLabel("批注内容").fill("回查原件");
-  await click(pop, "绿色");
-  await click(pop, "保存批注");
+  await click(properties, "绿色");
+  await click(properties, "保存批注");
   const rect = paper.locator('[data-mark-type="highlight"] rect').first();
   await rect.waitFor();
   await page.keyboard.press("Escape");
@@ -159,7 +159,9 @@ export async function exerciseReview(page: Page) {
   await click(page, "批注汇总");
   const bar = page.locator(".review-bar"), summary = page.locator(".review-summary");
   await checkRows(page);
-  const green = button(bar, "绿色");
+  await click(bar, "高亮");
+  const green = button(properties, "绿色");
+  expect(await button(bar, "绿色").count()).toBe(0);
   expect(await green.boundingBox()).toMatchObject({ width: 24, height: 24 });
   expect(await green.locator("span").boundingBox()).toMatchObject({ width: 16, height: 16 });
   await green.click({ position: { x: 2, y: 12 } });
@@ -176,7 +178,7 @@ export async function exerciseReview(page: Page) {
   const lines = "核对纸面文本的实际换行与导出的批注全文。\n最后一行也必须显示";
   await page.mouse.click(area.x + area.width * .3, area.y + area.height * .58);
   await page.getByLabel("批注内容").fill(lines);
-  await click(pop, "保存批注");
+  await click(properties, "保存批注");
   const visible = paper.locator('[data-mark-type="textbox"] text');
   await visible.last().waitFor();
   expect((await visible.allTextContents()).join("")).toBe(lines.replace("\n", ""));
@@ -222,6 +224,44 @@ export async function exerciseReview(page: Page) {
   expect(logs).toEqual([]);
 }
 
+/** 真实浏览器门禁：960px 双栏下的属性位置、命中与键盘折叠。 */
+export async function exercisePropertyLayout(page: Page) {
+  await open(page, await createReadingSample());
+  await click(page, "批注");
+  await click(page, "批注汇总");
+  const bar = page.getByRole("toolbar", { name: "批注工具" });
+  const navigation = page.getByTestId("reader-navigation-panel");
+  const main = page.locator(".reading-workspace__main");
+  const properties = page.getByRole("complementary", { name: "批注属性" });
+  await paint(page);
+  const before = (await bar.boundingBox())!;
+  const wide = (await main.boundingBox())!;
+  await bar.getByLabel("选择形状工具").selectOption("rectangle");
+  await properties.waitFor();
+  await paint(page);
+  const top = (await bar.boundingBox())!, left = (await navigation.boundingBox())!;
+  const center = (await main.boundingBox())!, right = (await properties.boundingBox())!;
+  expect(top).toEqual(before);
+  expect(left.x + left.width).toBeLessThanOrEqual(center.x + 1);
+  expect(center.x + center.width).toBeLessThanOrEqual(right.x + 1);
+  expect(top.y + top.height).toBeLessThanOrEqual(right.y + 1);
+  expect(center.width).toBeLessThan(wide.width);
+  expect(right.x + right.width).toBeLessThanOrEqual(960);
+  expect(await bar.getByLabel("线宽").count()).toBe(0);
+  await properties.getByLabel("线宽").selectOption("5");
+  await properties.getByRole("button", { name: "折叠批注属性" }).focus();
+  await page.keyboard.press("Enter");
+  expect(await properties.getByRole("button", { name: "展开批注属性" }).getAttribute("aria-expanded")).toBe("false");
+  await paint(page);
+  expect((await properties.boundingBox())!.width).toBeLessThan(right.width);
+  expect((await main.boundingBox())!.width).toBeGreaterThan(center.width);
+  await properties.getByRole("button", { name: "展开批注属性" }).focus();
+  await page.keyboard.press("Enter");
+  expect(await properties.getByLabel("线宽").inputValue()).toBe("5");
+  await click(bar, "选择与移动");
+  await properties.waitFor({ state: "detached" });
+}
+
 export async function exerciseThinStroke(page: Page) {
   const { bytes } = await createScanFixture();
   await page.getByTestId("welcome-file-input").setInputFiles({
@@ -234,7 +274,7 @@ export async function exerciseThinStroke(page: Page) {
   expect(await paper.locator(".pdf-text-layer span").count()).toBe(0);
   await click(page, "批注");
   const bar = page.locator(".review-bar");
-  await click(bar, "矩形");
+  await bar.getByLabel("选择形状工具").selectOption("rectangle");
   await paint(page);
   const { x, y, width, height } = (await paper.boundingBox())!;
   const drag = async (left: number, top: number, dx: number, dy: number) => {
@@ -360,16 +400,16 @@ export async function exerciseBoard(page: Page) {
 export async function exerciseVolatile(page: Page) {
   await open(page, await createReadingSample());
   await click(page, "批注");
-  const tools = page.locator(".review-bar"), pop = page.locator(".review-pop");
+  const tools = page.locator(".review-bar"), properties = page.getByRole("complementary", { name: "批注属性" });
   await click(tools, "文本框");
   const paper = (await page.locator(".page-container").first().boundingBox())!;
   await page.mouse.click(paper.x + paper.width * .5, paper.y + paper.height * .6);
   const text = "未保存的批注原文。\n".repeat(75).trim();
   await page.getByLabel("批注内容").fill(text);
-  await pop.getByRole("alert").waitFor();
+  await properties.getByRole("alert").waitFor();
   await page.mouse.click(5, 5);
   expect(await page.getByLabel("批注内容").inputValue()).toBe(text);
-  await click(pop, "转为便笺");
+  await click(properties, "转为便笺");
   expect(await page.locator('[data-mark-type="note"]').count()).toBe(1);
   await click(page, "关闭当前 PDF");
   const dialog = page.getByRole("dialog", { name: "保护未保存的批注" });

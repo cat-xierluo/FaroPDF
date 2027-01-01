@@ -172,9 +172,13 @@ describe("FaroPDF app shell", () => {
     render(<App />);
 
     await emitNativeCommand("view-settings");
+    await emitNativeCommand("settings-open");
+    expect(screen.queryByRole("dialog", { name: "设置对话框" })).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "设置" }));
     const dialog = screen.getByRole("dialog", { name: "设置对话框" });
     expect(dialog).toBeInTheDocument();
     expect(within(dialog).getByRole("heading", { name: "设置" })).toBeInTheDocument();
+    await user.click(within(dialog).getByRole("tab", { name: "阅读" }));
     expect(within(dialog).getByRole("tab", { name: "阅读" })).toHaveAttribute("aria-selected", "true");
     expect(within(dialog).getByRole("tab", { name: "OCR 服务" })).toBeInTheDocument();
 
@@ -184,6 +188,16 @@ describe("FaroPDF app shell", () => {
     expect(screen.getByLabelText("页码指示符")).toBeEnabled();
     expect(screen.queryByLabelText("默认 PDF 查看应用")).not.toBeInTheDocument();
     expect(screen.queryByLabelText("外部 PDF 打开方式")).not.toBeInTheDocument();
+  });
+
+  test("关于保留原生帮助入口，但冻结/移除命令不打开设置", async () => {
+    render(<App />);
+    await emitNativeCommand("export-bates");
+    await emitNativeCommand("view-settings");
+    expect(screen.queryByRole("dialog", { name: "设置对话框" })).not.toBeInTheDocument();
+    await emitNativeCommand("help-about");
+    const dialog = screen.getByRole("dialog", { name: "设置对话框" });
+    expect(within(dialog).getByRole("tab", { name: "关于" })).toHaveAttribute("aria-selected", "true");
   });
 
   test("applies theme preference from settings without adding toolbar noise", async () => {

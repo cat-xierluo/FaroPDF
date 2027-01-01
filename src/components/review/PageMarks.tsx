@@ -3,7 +3,6 @@ import type { PdfPoint } from "../../shared/pdf/annotation";
 import type { PdfPageViewport } from "../../shared/pdf/types";
 import { inside, pageFrame, pageMatrix, paperPoint, type PageFrame } from "../../modules/annotation/pageFrame";
 import { arrowHead, drawnMark, isLine, isMarkup, markBox, moveMark, newMark, textLines, type Mark } from "../../modules/annotation/reviewModel";
-import { STAMP_TEMPLATES } from "../../modules/annotation/stamps";
 import { ReviewContext, type Review } from "./useReview";
 
 function Figure({ m, hit = false }: { m: Mark; hit?: boolean }) {
@@ -102,7 +101,7 @@ interface Drag {
 }
 
 function InteractiveMarks({ view, rotation, review }: { view: PdfPageViewport; rotation: number; review: Review }) {
-  const { journal, tool, style, marker, activeId } = review;
+  const { journal, tool, activeId } = review;
   const { indexPage } = journal;
   const pageIndex = view.pageIndex;
   const marks = journal.byPage.get(pageIndex) ?? [];
@@ -118,7 +117,7 @@ function InteractiveMarks({ view, rotation, review }: { view: PdfPageViewport; r
   }, [tool, pageIndex, rotation, view.width, view.height]);
 
   function start(e: ReactPointer<SVGSVGElement> | PointerEvent) {
-    if (e.button !== 0 || !e.isPrimary || !review.available || !journal.ready || !svg.current) return;
+    if (e.button !== 0 || !e.isPrimary || !review.available || review.pendingDraft || !journal.ready || !svg.current) return;
     const box = svg.current.getBoundingClientRect();
     const point = paperPoint(f, box, e.clientX, e.clientY);
     const element = e.target instanceof Element ? e.target.closest<SVGGElement>("[data-mark-id]") : null;
@@ -139,17 +138,12 @@ function InteractiveMarks({ view, rotation, review }: { view: PdfPageViewport; r
     const moving = tool === "pointer" && !!mark;
     if (!moving && tool !== "pointer") {
       const note = tool === "note", text = tool === "textbox", stamp = tool === "stamp";
-      const size = stamp ? 17 : style.size;
+      const appearance = review.appearance(tool);
+      const size = appearance.style?.fontSize ?? 14;
       const width = note ? 22 : stamp ? 80 : text ? 185 : 0;
       const height = note ? 22 : stamp ? 30 : text ? size * 1.3 + 8 : 0;
       const rect = inside(f, text ? { x: point.x + width / 2, y: point.y - height / 2 } : point, width, height);
-      const fillable = tool === "rectangle" || tool === "ellipse";
-      mark = newMark({ type: tool, pageIndex, rects: [rect],
-        color: note || tool === "highlight" ? marker : isMarkup(tool) ? review.pen : style.color,
-        opacity: tool === "highlight" ? .52 : note || text || isMarkup(tool) ? 1 : style.opacity,
-        style: { strokeWidth: style.width, strokeStyle: style.dashed ? "dashed" : "solid",
-          ...(fillable && style.fill ? { fillColor: style.fill } : {}), ...(text || stamp ? { fontSize: size } : {}) },
-        ...(stamp && { stamp: { name: style.stamp, label: STAMP_TEMPLATES[style.stamp].label } }),
+      mark = newMark({ type: tool, pageIndex, rects: [rect], ...appearance,
         ...(tool === "ink" && { ink: { strokes: [[point]] } }) });
       if (note || text || stamp) {
         review.choose("pointer");
@@ -201,6 +195,7 @@ function InteractiveMarks({ view, rotation, review }: { view: PdfPageViewport; r
   function move(e: ReactPointer<SVGSVGElement>, done: boolean) {
     const d = drag.current;
     if (d?.id !== e.pointerId) return;
+    if (review.pendingDraft) { cancel(); return; }
     e.preventDefault();
     e.stopPropagation();
     const now = e.currentTarget.getBoundingClientRect();
@@ -216,7 +211,7 @@ function InteractiveMarks({ view, rotation, review }: { view: PdfPageViewport; r
     cancel();
     const r = mark.rects[0];
     if (d.moving && Math.hypot(end.x - d.start.x, end.y - d.start.y) < 1.5) {
-      review.inspect(mark, { x: e.clientX, y: e.clientY }, mark.type === "note" || mark.type === "textbox");
+      review.inspect(mark, { x: e.clientX, y: e.clientY });
     } else if (d.moving || (mark.ink || isLine(mark.type) ? Math.hypot(r.width, r.height) > 1 : r.width > 1 && r.height > 1)) {
       review.commit([mark]);
     }
@@ -224,7 +219,7 @@ function InteractiveMarks({ view, rotation, review }: { view: PdfPageViewport; r
   const draft = review.draft?.pageIndex === pageIndex ? review.draft : review.pop?.create?.slice(1).find(m => m.pageIndex === pageIndex);
   const visible = marks.filter(m => m.id !== ghost?.id && m.id !== draft?.id);
   if (ghost) visible.push(ghost);
-  if (draft) visible.push({ ...draft, color: review.editColor });
+  if (draft) visible.push({ ...draft, color: review.draft?.color ?? draft.color });
   const active = draft?.id ?? activeId;
   return <>
   <Highlights marks={visible} frame={f} active={active}/>

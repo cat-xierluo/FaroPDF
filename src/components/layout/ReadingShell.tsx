@@ -3,7 +3,7 @@ import type { TabControls, TabHandle } from "../../modules/reader/documentTabs";
 import type { ReaderVisit } from "../../modules/reader/readingPositions";
 import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { ReviewContext, useReview } from "../review/useReview";
-import { PendingClose, ReviewBar, ReviewModes, ReviewPopup, ShapeProperties, type DocumentWorkflow } from "../review/ReviewTools";
+import { PendingClose, ReviewBar, ReviewModes, ReviewPopup, ReviewPropertyPanel, type DocumentWorkflow } from "../review/ReviewTools";
 import { ReviewSummary } from "../review/ReviewSummary";
 import { useBookmarkController } from "../../modules/bookmarks";
 import type { OpenDocumentCoordinator, ReaderController } from "../../modules/reader";
@@ -71,6 +71,7 @@ function ReadingSession({
   const active = workspace?.active ?? true;
   const parked = useRef<{ target: ReaderVisit; prior?: ReaderVisit; search: typeof search.state.navigationRequest } | null>(null);
   const [searchOpen, setSearchOpen] = useState(false);
+  const [propertyCollapsed, setPropertyCollapsed] = useState(false);
   const [workflow, setWorkflow] = useState<DocumentWorkflow | null>(null);
   const [workflowBusy, setWorkflowBusy] = useState(false);
   const [navigationTab, setNavigationTab] = useState<NavigationTab>("thumbnails");
@@ -92,9 +93,10 @@ function ReadingSession({
   }
   const navigationPanel = utilityPanel === "settings" ? beforeSettings : utilityPanel;
   const desktop = "__TAURI_INTERNALS__" in window;
-  const chooseFile = desktop ? () => void openDocument.chooseFile("toolbar") : undefined;
+  const chooseFile = desktop ? () => { if (review.guardDraft()) void openDocument.chooseFile("toolbar"); } : undefined;
 
   function requestOpen(request: OpenDocumentRequest) {
+    if (!review.guardDraft()) return;
     if (workspace) workspace.open([request]);
     else void openDocument.open(request);
   }
@@ -124,6 +126,7 @@ function ReadingSession({
   }
 
   function openSettings(section: SectionId) {
+    if (!review.guardDraft()) return;
     if (utilityPanel !== "settings") setBeforeSettings(utilityPanel === "summary" ? "summary" : "none");
     setSettingsSection(section);
     onUtilityPanelChange("settings");
@@ -137,10 +140,11 @@ function ReadingSession({
       onUtilityPanelChange(summary ? "none" : "summary");
     },
   });
+  useEffect(() => setPropertyCollapsed(false), [review.propertyType, review.selected?.id]);
   const [leaving, setLeaving] = useState(false);
   const volatile = review.journal.unsaved;
   function chooseWorkflow(next: DocumentWorkflow) {
-    if (workflowBusy || review.busy || review.journal.unsaved || review.pop?.editing) { review.tell("请先保存或完成当前修改。", true); return; }
+    if (workflowBusy || review.busy || review.journal.unsaved || review.pendingDraft) { review.tell("请先保存或完成当前修改。", true); return; }
     review.dismiss();
     if (review.enabled) review.toggle();
     setSearchOpen(false);
@@ -151,7 +155,7 @@ function ReadingSession({
     if (review.busy || leaving) return false;
     if (review.organizing) review.tell("请先返回阅读。要合并 PDF，请使用“插入 PDF”。");
     else if (review.boardDirty) review.tell("整理稿仍保留，请返回页面整理并另存或放弃后再换文档。", true);
-    else if (review.pop?.editing) review.tell("请先保存或取消正在编辑的批注。");
+    else if (review.pendingDraft) review.tell("请先保存或取消正在编辑的批注。");
     else if (volatile) review.tell("本机批注未保存。请先另存副本，再关闭当前 PDF。", true);
     else return true;
     return false;
@@ -174,7 +178,7 @@ function ReadingSession({
         return true;
       },
       close() {
-        if (utilityPanel === "settings" || review.organizing || review.busy || leaving || workflowBusy) return;
+        if (utilityPanel === "settings" || review.organizing || review.busy || leaving || workflowBusy || !review.guardDraft()) return;
         if (review.boardDirty) {
           review.openBoard();
           review.tell("请先另存或放弃页面整理稿。");
@@ -192,14 +196,15 @@ function ReadingSession({
     return () => workspace.register(null);
   });
   function showResults() {
+    if (!review.guardDraft()) return;
     if (workflowBusy) { review.tell("请先完成当前工具的编辑或导出。", true); return; }
     setWorkflow(null);
-    if (review.shapes) review.choose("pointer");
+    if (review.propertyOpen) review.choose("pointer");
     setSearchOpen(true);
   }
 
   useReadingShortcuts({
-    reader, search, pageField, searchField, searchOpen, settingsOpen: !active || utilityPanel === "settings" || review.organizing || leaving || !!workflow,
+    reader, search, pageField, searchField, searchOpen, settingsOpen: !active || utilityPanel === "settings" || review.organizing || leaving || review.busy || !!review.pendingDraft || !!workflow,
     showSearch: showResults, closeSearch,
     toggleBookmark,
     openFile: chooseFile ?? (() => fileField.current?.click()),
@@ -220,37 +225,20 @@ function ReadingSession({
     const signalKey = `${id}:${commandSignal.nonce}`;
     if (handledCommandRef.current === signalKey) return;
     handledCommandRef.current = signalKey;
-    if (review.organizing || leaving || review.pop?.editing || workflowBusy) return;
-    if (id === "settings-open" || id === "help-about" || id === "view-settings") {
-      openSettings(id === "help-about" ? "about" : id === "view-settings" ? "reader" : "general");
-    } else if (utilityPanel === "settings" || !document) {
+    // 信号只消费一次：已失焦/阻塞的命令不在恢复后重新执行。
+    if (!active || review.organizing || leaving || review.busy || review.pendingDraft || workflowBusy || reader.state.passwordChallenge) return;
+    if (id === "help-about") {
+      openSettings("about");
       return;
-    } else if (id === "view-summary" || id === "view-sidebar-toggle") {
-      onUtilityPanelChange(utilityPanel === "summary" ? "none" : "summary");
-    } else if (id === "view-zoom-in") {
-      reader.zoomIn();
-    } else if (id === "view-zoom-out") {
-      reader.zoomOut();
-    } else if (id === "view-actual-size") {
-      reader.setZoom(1);
-    } else if (id === "view-fit-page" || id === "view-fit-screen") {
-      reader.setZoomPreset("fit-page");
-    } else if (id === "view-scroll-mode") {
-      reader.setViewMode("continuous");
-    } else if (id === "view-page-mode") {
-      reader.setViewMode("single");
-    } else if (id === "go-first-page") {
+    }
+    if (utilityPanel === "settings" || !document || workflow) return;
+    if (id === "go-first-page" && document.currentPage > 1) {
       reader.goToFirstPage();
-    } else if (id === "go-last-page") {
+    } else if (id === "go-last-page" && document.currentPage < document.pageCount) {
       reader.goToLastPage();
-    } else if (id === "go-previous-page") {
-      reader.goToPreviousPage();
-    } else if (id === "go-next-page") {
-      reader.goToNextPage();
-    } else if (id === "go-back") {
-      reader.goBack();
     } else if (id.startsWith("go-history-")) {
-      reader.goToHistory(Number(id.slice(-1)));
+      const index = Number(id.slice(-1));
+      if (index >= 1 && index <= 5 && reader.state.history?.[index - 1]) reader.goToHistory(index);
     }
   }, [commandSignal?.id, commandSignal?.nonce, onUtilityPanelChange, reader, utilityPanel]);
 
@@ -262,7 +250,8 @@ function ReadingSession({
   })), [search.state.hits]);
   const showNavigation = navigationPanel === "summary" && document !== null;
   const showSearch = searchOpen && document !== null;
-  const showRight = showSearch || review.shapes || !!workflow;
+  const showProperties = !!document && review.propertyOpen && !workflow;
+  const showRight = showSearch || showProperties || !!workflow;
 
   if (!active) return null;
   const saved = parked.current;
@@ -270,6 +259,7 @@ function ReadingSession({
   const tabs = workspace?.controls;
   const title = document?.name ?? tabs?.tabs.find(t => t.id === tabs.active)?.name;
   function batch(files: FileList) {
+    if (review.pendingDraft) { review.guardDraft(); return true; }
     if (!workspace || review.organizing || workflowBusy || files.length < 2) return false;
     const requests = Array.from(files).filter(f => f.type === "application/pdf" || /\.pdf$/i.test(f.name))
       .map(file => ({ file, source: document ? "toolbar" as const : "welcome" as const }));
@@ -292,6 +282,7 @@ function ReadingSession({
       role="application" aria-label="FaroPDF PDF 工作台">
       {title && <DocumentTitlebar name={title} tabs={tabs} busy={review.busy || review.organizing}
         onClose={() => {
+          if (!review.guardDraft()) return;
           if (workflowBusy) { review.tell("请先完成或放弃当前文档工具的修改。", true); return; }
           if (review.boardDirty) { review.openBoard(); review.tell("请先另存或放弃页面整理稿。"); return; }
           if (volatile) setLeaving(true);
@@ -300,7 +291,7 @@ function ReadingSession({
       <Toolbar
         activeMode="read"
         documentTools={<ReviewModes workflow={workflow} onWorkflow={chooseWorkflow} blocked={workflowBusy}/>}
-        onNewWorkspace={tabs ? tabs.add : undefined}
+        onNewWorkspace={tabs ? () => { if (review.guardDraft()) tabs.add(); } : undefined}
         fileField={fileField}
         onChooseFile={chooseFile}
         searchField={searchField}
@@ -343,7 +334,7 @@ function ReadingSession({
         className="reading-workspace"
         data-layout={`${showNavigation ? "left" : "no-left"}-${showRight ? "right" : "no-right"}`}
         style={{
-          gridTemplateColumns: `${showNavigation ? "var(--navigation-width) " : ""}minmax(0, 1fr)${showRight ? " var(--results-width)" : ""}`,
+          gridTemplateColumns: `${showNavigation ? "var(--navigation-width) " : ""}minmax(0, 1fr)${showRight ? showProperties && propertyCollapsed ? " 48px" : " var(--results-width)" : ""}`,
         }}
       >
         {showNavigation ? (
@@ -397,7 +388,7 @@ function ReadingSession({
             onClose={() => setWorkflow(null)} onSettings={() => openSettings("ocr")}/>}
           {workflow === "images" && <ReaderImageExport reader={reader} marks={review.journal.local} onBusyChange={setWorkflowBusy} onClose={() => setWorkflow(null)}/>}
           {workflow === "forms" && <ReaderFillSign reader={reader} onBusyChange={setWorkflowBusy} onClose={() => setWorkflow(null)}/>}
-        </Suspense> : review.shapes ? <ShapeProperties/> : showSearch ? (
+        </Suspense> : showProperties ? <ReviewPropertyPanel collapsed={propertyCollapsed} onCollapse={() => setPropertyCollapsed(v => !v)}/> : showSearch ? (
           <aside className="reading-workspace__search" aria-label="搜索侧栏" id="reader-search-results">
             <SearchResultsPanel
               activeHitId={search.state.activeHitId ?? null}

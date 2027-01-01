@@ -947,9 +947,7 @@ pub fn run() {
                     .separator()
                     // CORE-01 冻结边界：原此处注册「另存为…」（file-save-as，ISS-OUT-01 冻结导出链），
                     // 入口隐藏、export 能力保留，恢复时见上方冻结边界说明。
-                    // ISS-QA-06：原生菜单补「设置…」入口，emit settings-open → 前端 nativeMenuBridge 打开 SettingsPanel。
-                    .text("settings-open", "设置…")
-                    .separator()
+                    // ISS-UX-12：设置唯一入口归属顶栏齿轮。
                     .text("close-window", "关闭窗口")
                     .build()?)
                 .item(&SubmenuBuilder::new(app, "编辑")
@@ -963,13 +961,10 @@ pub fn run() {
                     .build()?)
                 // CORE-01 冻结边界：原「批注」「扫描」「编辑 PDF」3 个 submenu 在此整域隐藏
                 // （annotation-* / ocr-* / pdf-* 全部 command id，见上方冻结边界说明）。
-                // ISS-NEW-D 阶段 1（2026-06-22）：macOS 前往菜单（首页 / 末页 / 上一页 / 下一页 / 历史 submenu / 返回）。
+                // ISS-NEW-D 阶段 1（2026-06-22）：macOS 前往菜单（首页 / 末页 / 历史 submenu）；常用翻页及返回归属顶栏。
                 .item(&SubmenuBuilder::new(app, "前往")
                     .text("go-first-page", "首页")
                     .text("go-last-page", "末页")
-                    .separator()
-                    .text("go-previous-page", "上一页")
-                    .text("go-next-page", "下一页")
                     .separator()
                     .item(&SubmenuBuilder::new(app, "浏览历史")
                         .text("go-history-1", "最近 1")
@@ -978,23 +973,9 @@ pub fn run() {
                         .text("go-history-4", "最近 4")
                         .text("go-history-5", "最近 5")
                         .build()?)
-                    .text("go-back", "返回")
                     .build()?)
                 .item(&SubmenuBuilder::new(app, "视图")
-                    .text("view-summary", "缩略图与大纲")
-                    .text("view-settings", "阅读设置")
-                    .separator()
-                    // 第一阶段只注册已接通的阅读缩放，不显示占位工具。
-                    .item(&SubmenuBuilder::new(app, "缩放")
-                        .text("view-zoom-in", "放大")
-                        .text("view-zoom-out", "缩小")
-                        .separator()
-                        .text("view-actual-size", "实际大小")
-                        .text("view-fit-page", "适合页面")
-                        .build()?)
-                    .separator()
-                    .text("view-scroll-mode", "连续阅读")
-                    .text("view-page-mode", "单页阅读")
+                    // 阅读布局和缩放在顶栏，视图菜单仅保留系统全屏。
                     .text("view-fullscreen", "全屏")
                     .build()?)
                 // CORE-01 冻结边界：原「工具」submenu 在此整域隐藏（export-* / annotations-flatten /
@@ -1031,26 +1012,14 @@ pub fn run() {
                     }
                     "file-new-workspace"
                     | "file-open"
-                    | "settings-open"
-                    | "view-summary"
-                    | "view-settings"
-                    | "view-zoom-in"
-                    | "view-zoom-out"
-                    | "view-actual-size"
-                    | "view-fit-page"
-                    | "view-scroll-mode"
-                    | "view-page-mode"
                     // CORE-01 冻结边界：原 annotation-* / ocr-* / pdf-* arm 在此隐藏（菜单项已移除）。
                     | "go-first-page"
                     | "go-last-page"
-                    | "go-previous-page"
-                    | "go-next-page"
                     | "go-history-1"
                     | "go-history-2"
                     | "go-history-3"
                     | "go-history-4"
                     | "go-history-5"
-                    | "go-back"
                     // CORE-01 冻结边界：原 export-* / annotations-flatten / forms-flatten arm 在此隐藏。
                     | "help-about" => {
                         if let Some(window) = focused_window(app_handle) {

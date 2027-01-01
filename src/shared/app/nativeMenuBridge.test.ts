@@ -26,7 +26,7 @@ describe("native menu bridge", () => {
     expect(handler).not.toHaveBeenCalled();
   });
 
-  test("forwards only native-menu command ids", async () => {
+  test("forwards only currently registered native-menu command ids", async () => {
     (window as Window & { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__ = {};
     const { NATIVE_MENU_COMMAND_EVENT, subscribeNativeMenuCommands } = await import("./nativeMenuBridge");
     const unlisten = vi.fn();
@@ -34,8 +34,16 @@ describe("native menu bridge", () => {
 
     mocks.listen.mockImplementation(async (_eventName: string, handler: (event: { payload: { id: string } }) => void) => {
       handler({ payload: { id: "export-bates" } });
+      handler({ payload: { id: "view-settings" } });
+      handler({ payload: { id: "settings-open" } });
+      handler({ payload: { id: "view-zoom-out" } });
+      handler({ payload: { id: "go-first-page" } });
+      handler({ payload: { id: "help-about" } });
       handler({ payload: { id: "mode-export" } });
       handler({ payload: { id: "unknown-command" } });
+      handler({ payload: { id: "file-new-window" } });
+      handler({ payload: { id: "go-history-5" } });
+      handler({ payload: { id: "" } });
       return unlisten;
     });
 
@@ -43,7 +51,7 @@ describe("native menu bridge", () => {
     cleanup();
 
     expect(mocks.listen).toHaveBeenCalledWith(NATIVE_MENU_COMMAND_EVENT, expect.any(Function), undefined);
-    expect(seen).toEqual(["export-bates"]);
+    expect(seen).toEqual(["go-first-page", "help-about", "go-history-5"]);
     expect(unlisten).toHaveBeenCalledTimes(1);
   });
 });

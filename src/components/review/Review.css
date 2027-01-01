@@ -216,7 +216,7 @@
 .review-pop .review-tools { gap: 1px; }
 .review-pop .review-tools svg { color: var(--accent); }
 .review-pop > .review-palette { gap: 7px; border-top: 1px solid var(--border); padding-block: 5px 1px; }
-.review-pop header, .shape-controls header, .review-export header { justify-content: space-between; }
+.review-pop header, .review-properties header, .review-export header { justify-content: space-between; }
 .review-pop strong { display: inline-flex; align-items: center; gap: 7px; }
 .review-pop strong b { width: 9px; height: 9px; border-radius: 50%; }
 .review-pop textarea { width: 100%; min-height: 84px; padding: 8px; resize: vertical; font-size: 13px; }
@@ -336,7 +336,7 @@
 .review-empty { display: grid; justify-items: center; padding: 42px 6px; gap: 14px; text-align: center; color: var(--muted); }
 .review-empty svg { color: var(--accent); }
 .review-empty p { margin: 0; line-height: 1.8; }
-.shape-controls {
+.review-properties {
   background: var(--surface);
   border-left: 1px solid var(--border);
   overflow-y: auto;
@@ -344,15 +344,15 @@
 }
 .shape-preview { margin: 10px auto; padding: 12px; background: var(--matrix-grid), var(--bg); border-radius: 8px; }
 .shape-preview svg { display: block; max-height: 100px; margin-inline: auto; }
-.shape-controls .review-tools { justify-content: space-between; }
-.shape-controls label { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 6px; padding: 17px 0 8px; }
-.shape-controls :is(label span, footer) { color: var(--muted); font: 11px var(--number-face); }
-.shape-controls input { width: 100%; }
-.shape-controls p { margin: 14px 0 4px; }
-.shape-controls .review-palette { justify-content: space-between; }
-.shape-controls .review-tools { flex-wrap: wrap; }
-.shape-controls .review-tools .review-palette { flex: 1 0 144px; }
-.shape-controls footer { display: flex; align-items: center; gap: 5px; padding: 20px 0; }
+.review-properties .review-tools { justify-content: space-between; }
+.review-properties label { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 6px; padding: 17px 0 8px; }
+.review-properties :is(label span, footer) { color: var(--muted); font: 11px var(--number-face); }
+.review-properties input { width: 100%; }
+.review-properties p { margin: 14px 0 4px; }
+.review-properties .review-palette { justify-content: space-between; }
+.review-properties .review-tools { flex-wrap: wrap; }
+.review-properties .review-tools .review-palette { flex: 1 0 144px; }
+.review-properties footer { display: flex; align-items: center; gap: 5px; padding: 20px 0; }
 
 @container (max-width: 226px) {
   .review-summary .review-filter select { padding-inline: 1px; font-size: 11px; }
@@ -429,3 +429,18 @@
   .toolbar .page-control, .toolbar .zoom-control { min-width: 60px; padding-inline: 4px; gap: 3px; }
   .toolbar .review-modes .compact-button { gap: 3px; padding-inline: 2px; font-size: 11px; }
 }
+
+/* 属性与上下文工具条独立占据工作区右列。折叠时只保留可操作的展开按钮。 */
+.review-properties { min-width: 0; min-height: 0; overflow-y: auto; }
+.review-properties header { gap: 4px; }
+.review-properties header strong { flex: 1; min-width: 0; }
+.review-properties .review-property-content h3 { font-size: 14px; margin: 6px 0 10px; }
+.review-properties .review-property-scope { color: var(--muted); font-size: 12px; }
+.review-properties .review-property-content blockquote { margin: 8px 0; overflow-wrap: anywhere; }
+.review-properties .review-property-content textarea { width: 100%; min-height: 100px; box-sizing: border-box; margin-block: 12px; }
+.review-properties .review-property-content select { min-width: 0; max-width: 100%; }
+.review-properties .review-property-content footer { flex-wrap: wrap; }
+.review-properties[data-collapsed="true"] { padding: 4px; overflow: hidden; }
+.review-properties[data-collapsed="true"] header { flex-direction: column; }
+.review-properties[data-collapsed="true"] header strong { font-size: 11px; }
+.review-properties[data-collapsed="true"] header button { min-width: 28px; min-height: 32px; }

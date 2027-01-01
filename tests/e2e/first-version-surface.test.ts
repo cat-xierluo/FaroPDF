@@ -34,7 +34,7 @@ import { resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { beforeAll, describe, expect, test } from "vitest";
 import { createMixedChineseSample, createReadingSample } from "./readingSample";
-import { exerciseBoard, exerciseReview, exerciseThinStroke, exerciseVolatile } from "./reviewInteractions";
+import { exerciseBoard, exerciseReview, exerciseThinStroke, exerciseVolatile, exercisePropertyLayout } from "./reviewInteractions";
 import { registerPreviewCleanup } from "./previewCleanup";
 import { sourceKey } from "../../src/modules/reader/tabIdentity";
 import { chromium, type Browser } from "playwright";
@@ -362,6 +362,14 @@ describe.skipIf(!RUN_SURFACE_GATE)("点阵批注和整理 · 构建产物", () =
       await page.getByLabel("批注内容").fill("校正后批注");
       await page.getByRole("button", { name: "保存批注", exact: true }).click();
       await page.locator('[data-mark-type="highlight"] rect').first().waitFor();
+    } finally { await page.close(); }
+  }, 90_000);
+
+  test("960px 双栏属性区压缩纸面而不移动工具栏，键盘折叠仍可达", async () => {
+    const page = await browser!.newPage({ viewport: { width: 960, height: 640 } });
+    try {
+      await page.goto(previewUrl);
+      await exercisePropertyLayout(page);
     } finally { await page.close(); }
   }, 90_000);
 
