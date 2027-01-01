@@ -1050,6 +1050,144 @@ describe.skipIf(!RUN_SURFACE_GATE)("单文档阅读路径 · 构建产物", () =
     }
   }, 90_000);
 
+  // ISS-UX-17: actual Chromium computed colors, not jsdom or token-only assertions.
+  test.each(["light", "dark"])("设置按钮的 %s 主题文字、边框和键盘焦点对比度", async (theme) => {
+    const page = await browser!.newPage({ viewport: { width: 1280, height: 820 } });
+    try {
+      // Synthetic settings and local IPC only: never check for updates or persist credentials.
+      await page.addInitScript((themePreference) => {
+        let saved: unknown = {
+          themePreference, showReleaseLog: false, autoUpdateCheck: false,
+          recentFiles: [{ name: "example.pdf", path: "/fixtures/example.pdf", lastOpenedAt: "2026-06-01T00:00:00.000Z" }],
+        };
+        Object.assign(window, {
+          __TAURI_INTERNALS__: {
+            transformCallback: () => 1,
+            invoke: async (command: string, args: Record<string, unknown>) => {
+              if (command.startsWith("plugin:event|")) return 1;
+              if (command === "read_app_settings") return saved;
+              if (command === "write_app_settings") return (saved = args.settings);
+              throw new Error("unexpected fixture IPC");
+            },
+          },
+          __TAURI_EVENT_PLUGIN_INTERNALS__: { unregisterListener() {} },
+        });
+      }, theme);
+      await page.route("**/*", route => route.request().url().startsWith(previewUrl) ? route.continue() : route.abort());
+      await page.goto(previewUrl);
+      await page.getByTestId("welcome-recent-tile").first().waitFor();
+      await page.getByRole("button", { name: "设置", exact: true }).click();
+      const dialog = page.getByRole("dialog");
+      async function measure(section: string, state: string) {
+        const rows = await dialog.locator(".settings-overlay__panel button:visible").evaluateAll(buttons => {
+          // Use Chromium's canvas color parsing for computed colors, including color-mix.
+          const canvas = document.createElement("canvas");
+          canvas.width = canvas.height = 1;
+          const ctx = canvas.getContext("2d")!;
+          type RGB = number[];
+          function rgba(value: string): RGB {
+            ctx.clearRect(0, 0, 1, 1);
+            ctx.fillStyle = "transparent";
+            ctx.fillStyle = value;
+            ctx.fillRect(0, 0, 1, 1);
+            return Array.from(ctx.getImageData(0, 0, 1, 1).data);
+          }
+          function blend(front: RGB, back: RGB): RGB {
+            const alpha = front[3] / 255;
+            return [0, 1, 2].map(i => front[i] * alpha + back[i] * (1 - alpha)).concat(255);
+          }
+          function background(node: Element | null): RGB {
+            if (!node) return [255, 255, 255, 255];
+            return blend(rgba(getComputedStyle(node).backgroundColor), background(node.parentElement));
+          }
+          function luminance(color: RGB) {
+            return color.slice(0, 3).map(v => v / 255).map(v => v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)
+              .reduce((sum, v, i) => sum + v * [0.2126, 0.7152, 0.0722][i], 0);
+          }
+          function contrast(a: RGB, b: RGB) {
+            const x = luminance(a), y = luminance(b);
+            return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05);
+          }
+          return buttons.map(node => {
+            const el = node as HTMLButtonElement;
+            const css = getComputedStyle(el);
+            const bg = background(el);
+            const parent = background(el.parentElement);
+            const textNodes = [el, ...el.querySelectorAll("span")].filter(child => child.textContent?.trim());
+            const textRatio = Math.min(...(textNodes.length ? textNodes : [el]).map(child => contrast(blend(rgba(getComputedStyle(child).color), bg), bg)));
+            const flatTab = el.getAttribute("role") === "tab";
+            return {
+              label: el.getAttribute("aria-label") || el.textContent?.trim(),
+              textRatio, disabled: el.disabled, cursor: css.cursor, borderStyle: css.borderTopStyle,
+              borderRatio: flatTab ? null : contrast(blend(rgba(css.borderTopColor), parent), parent),
+              focus: el.matches(":focus-visible"), outlineStyle: css.outlineStyle,
+              outlineWidth: parseFloat(css.outlineWidth), outlineRatio: contrast(blend(rgba(css.outlineColor), parent), parent),
+            };
+          });
+        });
+        expect(rows.length).toBeGreaterThan(5);
+        if (state === "default") console.log(`[settings contrast] ${theme}/${section}`, rows);
+        for (const row of rows) {
+          expect(row.textRatio, `${theme}/${section}/${state}/${row.label} text`).toBeGreaterThanOrEqual(4.5);
+          if (row.borderRatio !== null) expect(row.borderRatio, `${theme}/${section}/${state}/${row.label} border`).toBeGreaterThanOrEqual(3);
+          if (row.disabled) {
+            expect(row.cursor).toBe("not-allowed");
+            expect(row.borderStyle).toBe("dashed");
+          }
+          if (row.focus) {
+            expect(row.outlineStyle).toBe("solid");
+            expect(row.outlineWidth).toBeGreaterThanOrEqual(2);
+            expect(row.outlineRatio).toBeGreaterThanOrEqual(3);
+          }
+        }
+      }
+      for (const section of ["常规", "阅读", "OCR 服务", "快捷键", "关于"]) {
+        await dialog.getByRole("tab", { name: section, exact: true }).click();
+        await dialog.getByRole("tabpanel", { name: section }).locator(".settings-section").waitFor();
+        if (section === "常规") await dialog.locator(".settings-recent__open").waitFor();
+        if (section === "OCR 服务") {
+          await dialog.getByRole("button", { name: "保存到钥匙串" }).first().waitFor();
+          expect(await dialog.getByRole("button", { name: "保存到钥匙串" }).first().isDisabled()).toBe(true);
+        }
+        if (section === "关于") await dialog.getByTestId("about-check-update").waitFor();
+        await page.mouse.move(0, 0);
+        await measure(section, "default");
+        const buttons = dialog.locator(".settings-overlay__panel button:visible:enabled");
+        const count = await buttons.count();
+        for (let index = 0; index < count; index++) {
+          await buttons.nth(index).hover();
+          await measure(section, `hover-${index}`);
+        }
+        const close = dialog.getByRole("button", { name: "关闭设置" });
+        // Hold a real action down, then release over the noninteractive title to avoid closing.
+        await close.hover();
+        await page.mouse.down();
+        try {
+          expect(await close.evaluate(node => node.matches(":active"))).toBe(true);
+          await measure(section, "pressed");
+        } finally {
+          await dialog.locator(".settings-overlay__title").hover();
+          await page.mouse.up();
+        }
+        await page.mouse.move(0, 0);
+        await close.focus();
+        const seen = new Set<number>();
+        for (let index = 0; index < 100 && seen.size < count; index++) {
+          await page.keyboard.press("Tab");
+          const focused = await buttons.evaluateAll(nodes => nodes.findIndex(node => node === document.activeElement));
+          if (focused !== -1) {
+            expect(await buttons.nth(focused).evaluate(node => node.matches(":focus-visible"))).toBe(true);
+            seen.add(focused);
+            await measure(section, `keyboard-${focused}`);
+          }
+        }
+        expect(seen.size).toBe(count);
+      }
+    } finally {
+      await page.close();
+    }
+  }, 120_000);
+
   test("目录与内部链接可返回，旋转缩放后仍对齐，书签重开可用且不串卷", async () => {
     const bytes = await createReadingSample();
     const page = await browser!.newPage({ viewport: { width: 960, height: 680 }, deviceScaleFactor: 2 });

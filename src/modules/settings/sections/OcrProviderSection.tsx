@@ -160,7 +160,7 @@ export function OcrProviderSection({ settings, onChange }: OcrProviderSectionPro
                   value={pendingSecrets[provider.id] ?? ""}
                   onChange={e => setPendingSecrets(previous => ({...previous,[provider.id]:e.currentTarget.value}))}/>
               </label>
-              <button type="button" disabled={!!savingKey || !pendingSecrets[provider.id]?.trim()}
+              <button className="settings-action-button" type="button" disabled={!!savingKey || !pendingSecrets[provider.id]?.trim()}
                 onClick={() => void saveProviderKey(provider.id)}>保存到钥匙串</button>
             </>}
           </section>

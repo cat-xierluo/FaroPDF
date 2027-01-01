@@ -65,6 +65,21 @@ describe("OcrProviderSection", () => {
     expect(lastSettings?.requireNetworkOcrConfirmation).toBe(false);
   });
 
+  test("desktop keychain actions use the settings button baseline when disabled", () => {
+    vi.stubGlobal("__TAURI_INTERNALS__", {});
+    try {
+      render(<OcrProviderSection settings={createDefaultAppSettings()} onChange={() => undefined} />);
+      const buttons = screen.getAllByRole("button", { name: "保存到钥匙串" });
+      expect(buttons).toHaveLength(2);
+      for (const button of buttons) {
+        expect(button).toHaveClass("settings-action-button");
+        expect(button).toBeDisabled();
+      }
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   test("switches default OCR provider via select", async () => {
     const user = userEvent.setup();
     const lastChange = vi.fn<(settings: AppSettings) => void>();

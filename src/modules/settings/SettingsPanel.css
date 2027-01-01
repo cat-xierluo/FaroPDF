@@ -70,10 +70,11 @@
 .settings-overlay__close {
   width: 28px;
   height: 28px;
-  border: 1px solid var(--border);
+  appearance: none;
+  border: 1px solid var(--muted);
   border-radius: 6px;
-  background: var(--surface);
-  color: var(--muted);
+  background: var(--surface-strong);
+  color: var(--fg);
   font-size: 16px;
   line-height: 1;
   display: inline-flex;
@@ -83,12 +84,17 @@
 
 .settings-overlay__close:hover {
   border-color: var(--accent);
+  background: var(--accent-soft);
   color: var(--accent);
+}
+
+.settings-overlay__close:active {
+  background: var(--accent);
+  color: var(--on-accent);
 }
 
 .settings-overlay__close:focus-visible {
   border-color: var(--accent);
-  color: var(--accent);
   outline: 2px solid var(--accent);
   outline-offset: 2px;
 }
@@ -137,6 +143,11 @@
   background: color-mix(in srgb, var(--fg) 5%, transparent);
 }
 
+.settings-overlay__nav-item:active {
+  background: var(--accent-soft);
+  color: var(--fg);
+}
+
 .settings-overlay__nav-item:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: -2px;
@@ -174,6 +185,11 @@
 
 .settings-overlay__topnav-item:hover {
   background: color-mix(in srgb, var(--fg) 5%, transparent);
+  color: var(--fg);
+}
+
+.settings-overlay__topnav-item:active {
+  background: var(--accent-soft);
   color: var(--fg);
 }
 
@@ -360,16 +376,53 @@
   font-weight: 600;
 }
 
+/* ISS-UX-17: scoped action controls must not inherit platform button colors.
+   The existing muted token provides a visible border in both themes. */
+.settings-action-button {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 32px;
+  padding: 5px 12px;
+  border: 1px solid var(--muted);
+  border-radius: 6px;
+  background: var(--surface-strong);
+  color: var(--fg);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.settings-action-button:not(:disabled):hover {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.settings-action-button:not(:disabled):active {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
+.settings-action-button:focus-visible {
+  border-color: var(--accent);
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.settings-action-button:disabled {
+  border-style: dashed;
+  background: var(--surface-soft);
+  color: var(--muted);
+  cursor: not-allowed;
+  opacity: 1;
+}
+
 .settings-recent__clear,
 .settings-recent__open,
 .settings-recent__remove {
-  border: 0;
-  background: transparent;
-  border-radius: 6px;
-  cursor: pointer;
-  color: var(--muted);
-  padding: 7px;
-  font-size: 12px;
+  padding: 6px 7px;
 }
 
 .settings-recent__open {
@@ -393,11 +446,11 @@
   place-items: center;
 }
 
-.settings-recent__clear:hover,
-.settings-recent__open:hover,
-.settings-recent__remove:hover {
-  background: var(--accent-soft);
-  color: var(--accent);
+.settings-recent__open:hover .settings-recent__name,
+.settings-recent__open:hover .settings-recent__meta,
+.settings-recent__open:active .settings-recent__name,
+.settings-recent__open:active .settings-recent__meta {
+  color: inherit;
 }
 
 .settings-recent__list {
@@ -572,8 +625,7 @@
   flex-wrap: wrap;
 }
 
-.settings-about-card__links a,
-.settings-about-card__links button {
+.settings-about-card__links a {
   appearance: none;
   display: inline-flex;
   align-items: center;
@@ -588,14 +640,12 @@
   cursor: pointer;
 }
 
-.settings-about-card__links a:hover,
-.settings-about-card__links button:hover {
+.settings-about-card__links a:hover {
   border-color: var(--accent);
   color: var(--accent);
 }
 
-.settings-about-card__links a:focus-visible,
-.settings-about-card__links button:focus-visible {
+.settings-about-card__links a:focus-visible {
   border-color: var(--accent);
   outline: 2px solid var(--accent);
   outline-offset: 2px;
