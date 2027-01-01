@@ -11,6 +11,7 @@ import type { TextSearchController } from "../../modules/search";
 import type { AppCommandSignal } from "../../shared/app/commands";
 import type { ReaderSettingsActions } from "../../modules/settings/sections/GeneralSection";
 import { removeRecentFile } from "../../shared/settings/recentFiles";
+import { nativeMenuHistoryDepth, publishNativeMenuAvailability } from "../../shared/app/nativeMenuAvailability";
 import type { AppSettings } from "../../shared/settings/types";
 import { SettingsPanel } from "../../modules/settings/SettingsPanel";
 import type { SectionId } from "../../modules/settings/sections";
@@ -252,6 +253,14 @@ function ReadingSession({
   const showSearch = searchOpen && document !== null;
   const showProperties = !!document && review.propertyOpen && !workflow;
   const showRight = showSearch || showProperties || !!workflow;
+
+  // ISS-UX-12：原生「前往」菜单项随当前会话的文档与浏览历史启用/禁用；
+  // 非活动标签不上报，避免后台会话覆盖前台菜单状态。
+  const historyDepth = nativeMenuHistoryDepth(reader.state.history);
+  useEffect(() => {
+    if (!active) return;
+    void publishNativeMenuAvailability({ hasDocument: document !== null, historyDepth }).catch(() => undefined);
+  }, [active, document !== null, historyDepth]);
 
   if (!active) return null;
   const saved = parked.current;

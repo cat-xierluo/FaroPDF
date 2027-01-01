@@ -845,7 +845,7 @@ FaroPDF 特定的额外约束（不在 skill 里、必须保留）：
 
 ### ISS-UX-12　一级/二级菜单层级、分组与快捷键统一　[P1]
 
-- **状态**：TODO（2027-01-01 已登记 GitHub #113，可云端领取）
+- **状态**：REVIEW（2027-01-01：原生「前往」菜单实时可用状态已接通，命令树对照表生成至 `docs/COMMANDS.md` 并由测试锁定；剩余把直接接线控件纳入命令目录、原生菜单键位提示，待实机确认）
 - **现象与目标**：v0.4.0 的一级工具栏、「工具」弹出菜单（`.workflow-launcher__menu`，只列扫描与 OCR / 导出为图片 / 填写与签名三项）、批注次级工具条与 macOS 原生菜单（文件 / 编辑 / 视图 / 窗口 / 帮助）之间缺少统一规则：同类命令在不同层级重复或缺失，二级菜单的分组、命名、快捷键与图标风格不一致。用户要求建立统一、明确的一二级菜单命令模型。
 - **研究要求**：结合用户反馈与 `docs/reference/reader-reference/` 本机素材，列出一棵完整的「菜单栏 → 顶部工具栏 → 上下文工具条 → 右侧属性栏」命令树，标明每个命令的层级、分组、快捷键与启用条件，再与本项目 `src/shared/app/commands.ts`、`ReviewModes`、`ReviewBar`、`src-tauri/src/lib.rs` 菜单构建逐项对账，得出差异表。
 - **允许范围**：Toolbar、ReviewModes、ReviewBar、原生菜单、command catalog、DESIGN.md §10/§12；不新增未接通功能的入口，未实现项 fail-closed。
