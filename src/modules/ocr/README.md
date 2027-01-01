@@ -9,14 +9,14 @@
 OCR 真实接入实际已就位（ISS-FIX-7 / DEC-095）：
 
 - `service/bridge.ts` 准备 OCR 请求、校验 provider、联网 consent、apiKeyRef、输入/输出路径和输出策略；通过 `createTauriOcrBridgeBackend()` 调 `invoke("start_ocr_job", { request })`。
-- `src-tauri/src/ocr_dispatch.rs` 真实 spawn `ocrmypdf` 子进程（`OcrDispatchBackend::LocalOcrMyPdf`）+ 调用 PaddleOCR / MinerU HTTPS endpoint（`paddleocr` / `mineru`）。
+- `src-tauri/src/ocr_dispatch.rs` 通过 `python -m faropdf_ocr` 调用内置 RapidOCR 运行时（`OcrDispatchBackend::RapidOcr`，首次使用在面板内下载运行库与模型）+ 调用 PaddleOCR / MinerU 兼容 HTTPS endpoint（`paddleocr` / `mineru`）。
 - `src-tauri/src/ocr_queue.rs` 持久化任务到 `app_config_dir/ocr-jobs.json`，启动时回收残留 running 任务为 cancelled。
 - `src-tauri/src/ocr_text_extract.rs` OCR 后用 `pdftotext` 抽取页面文本。
 - `src-tauri/src/ocr_credentials.rs` 解析 `env:VAR_NAME` 和 `keychain:providerId:keyName` 凭证引用。
 - 4 个 Tauri command：`list_ocr_jobs` / `poll_ocr_job` / `cancel_ocr_job` / `extract_ocr_text`（定义在 `src-tauri/src/lib.rs`）。
-- 端到端覆盖：`tests/e2e/ocr-e2e.test.ts`（前端 fixture + 真实 ocrmypdf + 真实 pdftotext + 真实质量报告）+ `src-tauri/src/lib.rs` `mod ocr_bridge_tests`（Rust 集成测试 + 真实 OCR + 任务队列持久化）。缺工具时静默跳过。
+- 端到端覆盖：`tests/e2e/builtin-ocr.test.ts`（真实 RapidOCR 运行时 + pdftotext）+ `src-tauri/src/lib.rs` `mod ocr_e2e_tests`（Rust 集成测试 + 真实 OCR + 任务队列持久化）。缺运行时/模型时静默跳过。
 - 默认输出 `*-ocr.pdf`，不覆盖原始 PDF。
-- Adapter 边界覆盖 `local-ocrmypdf`、`legal-skills`、`paddleocr`、`mineru`。
+- Adapter 边界覆盖 `rapidocr`、`paddleocr`、`mineru`（旧本机 provider 标识仅作历史迁移映射）。
 
 ## 历史（不再适用，2026-06-14 之前）
 

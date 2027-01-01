@@ -165,16 +165,16 @@ export function OcrProviderSection({ settings, onChange }: OcrProviderSectionPro
             </>}
           </section>
         ))}
-      {settings.ocrProviders.some((provider) => provider.type === "legal-skills") && <section aria-label="PDF Processor 本机引擎" className="settings-provider-config">
-        <h3>PDF Processor · RapidOCR</h3>
-        <p>默认本机引擎，复用 PDF Processor 的方向校正、倾斜校正和 RapidOCR 双层文字层；RapidOCR 不可用时回退 OCRmyPDF。PaddleOCR 与 MinerU 也通过它的 API 客户端调用。</p>
-        <label className="settings-field" htmlFor="pdf-processor-dir">
-          <span>PDF Processor scripts 目录</span>
-          <input id="pdf-processor-dir" onChange={(event) => updateSettings({ pdfProcessorDir: event.currentTarget.value })} placeholder="~/.codex/skills/pdf-processor/scripts（默认）" value={settings.pdfProcessorDir ?? ""} />
+      {settings.ocrProviders.some((provider) => provider.type === "rapidocr") && <section aria-label="本机识别模块" className="settings-provider-config">
+        <h3>本机识别模块</h3>
+        <p>RapidOCR 在本机离线识别，首次使用时在「扫描与 OCR」面板下载运行库与模型（只下载一次）。PaddleOCR / MinerU 为可选的联网接口，走兼容的 HTTP 上传接口。</p>
+        <label className="settings-field" htmlFor="ocr-model-dir">
+          <span>模型目录</span>
+          <input id="ocr-model-dir" onChange={(event) => updateSettings({ ocrModelDir: event.currentTarget.value })} placeholder="默认：应用数据目录/ocr/models" value={settings.ocrModelDir ?? ""} />
         </label>
         <label className="settings-field" htmlFor="ocr-python-path">
-          <span>Python 解释器</span>
-          <input id="ocr-python-path" onChange={(event) => updateSettings({ ocrPythonPath: event.currentTarget.value })} placeholder="自动探测（需已安装 pymupdf、rapidocr）" value={settings.ocrPythonPath ?? ""} />
+          <span>Python 3 解释器（高级）</span>
+          <input id="ocr-python-path" onChange={(event) => updateSettings({ ocrPythonPath: event.currentTarget.value })} placeholder="自动探测 Homebrew / /usr/local / PATH / 系统" value={settings.ocrPythonPath ?? ""} />
         </label>
       </section>}
       {keyMessage && <p role="status">{keyMessage}</p>}

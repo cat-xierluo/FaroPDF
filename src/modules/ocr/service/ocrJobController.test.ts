@@ -14,8 +14,8 @@ function makeStored(overrides: Partial<OcrCommandJob> = {}): OcrCommandJob {
     inputPathSummary: { kind: "local-pdf", fingerprint: "x", redacted: "[path].pdf" },
     outputPath: "/tmp/source-ocr.pdf",
     outputPathSummary: { kind: "local-pdf", fingerprint: "y", redacted: "[path]-ocr.pdf" },
-    backend: "local-ocrmypdf",
-    providerId: "local-ocrmypdf",
+    backend: "rapidocr",
+    providerId: "rapidocr",
     status: "queued",
     outputStrategy: "new-layered-pdf",
     progress: { stage: "queued", completedPages: 0, totalPages: 0 },
@@ -49,7 +49,7 @@ describe("OcrJobController", () => {
 
   test("startOcrJob sanitises backend errors so paths do not leak", async () => {
     invoker.mockRejectedValueOnce(
-      new Error("无法读取 /Users/alice/Cases, secret/file.pdf"),
+      new Error("无法读取 /tmp/faropdf-fixtures/Cases, secret/file.pdf"),
     );
     await expect(controller.startOcrJob(makeStored())).rejects.toThrow("[path]");
   });
@@ -102,8 +102,8 @@ describe("OcrJobController", () => {
 
   test("filterOcrJobs respects activeOnly and backend filters", () => {
     const jobs: OcrCommandJob[] = [
-      makeStored({ id: "a", status: "running", backend: "local-ocrmypdf" }),
-      makeStored({ id: "b", status: "completed", backend: "local-ocrmypdf" }),
+      makeStored({ id: "a", status: "running", backend: "rapidocr" }),
+      makeStored({ id: "b", status: "completed", backend: "rapidocr" }),
       makeStored({ id: "c", status: "running", backend: "paddleocr" }),
     ];
     expect(filterOcrJobs(jobs, { backend: "paddleocr" })).toHaveLength(1);

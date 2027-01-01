@@ -1,3 +1,18 @@
+## [Unreleased]
+
+### Added
+
+- OCR 首次使用引导：打开「扫描与 OCR」时检查 Python 运行库与识别模型，未就绪则显示「首次使用需下载识别模块」卡片，列出项目与大小；点击「下载并安装」后逐项显示已下载/总字节、百分比与阶段，可暂停并断点续传，校验失败或断网给出重试入口。
+
+### Changed
+
+- 本机 OCR 引擎只保留 RapidOCR：识别、纠偏与双层文字层代码内置到应用，不再依赖机器上安装的任何外部技能目录，也不再回退 OCRmyPDF；PaddleOCR / MinerU 为可选联网接口。
+- 设置中的 OCR 项改为「模型目录」与「Python 3 解释器（高级）」。
+
+### Fixed
+
+- 修复多页文档连续滚动时后续页面不触发：缩放用的滚轮监听改为仅在按住 ⌘/Ctrl 时临时挂载，普通触控板/鼠标滚动不再经过它。
+
 ## [0.4.0] - 2026-12-30
 
 ### Added
@@ -7,7 +22,7 @@
 - 增加本地扫描裁边及 OCR 任务入口、页码和语言配置；在设置中管理本地或联网 OCR 服务与钥匙串凭据。
 - 增加原创《索拉里斯星·值班记录》版本简报，包含当版更新记录和可试用的阅读页；升级后单次展示并支持从设置重看。
 - 「文件 › 新建窗口」（⌘N）打开独立 FaroPDF 窗口，各窗口保留自己的标签与阅读状态，偏好与最近记录在其他窗口保存后同步。
-- 本机 OCR 默认使用 PDF Processor 的 RapidOCR 双层引擎：识别前自动校正页面方向与轻微倾斜，可按页识别，RapidOCR 不可用时回退 OCRmyPDF。PaddleOCR 与 MinerU 改用 PDF Processor 的 API 客户端，上传前逐次确认整份文件。
+- 本机 OCR 默认使用 RapidOCR 双层引擎：识别前自动校正页面方向与轻微倾斜，可按页识别，RapidOCR 不可用时回退 OCRmyPDF。PaddleOCR 与 MinerU 可选联网接口，上传前逐次确认整份文件。
 
 ### Changed
 
@@ -1264,7 +1279,7 @@ v0.3 follow-ups（已在 `docs/RELEASE.md §4` 文档化，不阻塞 beta.1）�
 - 按 `project-init` skill 补齐 `CLAUDE.md`、`.claude/settings.json`、`.gitignore`，并安装开发协作 skills。
 - 初始化 Git 基线，并推送到同名 GitHub private 仓库 `FaroPDF`。
 - 明确 v0.1 采用 Foundation Gate + 多 worktree 并行推进，并补充设置页、外部 OCR provider、水印、压缩等第一版任务。
-- 梳理 `pdf-processor`、`pdf-organizer`、`img2pdf` 的脚本算法，并统一记录到 `docs/TASKS.md` 任务源。
+- 梳理作者自有的 PDF 预处理/整理脚本算法与 `img2pdf`，并统一记录到 `docs/TASKS.md` 任务源。
 
 - 扫描预处理真实处理（DEC-040 / ISS-016 第二阶段）：把第一版 `start_scan_preprocess_job` queued stub 推进到「文件持久化任务队列 + lopdf 真实 PDF 清洁 + 真实状态机流转」。
   - `src-tauri/Cargo.toml` 加 `lopdf = "0.33"`（纯 Rust，0.34 在 rustc 1.88 reader.rs API 失配回退 0.33），不引入 opencv / mupdf（系统级依赖 + macOS 装机风险）。

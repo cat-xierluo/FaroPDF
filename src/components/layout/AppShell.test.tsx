@@ -103,8 +103,8 @@ function makeOcrController(overrides: Partial<OcrWorkspaceController> = {}): Ocr
     outputLayeredPdf: vi.fn(async () => undefined),
     parameters: {
       activeProvider: {
-        id: "local-ocrmypdf",
-        label: "本机 ocrmypdf",
+        id: "rapidocr",
+        label: "RapidOCR（本机）",
         kind: "local",
         requiresNetworkConsent: false,
       },
@@ -127,8 +127,8 @@ function makeStoredJob(overrides: Partial<OcrCommandJob> = {}): OcrCommandJob {
     inputPathSummary: { kind: "local-pdf", fingerprint: "x", redacted: "[path].pdf" },
     outputPath: "/tmp/source-ocr.pdf",
     outputPathSummary: { kind: "local-pdf", fingerprint: "y", redacted: "[path]-ocr.pdf" },
-    backend: "local-ocrmypdf",
-    providerId: "local-ocrmypdf",
+    backend: "rapidocr",
+    providerId: "rapidocr",
     status: "queued",
     outputStrategy: "new-layered-pdf",
     progress: { stage: "queued", completedPages: 0, totalPages: 0 },

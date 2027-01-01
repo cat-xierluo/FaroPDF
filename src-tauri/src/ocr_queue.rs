@@ -296,8 +296,8 @@ mod tests {
             output_path: "/tmp/source-ocr.pdf".to_string(),
             output_path_summary: redact_path("/tmp/source-ocr.pdf"),
             page_range: None,
-            backend: "local-ocrmypdf".to_string(),
-            provider_id: "local-ocrmypdf".to_string(),
+            backend: "rapidocr".to_string(),
+            provider_id: "rapidocr".to_string(),
             status: "queued".to_string(),
             output_strategy: "new-layered-pdf".to_string(),
             progress: OcrStoredProgress {
@@ -334,8 +334,8 @@ mod tests {
             output_path: "/tmp/source-ocr.pdf".to_string(),
             output_path_summary: redact_path("/tmp/source-ocr.pdf"),
             page_range: None,
-            backend: "local-ocrmypdf".to_string(),
-            provider_id: "local-ocrmypdf".to_string(),
+            backend: "rapidocr".to_string(),
+            provider_id: "rapidocr".to_string(),
             status: "running".to_string(),
             output_strategy: "new-layered-pdf".to_string(),
             progress: OcrStoredProgress {
@@ -380,8 +380,8 @@ mod tests {
                 output_path: "/tmp/source-ocr.pdf".to_string(),
                 output_path_summary: redact_path("/tmp/source-ocr.pdf"),
                 page_range: None,
-                backend: "local-ocrmypdf".to_string(),
-                provider_id: "local-ocrmypdf".to_string(),
+                backend: "rapidocr".to_string(),
+                provider_id: "rapidocr".to_string(),
                 status: "running".to_string(),
                 output_strategy: "new-layered-pdf".to_string(),
                 progress: OcrStoredProgress {

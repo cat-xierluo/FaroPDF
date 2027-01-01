@@ -91,10 +91,10 @@ export function isActiveOcrStatus(status: string): boolean {
 
 export function formatOcrBackendLabel(backend: string): string {
   switch (backend) {
+    case "rapidocr":
     case "local-ocrmypdf":
-      return "本地 ocrmypdf";
     case "legal-skills":
-      return "Legal Skills";
+      return "RapidOCR（本机）";
     case "paddleocr":
       return "PaddleOCR";
     case "mineru":

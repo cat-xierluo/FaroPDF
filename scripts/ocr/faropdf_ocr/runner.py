@@ -1,14 +1,10 @@
-#!/usr/bin/env python3
-"""FaroPDF bridge to the pdf-processor skill.
+"""FaroPDF OCR runner: ``check`` reports readiness, ``run`` writes a dual-layer PDF.
 
-Runs local RapidOCR dual-layer OCR on an optional page subset, reusing the
-skill's content-stream deskew and text-layer writer. The host stages the output
-and validates it; this script only writes the path it is given.
+The host embeds this package, stages it next to the output and prints one JSON line::
 
-stdout ends with one line ``FAROPDF_OCR_REPORT {json}``.
-Exit codes: 0 success, 2 invalid input, 3 engine unavailable, 4 processing failure.
-``--report PATH`` receives the same JSON even when the process is killed after writing it.
+    FAROPDF_OCR_REPORT {"status": "ok"|"unavailable"|"invalid"|"failed", ...}
 """
+
 from __future__ import annotations
 
 import argparse
@@ -27,7 +23,7 @@ def emit(report: dict, report_path: str = "") -> int:
     if report_path:
         Path(report_path).write_text(payload, encoding="utf-8")
     print(REPORT_PREFIX + " " + payload, flush=True)
-    return {"ok": 0, "unavailable": 3, "failed": 4}[report["status"]] if report["status"] != "invalid" else 2
+    return {"ok": 0, "unavailable": 3, "invalid": 2, "failed": 4}[report["status"]]
 
 
 def parse_pages(spec: str | None, total: int) -> set[int]:
@@ -49,45 +45,36 @@ def parse_pages(spec: str | None, total: int) -> set[int]:
     return pages
 
 
-def main() -> int:
-    parser = argparse.ArgumentParser(description="FaroPDF → pdf-processor RapidOCR bridge")
-    parser.add_argument("--input", required=True)
-    parser.add_argument("--output", required=True)
-    parser.add_argument("--scripts-dir", required=True, help="pdf-processor/scripts directory")
-    parser.add_argument("--pages", default="", help="1-based pages, e.g. 1,3-5; empty means all")
-    parser.add_argument("--dpi", type=int, default=300)
-    parser.add_argument("--min-score", type=float, default=0.5)
-    parser.add_argument("--no-deskew", action="store_true")
-    parser.add_argument("--redo", action="store_true", help="Re-recognise pages that already have a text layer")
-    parser.add_argument("--report", default="", help="Also write the JSON report to this path")
-    args = parser.parse_args()
+def models() -> int:
+    """Print the model registry so the host never duplicates names, URLs, sizes or digests."""
+    from . import models as registry
 
+    print("FAROPDF_OCR_MODELS " + json.dumps(registry.MODELS, ensure_ascii=False), flush=True)
+    return 0
+
+
+def check(model_dir: str | None, report_path: str) -> int:
+    from . import models
+
+    return emit({"status": "ok", "environment": models.environment_status(model_dir)}, report_path)
+
+
+def run(args) -> int:
     report: dict = {"status": "failed", "engine": None, "pages": [], "deskew": None, "elapsedMs": 0}
-    if args.report:
-        Path(args.report).write_text(json.dumps(report), encoding="utf-8")
     started = time.monotonic()
-    sys.path.insert(0, args.scripts_dir)
     try:
-        import fitz  # PyMuPDF
+        from ._pymupdf import fitz
         import numpy as np
+        from . import models, rapid
+        from .deskew import deskew_pdf_content_streams
+        from .textlayer import insert_text_blocks, page_has_text_layer
     except ImportError as error:
         return emit({**report, "status": "unavailable", "missing": [str(error)]}, args.report)
-    try:
-        from pdf_ocr_layered import _insert_text_blocks, page_has_text_layer
-        import pdf_ocr_rapid_local
-        from pdf_ocr_rapid_local import (
-            build_rapid_engine,
-            get_rapid_missing_dependencies,
-            is_rapidocr_available,
-            parse_rapidocr_result,
-        )
-        from pdf_stream_deskew import deskew_pdf_content_streams
-    except ImportError as error:
-        return emit({**report, "status": "unavailable", "missing": [f"pdf-processor: {error}"]}, args.report)
 
-    if not is_rapidocr_available():
-        return emit({**report, "status": "unavailable", "missing": get_rapid_missing_dependencies()}, args.report)
-    report["engine"] = f"rapidocr:{pdf_ocr_rapid_local.RAPID_FLAVOR}"
+    environment = models.environment_status(args.model_dir)
+    if not environment["ready"]:
+        return emit({**report, "status": "unavailable", "missing": environment["missingDependencies"], "models": environment["models"]}, args.report)
+    report["engine"] = f"rapidocr:{rapid.RAPID_FLAVOR}"
 
     work_dir = Path(tempfile.mkdtemp(prefix="faropdf-ocr-"))
     try:
@@ -102,7 +89,7 @@ def main() -> int:
             )
             work_path = deskewed
 
-        engine = build_rapid_engine()
+        engine = rapid.build_engine(args.model_dir)
         font = fitz.Font("cjk")
         document = fitz.open(work_path)
         try:
@@ -120,20 +107,15 @@ def main() -> int:
                     raw = engine(pixels)
                 except TypeError:
                     raw = engine(pixels.tobytes())
-                rows = parse_rapidocr_result(raw)
+                rows = rapid.parse_result(raw)
                 accepted = [row for row in rows if float(row[1]) >= args.min_score]
-                inserted = _insert_text_blocks(
+                inserted = insert_text_blocks(
                     page, font, accepted,
                     scale_x=page.rect.width / float(pixmap.width),
                     scale_y=page.rect.height / float(pixmap.height),
-                    min_score=args.min_score, cjk_normalize=True,
-                    page_rotation=int(page.rotation) if page.rotation else 0,
-                    source_name="RapidOCR", pno=page_number, total_pages=total_pages, quiet=True,
+                    min_score=args.min_score, page_rotation=int(page.rotation) if page.rotation else 0,
                 ) if accepted else 0
-                report["pages"].append({
-                    "page": page_number, "blocks": inserted,
-                    "chars": sum(len(str(row[0])) for row in accepted), "skipped": None,
-                })
+                report["pages"].append({"page": page_number, "blocks": inserted, "chars": sum(len(str(row[0])) for row in accepted), "skipped": None})
             try:
                 document.subset_fonts()
             except Exception:
@@ -148,11 +130,36 @@ def main() -> int:
         report["status"] = "invalid"
         report["error"] = str(error)
         return emit(report, args.report)
-    except Exception as error:  # surfaced to the host, never a partial success
+    except Exception as error:
         report["error"] = f"{type(error).__name__}: {error}"
         return emit(report, args.report)
     finally:
         shutil.rmtree(work_dir, ignore_errors=True)
+
+
+def main(argv=None) -> int:
+    parser = argparse.ArgumentParser(prog="faropdf-ocr", description="FaroPDF 内置 OCR 运行器")
+    sub = parser.add_subparsers(dest="command", required=True)
+    sub.add_parser("models", help="输出模型清单 JSON")
+    check_parser = sub.add_parser("check", help="报告依赖与模型就绪状态")
+    check_parser.add_argument("--model-dir", default="")
+    check_parser.add_argument("--report", default="")
+    run_parser = sub.add_parser("run", help="识别并写出双层 PDF")
+    run_parser.add_argument("--input", required=True)
+    run_parser.add_argument("--output", required=True)
+    run_parser.add_argument("--model-dir", default="")
+    run_parser.add_argument("--pages", default="", help="1-based pages, e.g. 1,3-5; empty means all")
+    run_parser.add_argument("--dpi", type=int, default=300)
+    run_parser.add_argument("--min-score", type=float, default=0.5)
+    run_parser.add_argument("--no-deskew", action="store_true")
+    run_parser.add_argument("--redo", action="store_true", help="Re-recognise pages that already have a text layer")
+    run_parser.add_argument("--report", default="")
+    args = parser.parse_args(argv)
+    if args.command == "models":
+        return models()
+    if args.command == "check":
+        return check(args.model_dir or None, args.report)
+    return run(args)
 
 
 if __name__ == "__main__":

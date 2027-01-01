@@ -29,9 +29,9 @@ export interface AppSettings {
   recentFiles: RecentPdfFile[];
   defaultOcrProviderId?: string;
   ocrProviders: OcrProviderConfig[];
-  /** pdf-processor `scripts` directory used by the local RapidOCR bridge and API clients. */
-  pdfProcessorDir?: string;
-  /** Python interpreter with PyMuPDF (and preferably rapidocr) installed. */
+  /** Directory holding the three RapidOCR ONNX models; defaults to the app data directory. */
+  ocrModelDir?: string;
+  /** Python 3 interpreter override; auto-detected (Homebrew / /usr/local / PATH / system) when empty. */
   ocrPythonPath?: string;
   requireNetworkOcrConfirmation: boolean;
   /**

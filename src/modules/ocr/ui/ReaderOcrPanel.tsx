@@ -1,7 +1,7 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { ReaderController } from "../../reader/useReaderController";
 import type { AppSettings } from "../../../shared/settings/types";
-import type { OcrJob, OcrLanguage } from "../../../shared/ocr/types";
+import type { OcrJob } from "../../../shared/ocr/types";
 import { prepareOcrRequest, suggestOcrOutputPath, sanitizeOcrError, validateOcrRequest } from "../../../shared/ocr/defaults";
 import type { OcrRequest } from "../../../shared/ocr/types";
 import type { OcrPrivacyNotice } from "../../../shared/security/types";
@@ -11,6 +11,8 @@ import { commandJobToOcrJob, createTauriOcrJobController } from "../service/ocrJ
 import { createScanPreprocessService } from "../../preprocess/scanPreprocessService";
 import { createDefaultScanPreprocessOptions, suggestScanPreprocessOutputPath, validateScanPreprocessRequest } from "../../../shared/preprocess/defaults";
 import type { ScanPreprocessJob } from "../../../shared/preprocess/types";
+import { createTauriOcrSetupController, formatMegabytes } from "../service/ocrSetup";
+import type { OcrEnvironment, OcrSetupProgress } from "../service/ocrSetup";
 import "./readerOcrPanel.css";
 
 export interface ReaderOcrPanelProps {
@@ -22,11 +24,7 @@ export interface ReaderOcrPanelProps {
 }
 
 function isLocalProvider(provider: AppSettings["ocrProviders"][number]) {
-  return (provider.type === "local-ocrmypdf" || provider.type === "legal-skills") && !provider.requiresNetworkConsent;
-}
-
-function isRapidOcrProvider(provider: AppSettings["ocrProviders"][number]) {
-  return provider.type === "legal-skills";
+  return provider.type === "rapidocr" && !provider.requiresNetworkConsent;
 }
 
 // Cloud dispatch uploads the whole PDF to a compatible HTTP endpoint (DEC-219).
@@ -53,6 +51,45 @@ function validRange(value: string, count: number): boolean {
   });
 }
 
+function OcrSetupCard({ environment, setup, onStart, onCancel }: { environment: OcrEnvironment; setup: OcrSetupProgress | null; onStart: () => void; onCancel: () => void }) {
+  const running = setup?.status === "running";
+  const missingModels = environment.models.filter((model) => !model.ok);
+  const modelBytes = missingModels.reduce((sum, model) => sum + model.bytes, 0);
+  const items = setup?.items ?? [];
+  const current = items.find((item) => item.status === "running");
+  const percent = current && current.total > 0 ? Math.min(100, Math.round(current.received / current.total * 100)) : null;
+  const blocked = !environment.python || (!environment.deps_ok && !environment.pip_available);
+  return <section aria-label="首次使用需下载识别模块" className="reader-ocr-panel__setup" data-testid="ocr-setup-card">
+    <h3>首次使用需下载识别模块</h3>
+    <p>识别在本机离线完成，不会上传文档。模块只下载一次，之后可直接使用。</p>
+    <ul>
+      {!environment.deps_ok && <li>Python 运行库（rapidocr、onnxruntime、pymupdf，约 100 MB）{environment.python ? "" : " · 未找到 Python 3"}{environment.python && !environment.pip_available ? " · 该解释器缺少 pip" : ""}</li>}
+      {missingModels.map((model) => <li key={model.id}>{model.name} · {formatMegabytes(model.bytes)}</li>)}
+      {environment.deps_ok && missingModels.length === 0 && <li>模块文件需要重新校验</li>}
+    </ul>
+    {modelBytes > 0 && <p>模型合计约 {formatMegabytes(modelBytes)}，来源 ModelScope。</p>}
+    {items.length > 0 && <ol className="reader-ocr-panel__setup-items" aria-live="polite">
+      {items.map((item) => <li key={item.id} data-status={item.status}>
+        <span>{item.label}</span>
+        <small>{({ pending: "等待", running: "进行中", done: "完成", failed: "失败" })[item.status]}{item.total > 0 && item.status !== "pending" ? ` · ${formatMegabytes(item.received)} / ${formatMegabytes(item.total)}` : ""}</small>
+        {item.error && <em role="alert">{item.error}</em>}
+      </li>)}
+    </ol>}
+    {running && <div className="reader-ocr-panel__setup-progress" role="status">
+      <div className="reader-ocr-panel__setup-bar"><span style={{ width: percent == null ? "100%" : `${percent}%`, opacity: percent == null ? 0.35 : 1 }} /></div>
+      <p>{setup?.title}{setup?.detail ? ` · ${setup.detail}` : ""}{percent != null ? ` · ${percent}%` : ""}</p>
+    </div>}
+    {setup?.status === "failed" && <p role="alert">{setup.error || "模块安装失败，请重试。"}</p>}
+    {setup?.status === "cancelled" && <p role="status">已暂停，可从断点继续。</p>}
+    {setup?.status === "done" && <p role="status">模块已就绪。</p>}
+    {blocked && <p role="alert">请先在 OCR 服务设置中指定可用的 Python 3 解释器（需要 pip），或安装 Homebrew Python。</p>}
+    <div className="reader-ocr-panel__setup-actions">
+      <button type="button" disabled={running || blocked} onClick={onStart}>{setup?.status === "failed" || setup?.status === "cancelled" ? "重试并继续" : "下载并安装"}</button>
+      {running && <button type="button" onClick={onCancel}>暂停下载</button>}
+    </div>
+  </section>;
+}
+
 export default function ReaderOcrPanel({ reader, settings, onOpen, onClose, onSettings }: ReaderOcrPanelProps) {
   const document = reader.state.status === "ready" ? reader.state.document : null;
   const inputPath = document?.path ?? "";
@@ -61,7 +98,6 @@ export default function ReaderOcrPanel({ reader, settings, onOpen, onClose, onSe
     ?? settings.ocrProviders.find((p) => p.enabled && isLocalProvider(p));
   const [providerId, setProviderId] = useState(local?.id ?? "");
   const [range, setRange] = useState("");
-  const [language, setLanguage] = useState<OcrLanguage>("chi_sim+eng");
   const [outputPath, setOutputPath] = useState(() => inputPath ? suggestOcrOutputPath(inputPath) : "");
   const [job, setJob] = useState<OcrJob | null>(null);
   const [error, setError] = useState("");
@@ -71,6 +107,9 @@ export default function ReaderOcrPanel({ reader, settings, onOpen, onClose, onSe
   const [restoreAttempt, setRestoreAttempt] = useState(0);
   const [pendingConsent, setPendingConsent] = useState<{ request: OcrRequest; notice: OcrPrivacyNotice } | null>(null);
   const [cancelling, setCancelling] = useState(false);
+  const [environment, setEnvironment] = useState<OcrEnvironment | null>(null);
+  const [setup, setSetup] = useState<OcrSetupProgress | null>(null);
+  const setupController = useRef(createTauriOcrSetupController());
   const [scanJob, setScanJob] = useState<ScanPreprocessJob | null>(null);
   const [scanStarting, setScanStarting] = useState(false);
   const [scanPath, setScanPath] = useState(() => inputPath ? suggestScanPreprocessOutputPath(inputPath) : "");
@@ -82,9 +121,44 @@ export default function ReaderOcrPanel({ reader, settings, onOpen, onClose, onSe
   const scanActive = scanStarting || scanJob?.status === "queued" || scanJob?.status === "running";
   const active = starting || job?.status === "queued" || job?.status === "running" || scanActive;
   const rangeValid = validRange(range, document?.pageCount ?? 0);
-  const outputValid = Boolean(inputPath && (/^(?:\/|[A-Za-z]:[\\/])/.test(outputPath.trim())) && validateOcrRequest({ inputPath, outputPath, providerId: providerId || "local-ocrmypdf" }).valid);
+  const outputValid = Boolean(inputPath && (/^(?:\/|[A-Za-z]:[\\/])/.test(outputPath.trim())) && validateOcrRequest({ inputPath, outputPath, providerId: providerId || "rapidocr" }).valid);
   const cloud = Boolean(provider && isCloudProvider(provider));
-  const usable = Boolean(inputIsAbsolute && document && provider?.enabled && (isLocalProvider(provider) || isConfiguredCloudProvider(provider)) && rangeValid && outputValid && !active && !restoring && !restoreError);
+  // Outside the desktop host the status command is unavailable; dispatch then reports the missing runtime.
+  const runtimeReady = !provider || !isLocalProvider(provider) || environment == null || environment.ready;
+  const usable = Boolean(inputIsAbsolute && document && provider?.enabled && (isLocalProvider(provider) || isConfiguredCloudProvider(provider)) && runtimeReady && rangeValid && outputValid && !active && !restoring && !restoreError);
+
+  const refreshEnvironment = useCallback(async () => {
+    try { setEnvironment(await setupController.current.status()); }
+    catch { setEnvironment(null); }
+  }, []);
+
+  useEffect(() => {
+    void refreshEnvironment();
+    // Re-open the panel while a background setup is still running, or restore a
+    // paused/failed setup so the user can continue from the last downloaded byte.
+    void setupController.current.poll()
+      .then((next) => { if (next.status !== "idle") setSetup(next); })
+      .catch(() => undefined);
+  }, [refreshEnvironment, settings.ocrModelDir, settings.ocrPythonPath]);
+
+  useEffect(() => {
+    if (setup?.status !== "running") return;
+    let stopped = false;
+    const timer = window.setInterval(() => {
+      void setupController.current.poll().then((next) => {
+        if (stopped) return;
+        setSetup(next);
+        if (next.status !== "running") void refreshEnvironment();
+      }).catch((reason: unknown) => { if (!stopped) { setError(sanitizeOcrError(String(reason))); void refreshEnvironment(); } });
+    }, 500);
+    return () => { stopped = true; window.clearInterval(timer); };
+  }, [setup?.status]);
+
+  async function startSetup() {
+    setError("");
+    try { setSetup(await setupController.current.start()); }
+    catch (reason) { setError(sanitizeOcrError(reason instanceof Error ? reason.message : String(reason))); }
+  }
 
   useEffect(() => {
     if (!settings.ocrProviders.some((candidate) => candidate.id === providerId)) setProviderId(local?.id ?? "");
@@ -107,10 +181,10 @@ export default function ReaderOcrPanel({ reader, settings, onOpen, onClose, onSe
     setRestoring(true);
     void Promise.all([controller.current.listOcrJobs(), scanService.current.listPreprocessJobs()]).then(([jobs, scans]) => {
       if (stopped) return;
-      const matches = jobs.filter((candidate) => candidate.inputPath === inputPath && ["local-ocrmypdf", "legal-skills", "paddleocr", "mineru"].includes(candidate.backend ?? "")
+      const matches = jobs.filter((candidate) => candidate.inputPath === inputPath && ["rapidocr", "local-ocrmypdf", "legal-skills", "paddleocr", "mineru"].includes(candidate.backend ?? "")
         && ["queued", "running", "completed"].includes(candidate.status)
         && /^(?:\/|[A-Za-z]:[\\/])/.test(candidate.outputPath ?? "")
-        && validateOcrRequest({ inputPath, outputPath: candidate.outputPath, providerId: candidate.providerId || "local-ocrmypdf" }).valid);
+        && validateOcrRequest({ inputPath, outputPath: candidate.outputPath, providerId: candidate.providerId || "rapidocr" }).valid);
       matches.sort((a, b) => {
         const activeA = a.status === "queued" || a.status === "running";
         const activeB = b.status === "queued" || b.status === "running";
@@ -121,7 +195,7 @@ export default function ReaderOcrPanel({ reader, settings, onOpen, onClose, onSe
       const matchingScans = scans.filter((candidate) => candidate.inputPath === inputPath
         && ["queued", "running", "completed"].includes(candidate.status)
         && /^(?:\/|[A-Za-z]:[\\/])/.test(candidate.outputPath ?? "")
-        && validateOcrRequest({ inputPath, outputPath: candidate.outputPath, providerId: "local-ocrmypdf" }).valid);
+        && validateOcrRequest({ inputPath, outputPath: candidate.outputPath, providerId: "rapidocr" }).valid);
       matchingScans.sort((a, b) => {
         const activeA = a.status === "queued" || a.status === "running";
         const activeB = b.status === "queued" || b.status === "running";
@@ -162,7 +236,7 @@ export default function ReaderOcrPanel({ reader, settings, onOpen, onClose, onSe
   }, [job?.id, job?.status]);
 
   function requestFor(providerId: string): OcrRequest {
-    return { inputPath, outputPath: outputPath.trim(), providerId, pageRange: range.trim() || undefined, language, outputStrategy: "new-layered-pdf" };
+    return { inputPath, outputPath: outputPath.trim(), providerId, pageRange: range.trim() || undefined, outputStrategy: "new-layered-pdf" };
   }
 
   function requestStart() {
@@ -234,14 +308,9 @@ export default function ReaderOcrPanel({ reader, settings, onOpen, onClose, onSe
     <button type="button" onClick={onSettings}>OCR 服务设置</button>
     {provider && cloud && !isConfiguredCloudProvider(provider) && <p role="status">请在 OCR 服务设置中填写 {provider.displayName} 的服务地址，并把 API Key 保存到钥匙串。</p>}
     {provider && cloud && isConfiguredCloudProvider(provider) && <p role="status">联网识别会把整份 PDF 上传到 {cloudUploadPath(provider)}，由该服务识别后返回新 PDF；原始 PDF 不改。服务需兼容该上传接口。</p>}
-    {!local && !cloud && <p role="status">请在 OCR 服务设置中启用本地 RapidOCR（PDF Processor）或 OCRmyPDF。</p>}
-    <label>识别语言<select value={language} disabled={Boolean(active) || cloud} onChange={(event) => setLanguage(event.currentTarget.value as OcrLanguage)}>
-      <option value="chi_sim+eng">简体中文 + 英文</option>
-      <option value="chi_sim">简体中文</option>
-      <option value="chi_tra+eng">繁体中文 + 英文</option>
-      <option value="eng">英文</option>
-    </select></label>
-    {cloud ? <p>联网服务使用其自身的语言配置。</p> : provider && isRapidOcrProvider(provider) ? <p>RapidOCR 使用内置中英文模型，识别前会自动校正页面方向与轻微倾斜；已有文字层的页面会跳过。语言选项仅对 OCRmyPDF 生效。</p> : <p>需安装所选语言的 Tesseract 语言包；已有文字层的页面会跳过。任务队列不记录语言，此选择用于新任务。</p>}
+    {!local && !cloud && <p role="status">请在 OCR 服务设置中启用本机 RapidOCR。</p>}
+    {cloud ? <p>联网服务使用其自身的语言配置。</p> : provider && isLocalProvider(provider) && <p>本机 RapidOCR 使用内置中英文模型，识别前自动校正页面方向与轻微倾斜；已有文字层的页面会跳过，全程不离本机。</p>}
+    {provider && isLocalProvider(provider) && environment && !environment.ready && <OcrSetupCard environment={environment} setup={setup} onStart={() => void startSetup()} onCancel={() => { void setupController.current.cancel().then(setSetup); }} />}
     <label>识别页码<input value={range} disabled={Boolean(active) || cloud} onChange={(e) => setRange(e.currentTarget.value)} placeholder="留空为全部，例如 1,3-5" /></label>
     {cloud && <p role="status">联网识别总是上传整份文档。只需部分页面时，请先在「页面整理」中提取所选页另存，再对副本识别。</p>}
     {!rangeValid && <p role="alert">请输入文档内的页码或区间，例如 1,3-5。</p>}
@@ -268,7 +337,7 @@ export default function ReaderOcrPanel({ reader, settings, onOpen, onClose, onSe
       <button type="button" disabled={starting} onClick={() => void start(pendingConsent.request, pendingConsent.notice)}>同意并上传</button>
       <button type="button" disabled={starting} onClick={() => setPendingConsent(null)}>暂不上传</button>
     </section>}
-    {(starting || job?.status === "queued" || job?.status === "running") && <p role="status">{job?.providerId && job.providerId !== "local-ocrmypdf" ? "识别进行中；取消只会停止本机请求，已经上传的内容无法撤回。" : "识别进行中。"}<button type="button" disabled={cancelling || !job || starting} onClick={() => void cancel()}>取消任务</button></p>}
+    {(starting || job?.status === "queued" || job?.status === "running") && <p role="status">{job?.providerId && job.providerId !== "rapidocr" ? "识别进行中；取消只会停止本机请求，已经上传的内容无法撤回。" : "识别进行中。"}<button type="button" disabled={cancelling || !job || starting} onClick={() => void cancel()}>取消任务</button></p>}
     {job && <div aria-live="polite"><p>任务状态：{({ queued: "排队中", running: "运行中", completed: "已完成", failed: "失败", cancelled: "已取消" })[job.status]}</p>
       {job.status === "failed" && <p role="alert">{job.errorMessage || "识别失败，请检查本地 OCR 环境后重试。"}</p>}
       {job.status === "completed" && job.outputPath && <button type="button" onClick={() => onOpen(job.outputPath!)}>打开识别后的 PDF</button>}

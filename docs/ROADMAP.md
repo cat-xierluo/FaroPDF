@@ -149,12 +149,12 @@ FaroPDF 是一个清亮、快速、法律材料友好的 PDF 阅读器。它要�
 
 ## 进度日志
 
-- 2026-12-30：发布 v0.4.0（PR #104，DEC-222）：点阵阅读体验修订、独立窗口、本机 RapidOCR（复用 PDF processor）与 PaddleOCR/MinerU 接口、旋转页签名和《索拉里斯星·值班记录》。合入云端 OCR 草稿 PR #92/#97/#98 原提交并关闭草稿。Release 三平台构建与 publish 成功，草稿资产、minisign、更新清单逐项核验后公开（2026-12-30T16:53:11Z，DEC-222）；本机 /Applications/FaroPDF.app 覆盖安装为 v0.4.0，用户数据与批注逐字节保留。
+- 2026-12-30：发布 v0.4.0（PR #104，DEC-222）：点阵阅读体验修订、独立窗口、本机 RapidOCR（复用作者自有的预处理实现）与 PaddleOCR/MinerU 接口、旋转页签名和《索拉里斯星·值班记录》。合入云端 OCR 草稿 PR #92/#97/#98 原提交并关闭草稿。Release 三平台构建与 publish 成功，草稿资产、minisign、更新清单逐项核验后公开（2026-12-30T16:53:11Z，DEC-222）；本机 /Applications/FaroPDF.app 覆盖安装为 v0.4.0，用户数据与批注逐字节保留。
 - 2026-07-23：DEC-175~178 + ISS-NEW-N 启动 参考阅读器证据治理与补采归档：新建 `tests/fixtures/expert/` 受控 fixture（5 页 A4 文字层英文法律样例），把 `manifest.json` `observed_version` 由 25.2.1 更正为实机 3.9.2，新增 `capture-protocol.md` 复现协议；15 张首批图片重新分级为 6 raw-Aminus / 4 raw-B + 1 raw-B-low-confidence / 4 raw-C；4 块硬缺图（chrome 精确尺寸 / 缩略图 / selection 浮条 / shape 6 段合同）归档为 ISS-NEW-N-CROP / THUMB / SEL / SHAPE 子卡；6 处面板修正子卡（ISS-NEW-N-P01~P06）允许基于 raw-Aminus 推进，最高交付等级 wired + geometry-coarse-verified，禁止 visually-verified。
 - 2026-07-23：DEC-173 纠正 参考阅读器视觉对齐上下文：首批 15 张误标参考图全部迁入 `captures/raw/`，正式证据分类为 11 raw + 4 rejected，accepted-golden 归零；撤销固定 5 列编辑网格和“第一阶段高保真完成”的错误表述；后续只按 TASKS 的 M0～M5 推进。
 - 2026-06-02：初始化 FaroPDF 项目上下文，固定独立项目定位、技术选型、首版功能范围和文档体系。
 - 2026-06-02：将 v0.1 推进方式调整为先完成 Foundation Gate，再按任务包使用多分支、多 worktree 并行实现完整基础版。
-- 2026-06-02：纳入 `pdf-processor`、`pdf-organizer`、`img2pdf` 的脚本算法来源，新增扫描清洁校正、压缩算法、OCR 质量检查、证据图片编排和文书整理 manifest。
+- 2026-06-02：纳入 作者自有的 PDF 预处理实现、`pdf-organizer`、`img2pdf` 的脚本算法来源，新增扫描清洁校正、压缩算法、OCR 质量检查、证据图片编排和文书整理 manifest。
 - 2026-06-02：在 foundation 分支完成 Tauri/React 脚手架、基础阅读器 Shell、共享契约、设置入口和验证命令。
 - 2026-06-02：并行完成 PDF.js 阅读底座和设置/OCR provider 配置第一版，进入阅读深化、搜索、批注和 OCR bridge 前置状态。
 - 2026-06-02：完成 `ISS-016` 第一版扫描预处理基础：preprocess-only job model、参数校验、默认新输出 PDF 路径、Tauri command bridge stub 和测试；真实 OpenCV/PyMuPDF 处理继续后续接入。

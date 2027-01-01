@@ -111,12 +111,13 @@ FaroPDF 特定的额外约束（不在 skill 里、必须保留）：
 | ISS-UX-08 | DONE | 表单填写与签名基础体验 |
 | ISS-UX-09 | DONE | 《索拉里斯星·值班记录》版本更新 PDF 与首次启动体验 |
 | ISS-UX-10 | TODO | v0.4.0 现场反馈研究：多页连续滚动不触发、一二级菜单统一性、批注属性右侧栏、设置页统一与尺寸 |
-| ISS-UX-11 | TODO | 多页文档连续滚动时后续页面不渲染/不触发 |
-| ISS-UX-12 | TODO | 一级/二级菜单层级、分组与快捷键统一 |
-| ISS-UX-13 | TODO | 批注工具属性（画笔颜色、线宽等）在右侧属性栏展开 |
-| ISS-UX-14 | TODO | 设置页 UI 统一与尺寸收敛，重排 OCR 服务设置层级 |
-| ISS-UX-15 | TODO | OCR 内置化：内置双层 PDF 与纠偏能力，默认仅 RapidOCR |
-| ISS-UX-16 | TODO | 首次 OCR 的模块下载：引导、进度、校验与离线安装 |
+| ISS-UX-11 | REVIEW | 多页文档连续滚动时后续页面不渲染/不触发 |
+| ISS-UX-12 | TODO | 一级/二级菜单层级、分组与快捷键统一（GitHub #113） |
+| ISS-UX-13 | TODO | 批注工具属性（画笔颜色、线宽等）在右侧属性栏展开（GitHub #112） |
+| ISS-UX-14 | TODO | 设置页 UI 统一与尺寸收敛，重排 OCR 服务设置层级（GitHub #111） |
+| ISS-UX-15 | DONE | OCR 内置化：内置双层 PDF 与纠偏能力，默认仅 RapidOCR |
+| ISS-UX-16 | REVIEW | 首次 OCR 的模块下载：引导、进度、校验与离线安装 |
+| ISS-UX-17 | TODO | 设置页按钮浅色/深色对比度不足，出现白底白字（GitHub #110） |
 
 ### 旧代码资产判定协议（每张实现卡开工前必做）
 
@@ -826,7 +827,8 @@ FaroPDF 特定的额外约束（不在 skill 里、必须保留）：
 
 ### ISS-UX-11　多页文档连续滚动时后续页面不触发　[P0]
 
-- **状态**：TODO（待用户安排）
+- **状态**：REVIEW（2026-12-31 已修复，待用户在真实触控板/鼠标上确认）
+- **根因与修复**：v0.4.0 的 `usePointerZoom` 在阅读容器常驻非 passive `wheel` 监听；WebKit 因此把该容器的滚轮事件改为主线程同步处理，PDF.js 渲染新页期间主线程繁忙，滚轮事件排队，表现为连续滚动「不触发」。Chromium（含 Playwright WebKit）滚动管线复现均正常，与用户仅在原生应用看到的现象一致。改为 keydown 检测到 ⌘/Ctrl 时才临时挂载监听、keyup/失焦即移除，捏合仍走 gesture 事件。单测覆盖挂载/移除，缩放与连续滚动 e2e 22 项通过。
 - **现象**：用户在 v0.4.0 阅读多页 PDF 时，连续滚动到后续页面「不会触发」——具体表现待复现：可能是后续页不渲染、当前页码不更新、或滚动事件未到达容器。用户未提供文件与窗宽，先按受控 fixture 复现。
 - **当前代码线索**：`ReaderCanvas.tsx` 按视口中心线同步当前页并只渲染可见范围附近的页（`effectiveWindow` / `renderRange`）；ISS-RDR-01 已重建连续阅读虚拟化，但 `tests/e2e/char-reading.test.ts` 仍保留「滚到底页码/renderRange 不更新」的 characterization 探针且默认跳过。v0.4.0 新增的 `usePointerZoom`（修饰键滚轮缩放）与标题栏拖动留白都在滚轮事件路径上，需排除是否吞掉了普通滚动或改变了命中容器。
 - **复现要求**：用 `tests/fixtures/rdr/continuous-20p.pdf`、`expert/reference.pdf` 与 300 页长卷，分别在 960/1280/1440px、单页/连续、默认倍率与高倍率下用真实滚轮事件滚动到底，记录当前页、renderRange、canvas 像素与状态栏；同时在真实 WKWebView 复现一次，因为 Chromium 全绿不等于原生滚动正常。
@@ -835,7 +837,7 @@ FaroPDF 特定的额外约束（不在 skill 里、必须保留）：
 
 ### ISS-UX-12　一级/二级菜单层级、分组与快捷键统一　[P1]
 
-- **状态**：TODO（待用户安排）
+- **状态**：TODO（2027-01-01 已登记 GitHub #113，可云端领取）
 - **现象与目标**：v0.4.0 的一级工具栏、「工具」弹出菜单（`.workflow-launcher__menu`，只列扫描与 OCR / 导出为图片 / 填写与签名三项）、批注次级工具条与 macOS 原生菜单（文件 / 编辑 / 视图 / 窗口 / 帮助）之间缺少统一规则：同类命令在不同层级重复或缺失，二级菜单的分组、命名、快捷键与图标风格不一致。用户要求建立统一、明确的一二级菜单命令模型。
 - **研究要求**：结合用户反馈与 `docs/reference/reader-reference/` 本机素材，列出一棵完整的「菜单栏 → 顶部工具栏 → 上下文工具条 → 右侧属性栏」命令树，标明每个命令的层级、分组、快捷键与启用条件，再与本项目 `src/shared/app/commands.ts`、`ReviewModes`、`ReviewBar`、`src-tauri/src/lib.rs` 菜单构建逐项对账，得出差异表。
 - **允许范围**：Toolbar、ReviewModes、ReviewBar、原生菜单、command catalog、DESIGN.md §10/§12；不新增未接通功能的入口，未实现项 fail-closed。
@@ -844,7 +846,7 @@ FaroPDF 特定的额外约束（不在 skill 里、必须保留）：
 
 ### ISS-UX-13　批注工具属性在右侧属性栏展开　[P1]
 
-- **状态**：TODO（待用户安排）
+- **状态**：TODO（2027-01-01 已登记 GitHub #112，可云端领取）
 - **现象与目标**：画笔颜色、线宽、不透明度等属性目前放在批注次级工具条 `ReviewBar`（`ReviewTools.tsx` 的 `Palette`、笔宽/字号下拉、图章下拉）里，用户认为顶部只应保留工具本身，选中工具后在其右侧展开属性面板。现有形状工具已经有一个 `aside` 属性面板（线宽、实/虚线、不透明度、边框/填充色），可作为统一容器，但画笔、文本框、图章、高亮仍散落在工具条。
 - **设计要求**：所有批注工具共用同一个右侧属性栏：选中工具时自动展开，切回选择工具时收起；属性随工具变化（高亮/下划线/删除线→颜色；画笔→颜色、线宽、不透明度；形状→边框、填充、线宽、线型、不透明度；文本框→字体大小、颜色；图章→图章内容与颜色）。属性值写入同一份 `style` 状态与 sidecar，不只在控件里保存；右栏出现时压缩阅读区而不移动工具栏，左右栏可同时打开；窄窗下属性栏可折叠为图标行。
 - **允许范围**：ReviewTools、useReview、AnnotationOverlay 样式状态、Review.css、DESIGN.md §13。
@@ -853,7 +855,7 @@ FaroPDF 特定的额外约束（不在 skill 里、必须保留）：
 
 ### ISS-UX-14　设置页 UI 统一与尺寸收敛，重排 OCR 服务设置　[P1]
 
-- **状态**：TODO（待用户安排）
+- **状态**：TODO（2027-01-01 已登记 GitHub #111，可云端领取）
 - **现象与目标**：v0.4.0 设置面板 `width: min(960px, 100%)`，在 1280 窗口下占据大半屏幕，视觉偏重；各 section 的控件高度、分组标题、说明文字与间距不统一（常规、阅读、快捷键、OCR 服务、关于由不同时期迭代而来）。OCR 服务页先列四个 provider 的启用/端点/密钥，再往下才是「本机识别模块」目录与解释器，用户反馈 PaddleOCR / MinerU 设置位置偏下、不好找。
 - **信息架构建议**：面板宽度收敛到约 720–760px 并按内容自适应高度；页面顶部为搜索/分类，左侧分类保持「常规 / 阅读 / OCR / 快捷键 / 关于」。OCR 页按使用顺序重排：① 识别引擎（RapidOCR 本机 / PaddleOCR / MinerU 单选卡片，默认 RapidOCR，每张卡片一行说明是否离线）；② 当前引擎的配置（本机只显示模型与 Python 环境状态，不暴露脚本目录；联网显示服务地址与钥匙串凭据）；③ 高级折叠区（自定义 Python 路径等）。引擎切换即保存为默认，不再有独立的「启用/默认」两处开关。
 - **允许范围**：SettingsPanel 及 sections、settings/defaults.ts 的 provider 模型、CSS token、DESIGN.md §11。
@@ -862,7 +864,8 @@ FaroPDF 特定的额外约束（不在 skill 里、必须保留）：
 
 ### ISS-UX-15　OCR 内置化：内置双层 PDF 与纠偏能力，默认仅 RapidOCR　[P1]
 
-- **状态**：TODO（待用户安排）
+- **状态**：DONE（2026-12-31）
+- **实施与证据**：`scripts/ocr/faropdf_ocr/` 内置 Python 包（skew/deskew/textlayer/rapid/models/runner，许可见 `scripts/ocr/LICENSE-MIT.txt`），Rust 以 `include_str!` 嵌入并在应用数据目录物化；解释器按设置 → Homebrew → /usr/local → PATH → 系统探测，`pip --target` 受管目录优先加入 PYTHONPATH；模型目录受管（可设置 `ocrModelDir`），RapidOCR 通过 `Global.model_root_dir` 从该目录加载。provider 收敛为 `rapidocr` / `paddleocr` / `mineru`，旧 provider 仅作历史映射；真实集成测试 `tests/e2e/builtin-ocr.test.ts`（4 项）与 Rust `full_ocr_pipeline_runs_builtin_rapidocr…` 通过；在全新目录安装运行库并下载模型后，整套运行时可用。
 - **现象与目标**：v0.4.0 的本机 OCR 仍依赖外部处理目录和脚本，设置页也暴露外部目录与名称。本轮要求把需要的双层 PDF 构建、页面方向与倾斜校正及 RapidOCR 结果解析迁入 FaroPDF 自身，界面和文档不再出现外部依赖名称；默认引擎只保留 RapidOCR，PaddleOCR/MinerU 仅作为可选接口。
 - **实现要求**：把内容流无损纠偏与只接受变直的校验、文字块排版与插入、RapidOCR 结果解析与引擎封装迁入 FaroPDF 内置模块，保留许可与仓内来源记录，并补充单元测试；Rust 侧不再探测外部目录，只在设置中保留可选的 Python 解释器覆盖；provider 模型收敛为 `rapidocr`（本机默认）、`paddleocr`、`mineru`，旧设置迁移时把默认引擎映射到 `rapidocr`；RapidOCR 不可用时给出安装提示并停止，不自动回退。
 - **依赖**：与 ISS-UX-14 的设置重排同批实施；需确认迁入代码的许可允许并入本项目许可（LicenseRef-FaroPDF-Source-Available）。
@@ -871,7 +874,8 @@ FaroPDF 特定的额外约束（不在 skill 里、必须保留）：
 
 ### ISS-UX-16　首次 OCR 的模块下载：引导、进度、校验与离线安装　[P1]
 
-- **状态**：TODO（2026-12-31 用户补充：初次 OCR 时要有提示加载/下载的显示；与 ISS-UX-15 同批实施）
+- **状态**：REVIEW（2026-12-31 已实现，待真实首次安装体验确认）
+- **实施与证据**：Rust `ocr_setup.rs` 提供环境检查与安装任务：`pip install --target <应用数据>/ocr/python/` 安装 rapidocr/onnxruntime/pymupdf/pillow（解析 pip 输出显示当前包），`curl -C -` 断点续传下载三份模型到 `.part`，校验大小与 SHA-256 后原子改名；`ocr_setup_poll` 返回阶段、当前项、已下载/总字节，`ocr_setup_cancel` 终止子进程并保留断点。面板引导卡列出运行库与模型大小，点击才开始，下载中显示百分比与暂停，失败后「重试并继续」。组件测试覆盖未就绪拦截、开始、进度、完成解锁；用与 Rust 相同的命令实测 `pip --target` 空目录安装与 ModelScope 下载校验。离线安装：设置中可指定模型目录；未实现本地文件导入界面与镜像地址字段（见剩余范围）。
 - **现状与目标**：RapidOCR 3.9.2 在首次识别时自行从 ModelScope 下载 ONNX 模型到 Python 包目录，没有任何界面提示：默认中文配置需要检测模型 `PP-OCRv6_det_small.onnx`（约 9.5 MB）、识别模型 `PP-OCRv6_rec_small.onnx`（约 20 MB）与方向分类器 `ch_ppocr_mobile_v2.0_cls_mobile.onnx`（约 0.6 MB），加上 pip 安装 `rapidocr`、`onnxruntime`、`opencv-python`、`numpy` 等运行依赖（数十到上百 MB）。用户在 v0.4.0 里只会看到「识别进行中」很久没有反馈，失败时也只有一行错误。目标：首次使用时明确告知需要下载什么、多大、从哪里来，展示下载与安装进度，可取消、可重试、可校验，并支持离线安装。
 - **设计要求**：
   - 触发：OCR 面板打开时做环境检查（Python 解释器、`rapidocr`/`onnxruntime` 可导入、三个模型文件存在且 SHA256 匹配）。缺任何一项时，面板顶部出现状态卡「首次使用需下载识别模块（约 xx MB）」，列出每一项与大小，并说明模型只下载一次、识别在本机离线完成、不上传文档。点击「下载并安装」才开始，不自动静默下载。

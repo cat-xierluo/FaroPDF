@@ -4,7 +4,6 @@ import type {
   OcrRequest,
   PreparedOcrRequest,
 } from "./types";
-import { OCR_LANGUAGES } from "./types";
 import { isValidPageRangeFormat } from "../../modules/pages/pageRange";
 
 export interface OcrValidationResult {
@@ -48,9 +47,11 @@ export function normalizeOcrQualityCheckRequest(input: OcrQualityCheckRequest | 
 export function prepareOcrRequest(request: OcrRequest): PreparedOcrRequest {
   const outputStrategy = request.outputStrategy ?? "new-layered-pdf";
   const outputPath = request.outputPath?.trim() || suggestOcrOutputPath(request.inputPath);
+  // Stored jobs may still carry the old Tesseract language option; the built-in engine ignores it.
+  const { language: _legacyLanguage, ...rest } = request as OcrRequest & { language?: unknown };
 
   return {
-    ...request,
+    ...rest,
     outputPath,
     outputStrategy,
     qualityCheck: normalizeOcrQualityCheckRequest(request.qualityCheck),
@@ -91,9 +92,6 @@ export function validateOcrRequest(request: OcrRequest): OcrValidationResult {
     }
   }
 
-  if (request.language !== undefined && !OCR_LANGUAGES.some((language) => language === request.language)) {
-    errors.push("OCR 识别语言不受支持。");
-  }
 
   if (request.pageRange && !isValidPageRangeFormat(request.pageRange)) {
     errors.push("页码范围必须使用正整数或正整数区间，例如 1,3-5。");

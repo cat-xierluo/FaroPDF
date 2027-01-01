@@ -5,9 +5,9 @@ import { createOcrNetworkConsentDecision, createOcrPrivacyNotice } from "../../.
 import { createOcrBridgeService, type OcrBridgeBackend } from "./bridge";
 
 const localProvider: OcrProviderConfig = {
-  id: "local-ocrmypdf",
-  type: "local-ocrmypdf",
-  displayName: "本地 OCRmyPDF",
+  id: "rapidocr",
+  type: "rapidocr",
+  displayName: "RapidOCR（本机）",
   enabled: true,
   requiresNetworkConsent: false,
 };
@@ -82,15 +82,14 @@ describe("OCR bridge service", () => {
     };
   });
 
-  test("starts a local OCRmyPDF request as a queued bridge job", async () => {
+  test("starts a built-in RapidOCR request as a queued bridge job", async () => {
     const service = createOcrBridgeService(backend);
 
     const job = await service.startOcr(
       {
         inputPath: "/tmp/faropdf-fixtures/source.pdf",
-        providerId: "local-ocrmypdf",
+        providerId: "rapidocr",
         pageRange: "1,3-5",
-        language: "eng",
       },
       { providers: [localProvider] },
     );
@@ -101,20 +100,21 @@ describe("OCR bridge service", () => {
         outputPath: "/tmp/faropdf-fixtures/source-ocr.pdf",
         outputStrategy: "new-layered-pdf",
         pageRange: "1,3-5",
-        language: "eng",
-        provider: expect.objectContaining({ id: "local-ocrmypdf", type: "local-ocrmypdf" }),
+        provider: expect.objectContaining({ id: "rapidocr", type: "rapidocr" }),
       }),
     );
     expect(job.status).toBe("queued");
-    expect(job.backend).toBe("local-ocrmypdf");
+    expect(job.backend).toBe("rapidocr");
     expect(job.outputPath).toBe("/tmp/faropdf-fixtures/source-ocr.pdf");
     expect(job.progress.stage).toBe("queued");
   });
 
-  test("rejects unlisted language before invoking a backend", async () => {
+  test("strips legacy language values before invoking the built-in backend", async () => {
     const service = createOcrBridgeService(backend);
-    await expect(service.startOcr({ inputPath: "/tmp/source.pdf", providerId: "local-ocrmypdf", language: "eng --force-ocr" as never }, { providers: [localProvider] })).rejects.toThrow("OCR 识别语言不受支持");
-    expect(backend.startOcr).not.toHaveBeenCalled();
+    const legacyRequest = { inputPath: "/tmp/source.pdf", providerId: "rapidocr", language: "eng --force-ocr" } as unknown as OcrRequest;
+    await service.startOcr(legacyRequest, { providers: [localProvider] });
+    expect(backend.startOcr).toHaveBeenCalledWith(expect.objectContaining({ providerId: "rapidocr" }));
+    expect(JSON.stringify(vi.mocked(backend.startOcr).mock.calls[0][0])).not.toContain("--force-ocr");
   });
 
   test("rejects cloud OCR with only a legacy consent flag before backend invocation", async () => {
@@ -344,11 +344,11 @@ describe("OCR bridge service", () => {
       service.validateRequest(
         {
           inputPath: "/tmp/faropdf-fixtures/source.pdf",
-          providerId: "local-ocrmypdf",
+          providerId: "rapidocr",
         },
         { providers: [{ ...localProvider, enabled: false }] },
       ).errors,
-    ).toContain("本地 OCRmyPDF 未启用。");
+    ).toContain("RapidOCR（本机） 未启用。");
   });
 
   test("rejects invalid quality check sample pages before normalization", async () => {
@@ -358,7 +358,7 @@ describe("OCR bridge service", () => {
       service.startOcr(
         {
           inputPath: "/tmp/faropdf-fixtures/source.pdf",
-          providerId: "local-ocrmypdf",
+          providerId: "rapidocr",
           qualityCheck: {
             enabled: true,
             samplePages: [0],
@@ -380,7 +380,7 @@ describe("OCR bridge service", () => {
         {
           inputPath: "/tmp/faropdf-fixtures/source.pdf",
           outputPath: "/tmp/faropdf-fixtures/nested/../source.pdf",
-          providerId: "local-ocrmypdf",
+          providerId: "rapidocr",
         },
         { providers: [localProvider] },
       );
@@ -406,7 +406,7 @@ describe("OCR bridge service", () => {
       await service.startOcr(
         {
           inputPath: "/tmp/faropdf-fixtures/source.pdf",
-          providerId: "local-ocrmypdf",
+          providerId: "rapidocr",
         },
         { providers: [localProvider] },
       );

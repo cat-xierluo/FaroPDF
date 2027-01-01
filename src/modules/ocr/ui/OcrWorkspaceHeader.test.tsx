@@ -26,15 +26,15 @@ describe("OcrWorkspaceHeader 参数区", () => {
       <OcrWorkspaceHeader
         parameters={makeParameters({
           activeProvider: {
-            id: "local-ocrmypdf",
-            label: "本机 ocrmypdf",
+            id: "rapidocr",
+            label: "RapidOCR（本机）",
             kind: "local",
             requiresNetworkConsent: false,
           },
         })}
       />,
     );
-    expect(screen.getByText("本机 ocrmypdf")).toBeInTheDocument();
+    expect(screen.getByText("RapidOCR（本机）")).toBeInTheDocument();
     expect(screen.getByText("本地")).toBeInTheDocument();
   });
 
@@ -90,13 +90,13 @@ describe("OcrWorkspaceHeader 参数区", () => {
     render(
       <OcrWorkspaceHeader
         availableProviders={[
-          { id: "local-ocrmypdf", label: "本机", kind: "local", enabled: true } as never,
+          { id: "rapidocr", label: "本机", kind: "local", enabled: true } as never,
           { id: "paddleocr", label: "PaddleOCR", kind: "cloud", enabled: false } as never,
         ]}
         parameters={makeParameters({
           activeProvider: {
-            id: "local-ocrmypdf",
-            label: "本机 ocrmypdf",
+            id: "rapidocr",
+            label: "RapidOCR（本机）",
             kind: "local",
             requiresNetworkConsent: false,
           },

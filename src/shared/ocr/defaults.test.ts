@@ -15,7 +15,7 @@ describe("OCR shared defaults", () => {
 
     const request = prepareOcrRequest({
       inputPath: "/tmp/faropdf-fixtures/source.pdf",
-      providerId: "local-ocrmypdf",
+      providerId: "rapidocr",
     });
 
     expect(request.outputPath).toBe("/tmp/faropdf-fixtures/source-ocr.pdf");
@@ -23,20 +23,17 @@ describe("OCR shared defaults", () => {
     expect(request.qualityCheck).toEqual(createDefaultOcrQualityCheckRequest());
   });
 
-  test("accepts only supported OCR language choices and preserves the legacy default", () => {
-    const base = { inputPath: "/tmp/source.pdf", providerId: "local-ocrmypdf" };
-    expect(prepareOcrRequest(base).language).toBeUndefined();
-    for (const language of ["chi_sim+eng", "chi_sim", "chi_tra+eng", "eng"] as const) {
-      expect(validateOcrRequest({ ...base, language }).valid).toBe(true);
-    }
-    expect(validateOcrRequest({ ...base, language: "eng --force-ocr" as never }).errors).toContain("OCR 识别语言不受支持。");
+  test("the built-in engine needs no language option and legacy values are ignored", () => {
+    const base = { inputPath: "/tmp/source.pdf", providerId: "rapidocr" };
+    expect(validateOcrRequest(base).valid).toBe(true);
+    expect(prepareOcrRequest({ ...base, language: "eng" } as never)).not.toHaveProperty("language");
   });
 
   test("rejects same input and output path without exposing the raw path", () => {
     const validation = validateOcrRequest({
       inputPath: "/tmp/faropdf-fixtures/source.pdf",
       outputPath: "/tmp/faropdf-fixtures/nested/../source.pdf",
-      providerId: "local-ocrmypdf",
+      providerId: "rapidocr",
       outputStrategy: "new-layered-pdf",
     });
 
@@ -49,7 +46,7 @@ describe("OCR shared defaults", () => {
     const sensitivePath = "/tmp/faropdf-fixtures/private/Cases/case, confidential.pdf";
     const validation = validateOcrRequest({
       inputPath: "/tmp/faropdf-fixtures/source.pdf",
-      providerId: "local-ocrmypdf",
+      providerId: "rapidocr",
       outputStrategy: "new-layered-pdf",
       pageRange: "3-1",
     });
@@ -64,7 +61,7 @@ describe("OCR shared defaults", () => {
   test("rejects invalid quality check sample pages before normalizing them away", () => {
     const validation = validateOcrRequest({
       inputPath: "/tmp/faropdf-fixtures/source.pdf",
-      providerId: "local-ocrmypdf",
+      providerId: "rapidocr",
       outputStrategy: "new-layered-pdf",
       qualityCheck: {
         enabled: true,

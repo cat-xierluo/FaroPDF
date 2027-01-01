@@ -4,7 +4,7 @@
  * 生成 ISS-007 OCR E2E 测试用的扫描型 PDF 夹具。
  *
  * 目的：构造一份「无文字层、只有像素」的 PDF，模拟真实扫描件。
- *  - ocrmypdf 调用 tesseract 处理像素，得到可检索的双层 PDF
+ *  - OCR 引擎处理像素后得到可检索的双层 PDF
  *  - pdftotext 提取 ocr 后的文字层
  *  - 前端 ocrQualityCheckService 据此生成质量报告
  *
@@ -14,7 +14,7 @@
  *    后只跑 `node tests/fixtures/ocr/generate-scan-fixture.mjs` 即可得到
  *    同样内容的夹具。
  *  - 源 PNG 内的文字 "OCR E2E 2026" + 三行示例已经预渲染成像素
- *    （非 PDF 文字层），保证 ocrmypdf 走图像识别路径。
+ *    （非 PDF 文字层），保证 OCR 走图像识别路径。
  *  - 2 页 A4 夹具（2 份相同图）方便覆盖页码范围参数 `pageRange`。
  *  - 脚本可重复运行（覆盖既有文件），不引入随机种子以保证可重复性。
  *
