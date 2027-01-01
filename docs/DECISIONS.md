@@ -8397,6 +8397,7 @@ v0.4.0 经 PR #104 以 squash 合入 main（merge `32f3a975`），合并后核�
 
 - 关联 ISS-UX-13（#112）与 DEC-224。工具默认值分开保存于当前阅读会话；已有本机批注的属性在右栏预览，明确保存才进入原有 journal/sidecar，保留 schema 1 与撤销重做。正文草稿、选中批注与新建工具不混淆；嵌入批注只读。
 - 原件保持只读，PDF 副本沿既有写入链；其余文件菜单、原生实时状态及 OCR 不在本切片。真实 Chromium 与原生门禁未完成，不能标记任务结束。
+- **补充（2027-01-02）**：#117 合并后，隐藏 WKWebView 审计宿主已验证右栏在选择工具时收起、画笔/图章属性在右侧展开并随工具切换；用户实际手感与窄窗观感仍待确认。
 
 ## DEC-226 扫描预处理页码约束与无覆盖发布（2027-01-01 复活自 2026-12-29 候选）
 
@@ -8415,4 +8416,5 @@ v0.4.0 经 PR #104 以 squash 合入 main（merge `32f3a975`），合并后核�
 
 - **任务**：ISS-AUD-OCR-SUPPLY-20270102（2027-01-01 审计发现）。
 - **决策**：pip 直接依赖全部 `==` 精确锁定并去掉 `--upgrade`，按 Python 版本与 Intel Mac 兼容性用环境标记分档（onnxruntime 1.32.0/1.23.2/1.19.2、pymupdf 1.28.2/1.25.5、pillow 13.0.0/12.3.0/11.3.0，rapidocr 维持 3.9.2），选版为原声明范围内的最新兼容版。模型下载加 `--max-time 1800` 与按清单 bytes 加 1 MiB 的 `--max-filesize`，超限的 `.part` 先删除再下；SHA-256 改 64 KiB 流式读取；清单 `file` 只接受纯 basename，大小或校验值缺失时停止下载。模型目录本身经符号链接到达不受影响。
-- **残余风险**：rapidocr 的传递依赖（opencv、numpy 等）仍由 pip 解析，`--require-hashes` 需要全树分平台哈希锁，未在本决策内落地，记为 NOT_VERIFIED / 后续工作。真实首次安装全流程与 Windows 为 NOT_VERIFIED。
+- **残余风险**：rapidocr 的传递依赖（opencv、numpy 等）仍由 pip 解析，`--require-hashes` 需要全树分平台哈希锁，未在本决策内落地，记为 NOT_VERIFIED / 后续工作。
+- **补充验证（2027-01-02）**：真实首次安装全流程已在隐藏 WKWebView 审计宿主（`main eded097`，macOS arm64，Python 3.14.7 干净 venv）走通：应用内 pip 精确锁定安装 22 个包（314 MB）、三份模型按清单字节数下载并通过 SHA-256 校验、终态快照带回环境后面板自动解锁。Windows、Intel Mac 与 Python 3.10 及以下分档仍为 NOT_VERIFIED。
