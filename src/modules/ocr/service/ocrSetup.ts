@@ -43,6 +43,8 @@ export interface OcrSetupProgress {
   total: number;
   items: OcrSetupItem[];
   error: string | null;
+  /** Host-captured ready environment on a terminal `done` snapshot; absent otherwise. */
+  environment?: OcrEnvironment | null;
 }
 
 export interface OcrSetupController {

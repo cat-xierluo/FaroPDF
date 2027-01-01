@@ -36,7 +36,7 @@ pub struct OcrRuntimePaths {
     pub site_dir: PathBuf,
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct OcrEnvironment {
     pub python: Option<String>,
     pub python_source: String,
