@@ -331,4 +331,244 @@ describe("ReaderOcrPanel", () => {
     await act(async () => resolve(hostReady));
     await ready();
   });
+
+
+  const incompleteEnvironment = { ...hostReady, models_ok: false, ready: false };
+  const setupProgress = (status: string, error: string | null = null) => ({
+    status, stage: status, title: "测试模块安装", detail: "", received: 0, total: 0, items: [], error,
+  });
+
+  test("安装完成后暂时无法核验时自动有界重试，核验成功才解锁", async () => {
+    let status = "idle";
+    let postInstallChecks = 0;
+    let completedAt = 0;
+    invoke.mockImplementation(async (command: string) => {
+      if (command === "read_app_settings") return {};
+      if (command === "list_ocr_jobs" || command === "list_scan_preprocess_jobs") return [];
+      if (command === "ocr_setup_status") {
+        if (status !== "done") return incompleteEnvironment;
+        postInstallChecks++;
+        if (postInstallChecks === 1) throw new Error("fixture transient IPC failure");
+        if (postInstallChecks === 2) return incompleteEnvironment;
+        return hostReady;
+      }
+      if (command === "ocr_setup_start") { status = "running"; return setupProgress(status); }
+      if (command === "ocr_setup_poll") {
+        if (status === "running") { status = "done"; completedAt = performance.now(); }
+        return setupProgress(status);
+      }
+      throw new Error("unexpected command");
+    });
+    mount();
+    fireEvent.click(await screen.findByRole("button", { name: "下载并安装" }));
+    await waitFor(() => expect(postInstallChecks).toBe(1));
+    expect(screen.getByRole("button", { name: "开始本地识别" })).toBeDisabled();
+    expect(screen.getByText(/正在确认本机 OCR 环境/)).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByRole("button", { name: "开始本地识别" })).toBeEnabled(), { timeout: 2000 });
+    expect(postInstallChecks).toBe(3);
+    expect(completedAt).toBeGreaterThan(0);
+    expect(performance.now() - completedAt).toBeLessThan(2000);
+    expect(screen.queryByTestId("ocr-setup-card")).not.toBeInTheDocument();
+    expect(invoke).not.toHaveBeenCalledWith("start_ocr_job", expect.anything());
+  });
+
+  test("重开面板恢复进行中的安装，失败重试到上限后仍禁用且可手动核验", async () => {
+    let checksAfterCompletion = 0;
+    let status = "running";
+    let available = false;
+    invoke.mockImplementation(async (command: string) => {
+      if (command === "read_app_settings") return {};
+      if (command === "list_ocr_jobs" || command === "list_scan_preprocess_jobs") return [];
+      if (command === "ocr_setup_status") {
+        if (status === "running") return incompleteEnvironment;
+        checksAfterCompletion++;
+        if (!available) throw new Error("fixture environment unavailable");
+        return hostReady;
+      }
+      if (command === "ocr_setup_poll") return setupProgress(status);
+      throw new Error("unexpected command");
+    });
+    mount();
+    expect(await screen.findByRole("button", { name: "暂停下载" })).toBeInTheDocument();
+    status = "done";
+    await waitFor(() => expect(checksAfterCompletion).toBe(3), { timeout: 2000 });
+    await waitFor(() => expect(screen.getByText(/本机 OCR 环境尚未确认就绪/)).toBeInTheDocument());
+    expect(screen.getByRole("button", { name: "开始本地识别" })).toBeDisabled();
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 450)); });
+    expect(checksAfterCompletion).toBe(3);
+    available = true;
+    fireEvent.click(screen.getByRole("button", { name: "重新检查" }));
+    await ready();
+    expect(checksAfterCompletion).toBe(4);
+    expect(invoke).not.toHaveBeenCalledWith("ocr_setup_start");
+  });
+
+  test("重开已完成安装的面板时遇到暂时失败也自动核验", async () => {
+    let checks = 0;
+    invoke.mockImplementation(async (command: string) => {
+      if (command === "read_app_settings") return {};
+      if (command === "list_ocr_jobs" || command === "list_scan_preprocess_jobs") return [];
+      if (command === "ocr_setup_status") { checks++; if (checks < 3) throw new Error("fixture transient failure"); return hostReady; }
+      if (command === "ocr_setup_poll") return setupProgress("done");
+      throw new Error("unexpected command");
+    });
+    mount();
+    await waitFor(() => expect(screen.getByRole("button", { name: "开始本地识别" })).toBeEnabled(), { timeout: 2000 });
+    expect(checks).toBe(3);
+    expect(invoke).not.toHaveBeenCalledWith("ocr_setup_start");
+  });
+
+  test("安装失败且环境状态暂时不可读时仍显示失败并禁用识别", async () => {
+    invoke.mockImplementation(async (command: string) => {
+      if (command === "read_app_settings") return {};
+      if (command === "list_ocr_jobs" || command === "list_scan_preprocess_jobs") return [];
+      if (command === "ocr_setup_status") throw new Error("fixture environment unavailable");
+      if (command === "ocr_setup_poll") return setupProgress("failed", "模型校验失败");
+      throw new Error("unexpected command");
+    });
+    mount();
+    expect(await screen.findByText("模型校验失败")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "开始本地识别" })).toBeDisabled();
+    expect(invoke).not.toHaveBeenCalledWith("start_ocr_job", expect.anything());
+  });
+
+  test("重开暂停的安装可继续，完成后再自动核验", async () => {
+    let status = "cancelled";
+    let doneChecks = 0;
+    invoke.mockImplementation(async (command: string) => {
+      if (command === "read_app_settings") return {};
+      if (command === "list_ocr_jobs" || command === "list_scan_preprocess_jobs") return [];
+      if (command === "ocr_setup_status") {
+        if (status !== "done") return incompleteEnvironment;
+        if (++doneChecks === 1) throw new Error("fixture transient failure");
+        return hostReady;
+      }
+      if (command === "ocr_setup_start") { status = "running"; return setupProgress(status); }
+      if (command === "ocr_setup_poll") { if (status === "running") status = "done"; return setupProgress(status); }
+      throw new Error("unexpected command");
+    });
+    mount();
+    expect(await screen.findByText("已暂停，可从断点继续。")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "重试并继续" }));
+    await waitFor(() => expect(screen.getByRole("button", { name: "开始本地识别" })).toBeEnabled(), { timeout: 2000 });
+    expect(doneChecks).toBe(2);
+  });
+
+
+  test("安装成功的旧配置核验不得解锁更换后的模型目录", async () => {
+    let status = "idle";
+    let persisted: Record<string, string> = {};
+    let oldChecks = 0;
+    let resolveOld!: (value: unknown) => void;
+    let newChecks = 0;
+    invoke.mockImplementation(async (command: string) => {
+      if (command === "read_app_settings") return persisted;
+      if (command === "list_ocr_jobs" || command === "list_scan_preprocess_jobs") return [];
+      if (command === "ocr_setup_status") {
+        if (persisted.ocrModelDir) {
+          newChecks++;
+          return { ...incompleteEnvironment, model_dir: persisted.ocrModelDir };
+        }
+        if (status === "done") {
+          oldChecks++;
+          return new Promise(resolve => { resolveOld = resolve; });
+        }
+        return incompleteEnvironment;
+      }
+      if (command === "ocr_setup_start") { status = "running"; return setupProgress(status); }
+      if (command === "ocr_setup_poll") { if (status === "running") status = "done"; return setupProgress(status); }
+      throw new Error("unexpected command");
+    });
+    const view = mount();
+    fireEvent.click(await screen.findByRole("button", { name: "下载并安装" }));
+    await waitFor(() => expect(oldChecks).toBe(1));
+    persisted = { ocrModelDir: "/fixture/changed-models" };
+    view.rerender(<ReaderOcrPanel reader={reader} settings={{ ...settings, ...persisted }} onOpen={onOpen} onClose={vi.fn()} onSettings={vi.fn()} />);
+    await waitFor(() => expect(newChecks).toBeGreaterThan(0));
+    await act(async () => resolveOld(hostReady));
+    expect(screen.getByRole("button", { name: "开始本地识别" })).toBeDisabled();
+    await waitFor(() => expect(screen.getByText(/本机 OCR 环境尚未确认就绪/)).toBeInTheDocument(), { timeout: 2000 });
+    expect(screen.getByRole("button", { name: "开始本地识别" })).toBeDisabled();
+    expect(screen.getByTestId("ocr-setup-card")).toHaveTextContent("安装已完成，仍需确认运行环境。");
+    expect(oldChecks).toBe(1);
+    expect(invoke).not.toHaveBeenCalledWith("start_ocr_job", expect.anything());
+  });
+
+  test("关闭面板取消剩余自动核验，旧定时器不再调用宿主", async () => {
+    let status = "idle";
+    let completionChecks = 0;
+    invoke.mockImplementation(async (command: string) => {
+      if (command === "read_app_settings") return {};
+      if (command === "list_ocr_jobs" || command === "list_scan_preprocess_jobs") return [];
+      if (command === "ocr_setup_status") {
+        if (status !== "done") return incompleteEnvironment;
+        completionChecks++;
+        throw new Error("fixture unavailable");
+      }
+      if (command === "ocr_setup_start") { status = "running"; return setupProgress(status); }
+      if (command === "ocr_setup_poll") { if (status === "running") status = "done"; return setupProgress(status); }
+      throw new Error("unexpected command");
+    });
+    const view = mount();
+    fireEvent.click(await screen.findByRole("button", { name: "下载并安装" }));
+    await waitFor(() => expect(completionChecks).toBe(1));
+    view.unmount();
+    const start = invoke.mock.calls.length;
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 800)); });
+    expect(completionChecks).toBe(1);
+    expect(invoke.mock.calls.length).toBe(start);
+  });
+
+
+  test("安装失败快照不会因随后报告就绪而自动解锁，手动重查可确认恢复", async () => {
+    invoke.mockImplementation(async (command: string) => {
+      if (command === "read_app_settings") return {};
+      if (command === "list_ocr_jobs" || command === "list_scan_preprocess_jobs") return [];
+      if (command === "ocr_setup_status") return hostReady;
+      if (command === "ocr_setup_poll") return setupProgress("failed", "模型校验失败");
+      throw new Error("unexpected command");
+    });
+    mount();
+    expect(await screen.findByText("模型校验失败")).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByText(/本机 OCR 环境尚未确认就绪/)).toBeInTheDocument());
+    expect(screen.getByRole("button", { name: "开始本地识别" })).toBeDisabled();
+    fireEvent.click(screen.getByRole("button", { name: "重新检查" }));
+    await ready();
+    expect(screen.queryByText("模型校验失败")).not.toBeInTheDocument();
+  });
+
+
+  test("安装后设置首次未落盘、随后读回改变时不采用旧回执，最终一致后自动开放", async () => {
+    let status = "idle";
+    let doneReads = 0;
+    let doneChecks = 0;
+    const expected = { ocrModelDir: "/fixture/models" };
+    invoke.mockImplementation(async (command: string) => {
+      if (command === "read_app_settings") {
+        if (status !== "done") return expected;
+        doneReads++;
+        return doneReads === 1 || doneReads === 3 ? { ocrModelDir: "/fixture/not-persisted" } : expected;
+      }
+      if (command === "list_ocr_jobs" || command === "list_scan_preprocess_jobs") return [];
+      if (command === "ocr_setup_status") {
+        if (status !== "done") return incompleteEnvironment;
+        doneChecks++;
+        return hostReady;
+      }
+      if (command === "ocr_setup_start") { status = "running"; return setupProgress(status); }
+      if (command === "ocr_setup_poll") { if (status === "running") status = "done"; return setupProgress(status); }
+      throw new Error("unexpected command");
+    });
+    render(<ReaderOcrPanel reader={reader} settings={{ ...settings, ...expected }} onOpen={onOpen} onClose={vi.fn()} onSettings={vi.fn()} />);
+    fireEvent.click(await screen.findByRole("button", { name: "下载并安装" }));
+    await waitFor(() => expect(doneReads).toBe(1));
+    expect(doneChecks).toBe(0);
+    expect(screen.getByRole("button", { name: "开始本地识别" })).toBeDisabled();
+    await waitFor(() => expect(doneReads).toBe(3));
+    expect(doneChecks).toBe(1);
+    expect(screen.getByRole("button", { name: "开始本地识别" })).toBeDisabled();
+    await waitFor(() => expect(screen.getByRole("button", { name: "开始本地识别" })).toBeEnabled(), { timeout: 2000 });
+    expect(doneReads).toBe(5);
+    expect(doneChecks).toBe(2);
+  });
 });

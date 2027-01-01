@@ -53,22 +53,29 @@ function validRange(value: string, count: number): boolean {
   });
 }
 
-function OcrSetupCard({ environment, setup, onStart, onCancel }: { environment: OcrEnvironment; setup: OcrSetupProgress | null; onStart: () => void; onCancel: () => void }) {
+function isReadyEnvironment(environment: OcrEnvironment | null): boolean {
+  return environment?.ready === true && environment.deps_ok && environment.models_ok && Boolean(environment.python);
+}
+
+const SETUP_ENVIRONMENT_ATTEMPTS = 3;
+const SETUP_ENVIRONMENT_RETRY_MS = 350;
+
+function OcrSetupCard({ environment, setup, onStart, onCancel }: { environment: OcrEnvironment | null; setup: OcrSetupProgress | null; onStart: () => void; onCancel: () => void }) {
   const running = setup?.status === "running";
-  const missingModels = environment.models.filter((model) => !model.ok);
+  const missingModels = environment?.models.filter((model) => !model.ok) ?? [];
   const modelBytes = missingModels.reduce((sum, model) => sum + model.bytes, 0);
   const items = setup?.items ?? [];
   const current = items.find((item) => item.status === "running");
   const percent = current && current.total > 0 ? Math.min(100, Math.round(current.received / current.total * 100)) : null;
-  const blocked = !environment.python || (!environment.deps_ok && !environment.pip_available);
+  const blocked = !environment || !environment.python || (!environment.deps_ok && !environment.pip_available);
   return <section aria-label="首次使用需下载识别模块" className="reader-ocr-panel__setup" data-testid="ocr-setup-card">
     <h3>首次使用需下载识别模块</h3>
     <p>识别在本机离线完成，不会上传文档。模块只下载一次，之后可直接使用。</p>
-    <ul>
+    {environment && <ul>
       {!environment.deps_ok && <li>Python 运行库（rapidocr、onnxruntime、pymupdf，约 100 MB）{environment.python ? "" : " · 未找到 Python 3"}{environment.python && !environment.pip_available ? " · 该解释器缺少 pip" : ""}</li>}
       {missingModels.map((model) => <li key={model.id}>{model.name} · {formatMegabytes(model.bytes)}</li>)}
-      {environment.deps_ok && missingModels.length === 0 && <li>模块文件需要重新校验</li>}
-    </ul>
+      {environment.deps_ok && missingModels.length === 0 && !isReadyEnvironment(environment) && <li>模块文件需要重新校验</li>}
+    </ul>}
     {modelBytes > 0 && <p>模型合计约 {formatMegabytes(modelBytes)}，来源 ModelScope。</p>}
     {items.length > 0 && <ol className="reader-ocr-panel__setup-items" aria-live="polite">
       {items.map((item) => <li key={item.id} data-status={item.status}>
@@ -83,8 +90,8 @@ function OcrSetupCard({ environment, setup, onStart, onCancel }: { environment: 
     </div>}
     {setup?.status === "failed" && <p role="alert">{setup.error || "模块安装失败，请重试。"}</p>}
     {setup?.status === "cancelled" && <p role="status">已暂停，可从断点继续。</p>}
-    {setup?.status === "done" && <p role="status">模块已就绪。</p>}
-    {blocked && <p role="alert">请先在 OCR 服务设置中指定可用的 Python 3 解释器（需要 pip），或安装 Homebrew Python。</p>}
+    {setup?.status === "done" && <p role="status">安装已完成，仍需确认运行环境。</p>}
+    {environment && blocked && <p role="alert">请先在 OCR 服务设置中指定可用的 Python 3 解释器（需要 pip），或安装 Homebrew Python。</p>}
     <div className="reader-ocr-panel__setup-actions">
       <button type="button" disabled={running || blocked} onClick={onStart}>{setup?.status === "failed" || setup?.status === "cancelled" ? "重试并继续" : "下载并安装"}</button>
       {running && <button type="button" onClick={onCancel}>暂停下载</button>}
@@ -115,7 +122,9 @@ export default function ReaderOcrPanel({ reader, settings, onOpen, onClose, onSe
   const environmentGeneration = useRef(0);
   const [environmentReport, setEnvironmentReport] = useState<{ key: string; value: OcrEnvironment } | null>(null);
   const environment = environmentReport?.key === environmentKey ? environmentReport.value : null;
+  const [environmentChecking, setEnvironmentChecking] = useState(false);
   const [setup, setSetup] = useState<OcrSetupProgress | null>(null);
+  const lastSetupStatus = useRef<OcrSetupProgress["status"]>("idle");
   const settingsReader = useRef(createSettingsService());
   const setupController = useRef(createTauriOcrSetupController());
   const [scanJob, setScanJob] = useState<ScanPreprocessJob | null>(null);
@@ -133,61 +142,108 @@ export default function ReaderOcrPanel({ reader, settings, onOpen, onClose, onSe
   const cloud = Boolean(provider && isCloudProvider(provider));
   // 未获得与当前解释器/模型路径对应的宿主就绪回执时，不开放本机启动。
   const runtimeReady = !provider || !isLocalProvider(provider)
-    || (environment?.ready === true && environment.deps_ok && environment.models_ok && Boolean(environment.python));
+    || (setup?.status !== "running" && setup?.status !== "failed" && isReadyEnvironment(environment));
+  const showSetupCard = Boolean(environment && !isReadyEnvironment(environment))
+    || setup?.status === "running" || setup?.status === "failed"
+    || (!environment && setup?.status === "cancelled");
   const usable = Boolean(inputIsAbsolute && document && provider?.enabled && (isLocalProvider(provider) || isConfiguredCloudProvider(provider)) && runtimeReady && rangeValid && outputValid && !active && !restoring && !restoreError);
 
   const consentBinding = JSON.stringify([document?.documentId, inputPath, outputPath.trim(), provider?.id,
     provider?.endpoint, provider?.apiKeyRef, provider?.enabled, provider?.requiresNetworkConsent]);
   const consentCurrent = pendingConsent?.binding === consentBinding && usable;
-  const refreshEnvironment = useCallback(async () => {
+  const acceptSetupSnapshot = useCallback((next: OcrSetupProgress) => {
+    if (lastSetupStatus.current !== next.status && (next.status === "done" || next.status === "failed" || next.status === "cancelled")) {
+      // Revoke the receipt in the same update as the terminal snapshot, before
+      // the verification effect runs. A report from the installation phase
+      // must not briefly unlock the start button.
+      environmentGeneration.current += 1;
+      setEnvironmentReport(null);
+      setEnvironmentChecking(true);
+    }
+    lastSetupStatus.current = next.status;
+    setSetup(next);
+  }, []);
+  const refreshEnvironment = useCallback(async (afterSetup = false, manual = false) => {
     if (currentEnvironmentKey.current !== environmentKey) return;
     const generation = ++environmentGeneration.current;
+    const isCurrent = () => generation === environmentGeneration.current && currentEnvironmentKey.current === environmentKey;
     // 同一配置重新核验时也先撤销旧就绪回执，不能在等待中继续启动新任务。
     setEnvironmentReport(null);
+    setEnvironmentChecking(true);
+    const attempts = afterSetup ? SETUP_ENVIRONMENT_ATTEMPTS : 1;
     try {
-      const before = await settingsReader.current.readSettings();
-      if (ocrRuntimeConfigKey(before) !== environmentKey) throw new Error("OCR 路径尚未确认落盘");
-      const value = await setupController.current.status();
-      const after = await settingsReader.current.readSettings();
-      if (ocrRuntimeConfigKey(after) !== environmentKey || !isOcrRuntimeReportForSettings(before, value)) {
-        throw new Error("OCR 运行环境与已选配置不一致");
+      for (let attempt = 0; attempt < attempts && isCurrent(); attempt++) {
+        if (attempt > 0) await new Promise<void>(resolve => window.setTimeout(resolve, SETUP_ENVIRONMENT_RETRY_MS));
+        if (!isCurrent()) return;
+        try {
+          const before = await settingsReader.current.readSettings();
+          if (!isCurrent()) return;
+          if (ocrRuntimeConfigKey(before) !== environmentKey) throw new Error("OCR 路径尚未确认落盘");
+          const value = await setupController.current.status();
+          if (!isCurrent()) return;
+          const after = await settingsReader.current.readSettings();
+          if (!isCurrent()) return;
+          if (ocrRuntimeConfigKey(after) !== environmentKey || !isOcrRuntimeReportForSettings(before, value)) {
+            throw new Error("OCR 运行环境与已选配置不一致");
+          }
+          // 安装完成并不等于当前配置已就绪。给宿主有限时间稳定读回，
+          // 只接受经两次设置核对的宿主回执；最后一次未就绪也如实展示。
+          if (isReadyEnvironment(value) || attempt === attempts - 1) {
+            setEnvironmentReport({ key: environmentKey, value });
+            // A failed installation is not automatic success even if a subsequent
+            // host report says ready. An explicit recheck can confirm recovery.
+            if (manual && isReadyEnvironment(value) && lastSetupStatus.current === "failed") {
+              lastSetupStatus.current = "idle";
+              setSetup(null);
+            }
+            return;
+          }
+        } catch {
+          // 仅安装成功后的自动核验有界重试，普通检查保持单次。
+        }
       }
-      if (generation === environmentGeneration.current && currentEnvironmentKey.current === environmentKey) {
-        setEnvironmentReport({ key: environmentKey, value });
-      }
-    } catch {
-      if (generation === environmentGeneration.current && currentEnvironmentKey.current === environmentKey) {
-        setEnvironmentReport(null);
-      }
+    } finally {
+      if (isCurrent()) setEnvironmentChecking(false);
     }
   }, [environmentKey]);
 
   useEffect(() => {
+    let stopped = false;
     void refreshEnvironment();
     // Re-open the panel while a background setup is still running, or restore a
     // paused/failed setup so the user can continue from the last downloaded byte.
     void setupController.current.poll()
-      .then((next) => { if (next.status !== "idle") setSetup(next); })
+      .then((next) => { if (!stopped && next.status !== "idle") acceptSetupSnapshot(next); })
       .catch(() => undefined);
-    return () => { environmentGeneration.current += 1; };
-  }, [refreshEnvironment]);
+    return () => { stopped = true; environmentGeneration.current += 1; };
+  }, [refreshEnvironment, acceptSetupSnapshot]);
+
+  // A terminal snapshot can arrive from polling, start/cancel, or a reopened panel.
+  // Route all of them through the same verification instead of trusting setup status.
+  useEffect(() => {
+    if (setup?.status === "done") void refreshEnvironment(true);
+    else if (setup?.status === "failed" || setup?.status === "cancelled") void refreshEnvironment();
+  }, [setup?.status, refreshEnvironment]);
 
   useEffect(() => {
     if (setup?.status !== "running") return;
     let stopped = false;
+    let polling = false;
     const timer = window.setInterval(() => {
+      if (polling) return;
+      polling = true;
       void setupController.current.poll().then((next) => {
-        if (stopped) return;
-        setSetup(next);
-        if (next.status !== "running") void refreshEnvironment();
-      }).catch((reason: unknown) => { if (!stopped) { setError(sanitizeOcrError(String(reason))); void refreshEnvironment(); } });
+        if (!stopped) acceptSetupSnapshot(next);
+      }).catch((reason: unknown) => {
+        if (!stopped) setError(sanitizeOcrError(String(reason)));
+      }).finally(() => { polling = false; });
     }, 500);
     return () => { stopped = true; window.clearInterval(timer); };
-  }, [setup?.status]);
+  }, [setup?.status, acceptSetupSnapshot]);
 
   async function startSetup() {
     setError("");
-    try { setSetup(await setupController.current.start()); }
+    try { acceptSetupSnapshot(await setupController.current.start()); }
     catch (reason) { setError(sanitizeOcrError(reason instanceof Error ? reason.message : String(reason))); }
   }
 
@@ -361,9 +417,9 @@ export default function ReaderOcrPanel({ reader, settings, onOpen, onClose, onSe
     {provider && cloud && (!provider.enabled || !isConfiguredCloudProvider(provider)) && <p role="status">已选择 {provider.displayName}，请在 OCR 服务设置中保存有效服务地址及凭据引用后再识别。</p>}
     {provider && cloud && provider.enabled && isConfiguredCloudProvider(provider) && <p role="status">联网识别会把整份 PDF 上传到 {cloudUploadPath(provider)}，由该服务识别后返回新 PDF；原始 PDF 不改。服务需兼容该上传接口。</p>}
     {provider && !cloud && !provider.enabled && <p role="status">请在 OCR 服务设置中选择本机 RapidOCR。</p>}
-    {provider && isLocalProvider(provider) && <p role="status">{runtimeReady ? "本机 OCR 环境已就绪。" : "本机 OCR 环境尚未确认就绪。"}<button type="button" disabled={Boolean(active)} onClick={() => void refreshEnvironment()}>重新检查</button></p>}
+    {provider && isLocalProvider(provider) && <p role="status">{runtimeReady ? "本机 OCR 环境已就绪。" : environmentChecking ? "正在确认本机 OCR 环境…" : "本机 OCR 环境尚未确认就绪。"}<button type="button" disabled={Boolean(active)} onClick={() => void refreshEnvironment(false, true)}>重新检查</button></p>}
     {cloud ? <p>联网服务使用其自身的语言配置。</p> : provider && isLocalProvider(provider) && <p>本机 RapidOCR 使用内置中英文模型，识别前自动校正页面方向与轻微倾斜；已有文字层的页面会跳过，全程不离本机。</p>}
-    {provider && isLocalProvider(provider) && environment && !environment.ready && <OcrSetupCard environment={environment} setup={setup} onStart={() => void startSetup()} onCancel={() => { void setupController.current.cancel().then(setSetup); }} />}
+    {provider && isLocalProvider(provider) && showSetupCard && <OcrSetupCard environment={environment} setup={setup} onStart={() => void startSetup()} onCancel={() => { void setupController.current.cancel().then(acceptSetupSnapshot); }} />}
     <label>识别页码<input value={range} disabled={Boolean(active) || cloud} onChange={(e) => setRange(e.currentTarget.value)} placeholder="留空为全部，例如 1,3-5" /></label>
     {cloud && <p role="status">联网识别总是上传整份文档。只需部分页面时，请先在「页面整理」中提取所选页另存，再对副本识别。</p>}
     {!rangeValid && <p role="alert">请输入文档内的页码或区间，例如 1,3-5。</p>}
