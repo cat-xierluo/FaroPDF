@@ -7,7 +7,7 @@
 //! - deskew 暂留 plan-only（lopdf 无栅格化能力，待集成 mupdf/opencv）；
 //! - 全部错误脱敏后回传，不泄露完整本地路径。
 
-use std::path::Path;
+use std::{fs, io::{BufWriter, Write}, path::Path};
 
 use lopdf::{Dictionary, Document, Object, ObjectId};
 
@@ -36,6 +36,7 @@ pub struct RotateVote {
 #[derive(Debug, Clone)]
 pub struct PreprocessOutcome {
     pub total_pages: u32,
+    pub processed_pages: u32,
     pub rotated_pages: u32,
     pub deskewed_pages: u32,
     pub split_pages: u32,
@@ -219,11 +220,39 @@ pub fn apply_clean_edge(
 
 /// 把修改后的 `Document` 写入新 PDF。
 pub fn save_pdf(doc: &mut Document, output_path: &Path) -> Result<(), String> {
-    let staged = crate::ocr_dispatch::StagedOutput::new(output_path)
-        .map_err(|error| error.short_message())?;
-    doc.save(&staged.file)
-        .map_err(|error| format!("无法写入扫描副本：{}。", short_error(&error.to_string())))?;
-    staged.publish(output_path).map_err(|error| error.short_message())?;
+    // 始终创建新文件：符号链接、硬链接和已有结果都不是可覆盖的输出。
+    // 最终发布再进行无覆盖校验，防止任务并发或处理期间创建同名文件。
+    match fs::symlink_metadata(output_path) {
+        Ok(_) => return Err("输出 PDF 已存在，请选择新的输出路径。".to_string()),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+        Err(_) => return Err("无法检查扫描预处理输出路径。".to_string()),
+    }
+    let parent = output_path.parent()
+        .filter(|path| !path.as_os_str().is_empty())
+        .unwrap_or_else(|| Path::new("."));
+    fs::create_dir_all(parent).map_err(|_| "无法创建输出目录。".to_string())?;
+
+    let expected_pages = doc.get_pages().len();
+    let mut staged = tempfile::Builder::new()
+        .prefix(".faropdf-scan-")
+        .suffix(".pdf")
+        .tempfile_in(parent)
+        .map_err(|_| "无法创建扫描预处理临时 PDF。".to_string())?;
+    {
+        let mut writer = BufWriter::new(staged.as_file_mut());
+        doc.save_to(&mut writer)
+            .map_err(|_| "无法写入扫描预处理临时 PDF。".to_string())?;
+        writer.flush()
+            .map_err(|_| "无法写入扫描预处理临时 PDF。".to_string())?;
+    }
+    let staged = staged.into_temp_path();
+    let saved = Document::load(&staged)
+        .map_err(|_| "扫描预处理结果不是可解析的 PDF。".to_string())?;
+    if expected_pages == 0 || saved.get_pages().len() != expected_pages {
+        return Err("扫描预处理输出页数异常，未保存结果。".to_string());
+    }
+    staged.persist_noclobber(output_path)
+        .map_err(|_| "无法保存新 PDF，请确认输出路径未被占用。".to_string())?;
     Ok(())
 }
 
@@ -296,6 +325,26 @@ mod tests {
         path.push(unique);
         doc.save(&path).expect("save pdf");
         path
+    }
+
+    #[test]
+    fn audit_scan_simultaneous_publications_keep_one_valid_pdf() {
+        let dir = tempfile::tempdir().unwrap();
+        let output = dir.path().join("result.pdf");
+        let barrier = std::sync::Arc::new(std::sync::Barrier::new(2));
+        let workers: Vec<_> = (0..2).map(|_| {
+            let output = output.clone();
+            let barrier = barrier.clone();
+            std::thread::spawn(move || {
+                let mut doc = make_minimal_pdf();
+                barrier.wait();
+                save_pdf(&mut doc, &output)
+            })
+        }).collect();
+        let successes = workers.into_iter().filter_map(|worker| worker.join().unwrap().ok()).count();
+        assert_eq!(successes, 1);
+        assert_eq!(Document::load(&output).unwrap().get_pages().len(), 3);
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 1);
     }
 
     #[test]
