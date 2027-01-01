@@ -158,7 +158,10 @@ export function OcrProviderSection({ settings, onChange }: OcrProviderSectionPro
                 <span>{provider.displayName} API Key（存入钥匙串）</span>
                 <input type="password" autoComplete="new-password" disabled={!!savingKey}
                   value={pendingSecrets[provider.id] ?? ""}
-                  onChange={e => setPendingSecrets(previous => ({...previous,[provider.id]:e.currentTarget.value}))}/>
+                  onChange={(event) => {
+                    const nextValue = event.currentTarget.value;
+                    setPendingSecrets(previous => ({ ...previous, [provider.id]: nextValue }));
+                  }}/>
               </label>
               <button type="button" disabled={!!savingKey || !pendingSecrets[provider.id]?.trim()}
                 onClick={() => void saveProviderKey(provider.id)}>保存到钥匙串</button>
