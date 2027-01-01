@@ -5,6 +5,7 @@
 
 use std::{
     fs,
+    io::Write,
     path::{Path, PathBuf},
     process::Command,
     sync::atomic::{AtomicU32, Ordering},
@@ -271,6 +272,65 @@ fn build_rapid_command(
     command
 }
 
+/// Escape a value for a double-quoted curl config (`-K`) string.
+fn curl_config_escape(value: &str) -> String {
+    value.replace('\\', "\\\\").replace('"', "\\\"")
+}
+
+/// Escape a value inside the quoted parts of a curl `-F` form specification,
+/// so `;`, `"` or `\\` in a file path cannot be parsed as form parameters
+/// (for example a path containing `;type=text/html`).
+fn curl_form_escape(value: &str) -> String {
+    value.replace('\\', "\\\\").replace('"', "\\\"")
+}
+
+/// Build the cloud OCR curl invocation. The Authorization header and the
+/// multipart file field travel in a config document fed via stdin (`-K -`),
+/// never in argv, so the API key is not visible in the process list and a
+/// crafted input path cannot inject extra form parameters.
+fn build_cloud_command(
+    request: &OcrDispatchRequest,
+    url: &str,
+    api_key: &str,
+) -> Result<(Command, String), OcrDispatchError> {
+    if api_key.contains(['\r', '\n']) {
+        return Err(OcrDispatchError::CredentialMissing(
+            "API 凭证包含非法换行字符。".to_string(),
+        ));
+    }
+    let file_name = Path::new(&request.input_path)
+        .file_name()
+        .map(|name| name.to_string_lossy().into_owned())
+        .filter(|name| !name.is_empty())
+        .unwrap_or_else(|| "document.pdf".to_string())
+        .replace(['\r', '\n'], "_");
+    let form = format!(
+        "file=@\"{}\";filename=\"{}\"",
+        curl_form_escape(&request.input_path),
+        curl_form_escape(&file_name)
+    );
+    let config = format!(
+        "header = \"Authorization: Bearer {}\"\nform = \"{}\"\n",
+        curl_config_escape(api_key),
+        curl_config_escape(&form)
+    );
+    let mut command = Command::new("curl");
+    command
+        .arg("--silent")
+        .arg("--show-error")
+        .arg("--fail-with-body")
+        .arg("--max-time")
+        .arg("600")
+        .arg("-X")
+        .arg("POST")
+        .arg("-K")
+        .arg("-")
+        .arg(url)
+        .arg("-o")
+        .arg(&request.output_path);
+    Ok((command, config))
+}
+
 fn dispatch_cloud(request: &OcrDispatchRequest, cancelled: &dyn Fn() -> bool) -> Result<(), OcrDispatchError> {
     let endpoint = request
         .endpoint
@@ -287,25 +347,21 @@ fn dispatch_cloud(request: &OcrDispatchRequest, cancelled: &dyn Fn() -> bool) ->
     }
 
     let url = build_endpoint_url(endpoint, request.backend.as_str())?;
-    let mut command = Command::new("curl");
-    command.arg("--silent")
-        .arg("--show-error")
-        .arg("--fail-with-body")
-        .arg("--max-time")
-        .arg("600")
-        .arg("-X")
-        .arg("POST")
-        .arg("-H")
-        .arg(format!("Authorization: Bearer {api_key}"))
-        .arg("-F")
-        .arg(format!("file=@{}", &request.input_path))
-        .arg(&url)
-        .arg("-o")
-        .arg(&request.output_path);
+    let (mut command, curl_config) = build_cloud_command(request, &url, api_key)?;
     configure_cancellable_command(&mut command);
+    // configure_cancellable_command 把 stdin 设为 null；云端请求改走管道，
+    // 把含凭证的 curl 配置经 stdin 传入，凭证不进进程参数（同机进程列表不可见）。
+    command.stdin(std::process::Stdio::piped());
     ensure_not_cancelled(cancelled)?;
 
-    let output = match command.spawn() {
+    let spawn_result = command.spawn().and_then(|mut child| {
+        // 配置只有两行，远小于管道缓冲，写入不会阻塞等待 curl 读取。
+        match child.stdin.take() {
+            Some(mut stdin) => stdin.write_all(curl_config.as_bytes()).map(|_| child),
+            None => Ok(child),
+        }
+    });
+    let output = match spawn_result {
         Ok(child) => wait_cancellable_child(child, cancelled)?,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
             return Err(OcrDispatchError::ToolMissing {
@@ -413,7 +469,7 @@ mod tests {
     use super::*;
 
     // 使用真实 curl 和本机 HTTP fixture；绝不调用真实 OCR provider 或上传用户文档。
-    fn cloud_fixture(status: &str, body: &[u8]) -> (String, std::thread::JoinHandle<()>) {
+    fn cloud_fixture(status: &str, body: &[u8]) -> (String, std::thread::JoinHandle<()>, std::sync::mpsc::Receiver<String>) {
         use std::io::{Read, Write};
         use std::net::TcpListener;
         use std::time::Duration;
@@ -423,6 +479,7 @@ mod tests {
         let endpoint = format!("http://{}", listener.local_addr().unwrap());
         let body = body.to_vec();
         let status = status.to_string();
+        let (capture_tx, capture_rx) = std::sync::mpsc::channel::<String>();
         let thread = std::thread::spawn(move || {
             let deadline = std::time::Instant::now() + Duration::from_secs(10);
             let (mut stream, _) = loop {
@@ -460,10 +517,11 @@ mod tests {
                 assert!(count > 0, "incomplete HTTP request body");
                 request.extend_from_slice(&chunk[..count]);
             }
+            let _ = capture_tx.send(String::from_utf8_lossy(&request).into_owned());
             write!(stream, "HTTP/1.1 {status}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",body.len()).unwrap();
             stream.write_all(&body).unwrap();
         });
-        (endpoint, thread)
+        (endpoint, thread, capture_rx)
     }
 
     fn cloud_request(input: &Path, output: &Path, endpoint: String) -> OcrDispatchRequest {
@@ -486,7 +544,7 @@ mod tests {
         let input = dir.path().join("source.pdf");
         let output = dir.path().join("result.pdf");
         fs::write(&input, SAMPLE_PDF).unwrap();
-        let (endpoint, server) = cloud_fixture("200 OK", SAMPLE_PDF);
+        let (endpoint, server, _capture) = cloud_fixture("200 OK", SAMPLE_PDF);
         let result = dispatch_ocr(&cloud_request(&input, &output, endpoint)).unwrap();
         server.join().unwrap();
         assert_eq!(fs::read(output).unwrap(), SAMPLE_PDF);
@@ -503,7 +561,7 @@ mod tests {
         let output = dir.path().join("result.pdf");
         fs::write(&input, SAMPLE_PDF).unwrap();
         for (status, body) in [("200 OK", b"{\"error\":true}".as_slice()), ("500 Error", b"error".as_slice()), ("200 OK", b"".as_slice())] {
-            let (endpoint, server) = cloud_fixture(status, body);
+            let (endpoint, server, _capture) = cloud_fixture(status, body);
             let result = dispatch_ocr(&cloud_request(&input, &output, endpoint));
             server.join().unwrap();
             assert!(result.is_err());
@@ -567,6 +625,48 @@ mod tests {
         let envs: Vec<(String, String)> = command.get_envs().map(|(key, value)| (key.to_string_lossy().into_owned(), value.map(|value| value.to_string_lossy().into_owned()).unwrap_or_default())).collect();
         assert!(envs.iter().any(|(key, value)| key == "PYTHONPATH" && value.starts_with("/data/ocr/python")));
         assert_eq!(command.get_current_dir(), Some(Path::new("/data/ocr/package")));
+    }
+
+    #[test]
+    fn cloud_command_keeps_api_key_and_form_out_of_argv() {
+        let dir = tempfile::tempdir().unwrap();
+        let input = dir.path().join("a;type=text/html.pdf");
+        let output = dir.path().join("result.pdf");
+        let mut request = cloud_request(&input, &output, "https://ocr.example.test".into());
+        request.api_key = Some("sec\"ret\\key".into());
+        let (command, config) = build_cloud_command(&request, "https://ocr.example.test/ocr/pdf", request.api_key.as_deref().unwrap()).unwrap();
+        let args: Vec<String> = command.get_args().map(|arg| arg.to_string_lossy().into_owned()).collect();
+        assert!(!args.iter().any(|arg| arg.contains("sec")), "argv 不得含 API key: {args:?}");
+        assert!(!args.iter().any(|arg| arg.contains("Authorization")), "argv 不得含 Authorization 头: {args:?}");
+        assert!(!args.iter().any(|arg| arg.contains("file=@")), "argv 不得含表单文件字段: {args:?}");
+        assert!(args.windows(2).any(|pair| pair == ["-K", "-"]), "应以 -K - 读 stdin 配置: {args:?}");
+        // 配置内 key 与路径均经转义，;type= 只能是路径的一部分
+        assert!(config.contains("Authorization: Bearer sec\\\"ret\\\\key"), "config key 转义异常: {config}");
+        assert!(config.contains("a;type=text/html.pdf"), "config 应含完整输入路径: {config}");
+        // 换行 key 拒绝，防止 header 注入
+        assert!(build_cloud_command(&request, "https://ocr.example.test/ocr/pdf", "bad\nkey").is_err());
+    }
+
+    #[test]
+    fn cloud_upload_with_semicolon_path_does_not_inject_form_parameters() {
+        let dir = tempfile::tempdir().unwrap();
+        let nested = dir.path().join("a;type=text");
+        fs::create_dir_all(&nested).unwrap();
+        let input = nested.join("html.pdf");
+        let output = dir.path().join("result.pdf");
+        fs::write(&input, SAMPLE_PDF).unwrap();
+        let (endpoint, server, capture) = cloud_fixture("200 OK", SAMPLE_PDF);
+        let mut request = cloud_request(&input, &output, endpoint);
+        request.api_key = Some("sec\"ret\\key".into());
+        let result = dispatch_ocr(&request).unwrap();
+        server.join().unwrap();
+        assert_eq!(result.total_pages, 5);
+        let captured = capture.recv().unwrap();
+        let lower = captured.to_ascii_lowercase();
+        assert!(lower.contains("authorization: bearer sec\"ret\\key"), "服务端应收到完整 key: {captured}");
+        assert!(captured.contains("filename=\"html.pdf\""), "文件名应为 basename: {captured}");
+        assert!(!lower.contains("content-type: text/html"), ";type= 不得注入为表单参数: {captured}");
+        assert!(lower.contains("content-type: application/pdf"), "应按 .pdf 推断类型: {captured}");
     }
 
     #[test]
