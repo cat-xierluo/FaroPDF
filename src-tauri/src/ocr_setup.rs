@@ -17,8 +17,28 @@ use sha2::{Digest, Sha256};
 
 use crate::ocr_runtime::{environment_status, materialise_package, ocr_paths, python_candidates, python_path_env, RUNTIME_PACKAGE_DIR};
 
-// rapidocr is pinned to the release whose model registry (file names, sizes, SHA-256) is embedded in `faropdf_ocr.models`.
-const PIP_PACKAGES: &[&str] = &["rapidocr==3.9.2", "onnxruntime>=1.17,<2", "pymupdf>=1.23,<2", "pillow>=10"];
+// Direct dependencies are pinned to exact versions so a first-run install is
+// reproducible and a compromised or breaking upstream release cannot flow in
+// silently; `--upgrade` is deliberately not passed. rapidocr is pinned to the
+// release whose model registry (file names, sizes, SHA-256) is embedded in
+// `faropdf_ocr.models`. The other pins are the newest releases inside the
+// previously declared ranges for each supported Python tier (onnxruntime
+// 1.32 needs Python >= 3.11 and has no Intel-macOS wheel, so Python 3.10 and
+// Intel Macs stay on the last compatible 1.23.2). Transitive dependencies of
+// rapidocr (opencv, numpy, ...) are still resolved by pip: `--require-hashes`
+// would need a per-platform hash lock for the whole tree, which is not yet in
+// place, so hash verification remains NOT_VERIFIED / future work.
+const PIP_PACKAGES: &[&str] = &[
+    "rapidocr==3.9.2",
+    "onnxruntime==1.32.0; python_version >= \"3.11\" and (sys_platform != \"darwin\" or platform_machine != \"x86_64\")",
+    "onnxruntime==1.23.2; python_version == \"3.10\" or (python_version >= \"3.11\" and sys_platform == \"darwin\" and platform_machine == \"x86_64\")",
+    "onnxruntime==1.19.2; python_version < \"3.10\"",
+    "pymupdf==1.28.2; python_version >= \"3.10\"",
+    "pymupdf==1.25.5; python_version < \"3.10\"",
+    "pillow==13.0.0; python_version >= \"3.11\"",
+    "pillow==12.3.0; python_version == \"3.10\"",
+    "pillow==11.3.0; python_version < \"3.10\"",
+];
 
 #[derive(Debug, Clone, Serialize, PartialEq)]
 pub struct SetupItem {
@@ -100,8 +120,61 @@ impl OcrSetupState {
 }
 
 fn sha256_of(path: &Path) -> Result<String, String> {
-    let bytes = std::fs::read(path).map_err(|_| "无法读取下载的模型文件。".to_string())?;
-    Ok(format!("{:x}", Sha256::digest(bytes)))
+    // Stream in chunks: a malformed registry entry must not be able to make
+    // verification load an arbitrarily large file into memory.
+    let mut file = std::fs::File::open(path).map_err(|_| "无法读取下载的模型文件。".to_string())?;
+    let mut hasher = Sha256::new();
+    let mut buffer = [0u8; 64 * 1024];
+    loop {
+        let count = file.read(&mut buffer).map_err(|_| "无法读取下载的模型文件。".to_string())?;
+        if count == 0 {
+            break;
+        }
+        hasher.update(&buffer[..count]);
+    }
+    Ok(format!("{:x}", hasher.finalize()))
+}
+
+/// A registry `file` entry must be a plain file name. Anything containing a
+/// path separator, a parent reference or a drive/absolute prefix is rejected
+/// so a malformed registry cannot write outside the model directory. The
+/// model directory itself may be reached through a symlink; only the entry
+/// name is constrained.
+fn model_file_name(file: &str) -> Result<&str, String> {
+    let path = Path::new(file);
+    let is_plain = !file.is_empty()
+        && !file.contains(['/', '\\'])
+        && path.file_name().map(|name| name == file).unwrap_or(false)
+        && path.components().count() == 1;
+    if is_plain {
+        Ok(file)
+    } else {
+        Err("模型清单包含非法文件名，已停止下载。".to_string())
+    }
+}
+
+/// Bounded model download: a generous overall timeout and a size cap derived
+/// from the registry byte count (plus slack), so a hung or endless response
+/// cannot fill the disk while waiting for the user to cancel.
+fn model_download_command(part_path: &Path, url: &str, total: u64) -> Command {
+    let max_filesize = total.saturating_add(1024 * 1024).to_string();
+    let mut command = Command::new("curl");
+    command.args([
+        "--location",
+        "--fail",
+        "--silent",
+        "--show-error",
+        "--max-time",
+        "1800",
+        "--max-filesize",
+        &max_filesize,
+        "--continue-at",
+        "-",
+        "--output",
+        &part_path.to_string_lossy(),
+        url,
+    ]);
+    command
 }
 
 fn model_registry(python: &Path, package_parent: &Path, site_dir: &Path) -> Result<Vec<serde_json::Value>, String> {
@@ -129,7 +202,7 @@ fn run_pip(state: &Arc<OcrSetupState>, python: &Path, site_dir: &Path) -> Result
     });
     let mut command = Command::new(python);
     command
-        .args(["-m", "pip", "install", "--target", &site_dir.to_string_lossy(), "--upgrade", "--no-warn-script-location", "--disable-pip-version-check", "--progress-bar", "off"])
+        .args(["-m", "pip", "install", "--target", &site_dir.to_string_lossy(), "--no-warn-script-location", "--disable-pip-version-check", "--progress-bar", "off"])
         .args(PIP_PACKAGES)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
@@ -219,6 +292,10 @@ fn download_model(state: &Arc<OcrSetupState>, model: &serde_json::Value, model_d
     let url = string_field(model, "url");
     let expected_sha = string_field(model, "sha256");
     let total = model.get("bytes").and_then(|value| value.as_u64()).unwrap_or(0);
+    let file = model_file_name(&file)?.to_string();
+    if total == 0 || expected_sha.is_empty() {
+        return Err("模型清单缺少大小或校验值，已停止下载。".to_string());
+    }
     let final_path = model_dir.join(&file);
     let part_path = model_dir.join(format!("{file}.part"));
     if final_path.is_file() && sha256_of(&final_path).ok().as_deref() == Some(expected_sha.as_str()) {
@@ -233,9 +310,13 @@ fn download_model(state: &Arc<OcrSetupState>, model: &serde_json::Value, model_d
         item.status = "running".into();
         item.received = part_path.metadata().map(|meta| meta.len()).unwrap_or(0);
     });
-    let mut command = Command::new("curl");
+    // A partial file larger than the registry size can never verify; drop it
+    // instead of resuming into the size cap forever.
+    if part_path.metadata().map(|meta| meta.len()).unwrap_or(0) > total {
+        let _ = std::fs::remove_file(&part_path);
+    }
+    let mut command = model_download_command(&part_path, &url, total);
     command
-        .args(["--location", "--fail", "--silent", "--show-error", "--continue-at", "-", "--output", &part_path.to_string_lossy(), &url])
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::piped());
@@ -453,5 +534,55 @@ mod tests {
 
         let idle = serde_json::to_value(SetupSnapshot::idle()).unwrap();
         assert!(idle.get("environment").is_none(), "idle snapshot must omit environment");
+    }
+}
+
+#[cfg(test)]
+mod supply_chain_tests {
+    use super::*;
+
+    #[test]
+    fn pip_packages_are_exactly_pinned() {
+        for package in PIP_PACKAGES {
+            let requirement = package.split(';').next().unwrap().trim();
+            assert!(requirement.contains("=="), "直接依赖必须精确锁定: {package}");
+            assert!(!requirement.contains(">=") && !requirement.contains('<'), "不得保留范围版本: {package}");
+        }
+        assert!(PIP_PACKAGES.iter().any(|package| package.starts_with("rapidocr==3.9.2")));
+        assert!(PIP_PACKAGES.iter().any(|package| package.starts_with("onnxruntime==1.32.0")));
+        assert!(PIP_PACKAGES.iter().any(|package| package.starts_with("pymupdf==1.28.2")));
+        assert!(PIP_PACKAGES.iter().any(|package| package.starts_with("pillow==13.0.0")));
+    }
+
+    #[test]
+    fn model_file_name_accepts_only_plain_names() {
+        assert_eq!(model_file_name("PP-OCRv6_det_small.onnx").unwrap(), "PP-OCRv6_det_small.onnx");
+        for bad in ["", "../evil.onnx", "sub/model.onnx", "/abs/model.onnx", "..", ".", "a\\b.onnx"] {
+            assert!(model_file_name(bad).is_err(), "应拒绝: {bad:?}");
+        }
+    }
+
+    #[test]
+    fn sha256_streams_and_matches_known_digest() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("model.onnx");
+        // Larger than the 64 KiB read buffer so multiple chunks are hashed.
+        let bytes = vec![0x5au8; 200_000];
+        std::fs::write(&path, &bytes).unwrap();
+        assert_eq!(sha256_of(&path).unwrap(), format!("{:x}", Sha256::digest(&bytes)));
+        std::fs::write(&path, b"abc").unwrap();
+        assert_eq!(
+            sha256_of(&path).unwrap(),
+            "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+        );
+    }
+
+    #[test]
+    fn model_download_is_bounded_by_registry_size() {
+        let command = model_download_command(Path::new("/tmp/model.onnx.part"), "https://example.test/model.onnx", 20_000_000);
+        let args: Vec<String> = command.get_args().map(|arg| arg.to_string_lossy().into_owned()).collect();
+        assert!(args.windows(2).any(|pair| pair == ["--max-time", "1800"]), "{args:?}");
+        assert!(args.windows(2).any(|pair| pair == ["--max-filesize", "21048576"]), "{args:?}");
+        assert!(args.windows(2).any(|pair| pair == ["--continue-at", "-"]), "断点续传保留: {args:?}");
     }
 }
