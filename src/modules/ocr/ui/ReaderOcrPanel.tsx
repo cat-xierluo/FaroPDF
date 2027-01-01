@@ -186,7 +186,7 @@ export default function ReaderOcrPanel({ reader, settings, onOpen, onClose, onSe
       // paused/failed setup so the user can continue from the last downloaded byte.
       const next = await setupController.current.poll().catch(() => null);
       if (cancelled) return;
-      if (next && next.status !== "idle") setSetup(next);
+      if (next && typeof next.status === "string" && next.status !== "idle") setSetup(next);
       // 已完成的后台安装带有宿主确认的环境，直接采用；否则重新核验。
       if (!(next?.status === "done" && adoptEnvironment(next.environment))) void refreshEnvironment();
     })();
@@ -386,7 +386,7 @@ export default function ReaderOcrPanel({ reader, settings, onOpen, onClose, onSe
     {provider && !cloud && !provider.enabled && <p role="status">请在 OCR 服务设置中选择本机 RapidOCR。</p>}
     {provider && isLocalProvider(provider) && <p role="status">{runtimeReady ? "本机 OCR 环境已就绪。" : "本机 OCR 环境尚未确认就绪。"}<button type="button" disabled={Boolean(active)} onClick={() => void refreshEnvironment()}>重新检查</button></p>}
     {cloud ? <p>联网服务使用其自身的语言配置。</p> : provider && isLocalProvider(provider) && <p>本机 RapidOCR 使用内置中英文模型，识别前自动校正页面方向与轻微倾斜；已有文字层的页面会跳过，全程不离本机。</p>}
-    {provider && isLocalProvider(provider) && environment && !environment.ready && <OcrSetupCard environment={environment} setup={setup} onStart={() => void startSetup()} onCancel={() => { void setupController.current.cancel().then(setSetup); }} />}
+    {provider && isLocalProvider(provider) && environment && (!environment.ready || (setup && setup.status !== "idle" && setup.status !== "done")) && <OcrSetupCard environment={environment} setup={setup} onStart={() => void startSetup()} onCancel={() => { void setupController.current.cancel().then(setSetup); }} />}
     <label>识别页码<input value={range} disabled={Boolean(active) || cloud} onChange={(e) => setRange(e.currentTarget.value)} placeholder="留空为全部，例如 1,3-5" /></label>
     {cloud && <p role="status">联网识别总是上传整份文档。只需部分页面时，请先在「页面整理」中提取所选页另存，再对副本识别。</p>}
     {!rangeValid && <p role="alert">请输入文档内的页码或区间，例如 1,3-5。</p>}
