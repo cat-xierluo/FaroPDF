@@ -26,7 +26,8 @@
  *     / .toolbarForms / .toolbarEdit / .toolbarSignAndWatermark 等断言。
  */
 import { execFile } from "node:child_process";
-import { access, constants, readFile } from "node:fs/promises";
+import { access, constants, mkdtemp, readFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { degrees, PDFDict, PDFDocument, PDFName } from "pdf-lib";
 import { createServer } from "node:net";
 import { spawn, type ChildProcess } from "node:child_process";
@@ -495,7 +496,8 @@ describe.skipIf(!RUN_SURFACE_GATE)("单文档阅读路径 · 构建产物", () =
       await showTool(/扫描与 OCR/);
       await page.getByRole("complementary",{name:"扫描与 OCR"}).getByRole("button",{name:"OCR 服务设置"}).click();
       await page.getByRole("tabpanel",{name:"OCR 服务"}).waitFor();
-      await page.getByLabel("PaddleOCR API Key 引用").waitFor();
+      await page.getByRole("radio", { name: "PaddleOCR" }).check();
+      await page.getByLabel("PaddleOCR API Key 引用（可选）").waitFor();
     } finally { await page.close(); }
   }, 90_000);
 
@@ -1049,6 +1051,280 @@ describe.skipIf(!RUN_SURFACE_GATE)("单文档阅读路径 · 构建产物", () =
       await page.close();
     }
   }, 90_000);
+
+  // ISS-UX-17: actual Chromium computed colors, not jsdom or token-only assertions.
+  test.each(["light", "dark"])("设置按钮的 %s 主题文字、边框和键盘焦点对比度", async (theme) => {
+    const page = await browser!.newPage({ viewport: { width: 1280, height: 820 } });
+    try {
+      // Synthetic settings and local IPC only: never check for updates or persist credentials.
+      await page.addInitScript((themePreference) => {
+        let saved: unknown = {
+          themePreference, showReleaseLog: false, autoUpdateCheck: false,
+          recentFiles: [{ name: "example.pdf", path: "/fixtures/example.pdf", lastOpenedAt: "2026-06-01T00:00:00.000Z" }],
+        };
+        Object.assign(window, {
+          __TAURI_INTERNALS__: {
+            transformCallback: () => 1,
+            invoke: async (command: string, args: Record<string, unknown>) => {
+              if (command.startsWith("plugin:event|")) return 1;
+              if (command === "read_app_settings") return saved;
+              if (command === "write_app_settings") return (saved = args.settings);
+              throw new Error("unexpected fixture IPC");
+            },
+          },
+          __TAURI_EVENT_PLUGIN_INTERNALS__: { unregisterListener() {} },
+        });
+      }, theme);
+      await page.route("**/*", route => route.request().url().startsWith(previewUrl) ? route.continue() : route.abort());
+      await page.goto(previewUrl);
+      await page.getByTestId("welcome-recent-tile").first().waitFor();
+      await page.getByRole("button", { name: "设置", exact: true }).click();
+      const dialog = page.getByRole("dialog");
+      async function measure(section: string, state: string) {
+        const rows = await dialog.locator(".settings-overlay__panel button:visible").evaluateAll(buttons => {
+          // Use Chromium's canvas color parsing for computed colors, including color-mix.
+          const canvas = document.createElement("canvas");
+          canvas.width = canvas.height = 1;
+          const ctx = canvas.getContext("2d")!;
+          type RGB = number[];
+          function rgba(value: string): RGB {
+            ctx.clearRect(0, 0, 1, 1);
+            ctx.fillStyle = "transparent";
+            ctx.fillStyle = value;
+            ctx.fillRect(0, 0, 1, 1);
+            return Array.from(ctx.getImageData(0, 0, 1, 1).data);
+          }
+          function blend(front: RGB, back: RGB): RGB {
+            const alpha = front[3] / 255;
+            return [0, 1, 2].map(i => front[i] * alpha + back[i] * (1 - alpha)).concat(255);
+          }
+          function background(node: Element | null): RGB {
+            if (!node) return [255, 255, 255, 255];
+            return blend(rgba(getComputedStyle(node).backgroundColor), background(node.parentElement));
+          }
+          function luminance(color: RGB) {
+            return color.slice(0, 3).map(v => v / 255).map(v => v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)
+              .reduce((sum, v, i) => sum + v * [0.2126, 0.7152, 0.0722][i], 0);
+          }
+          function contrast(a: RGB, b: RGB) {
+            const x = luminance(a), y = luminance(b);
+            return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05);
+          }
+          return buttons.map(node => {
+            const el = node as HTMLButtonElement;
+            const css = getComputedStyle(el);
+            const bg = background(el);
+            const parent = background(el.parentElement);
+            const textNodes = [el, ...el.querySelectorAll("span")].filter(child => child.textContent?.trim());
+            const textRatio = Math.min(...(textNodes.length ? textNodes : [el]).map(child => contrast(blend(rgba(getComputedStyle(child).color), bg), bg)));
+            const flatTab = el.getAttribute("role") === "tab";
+            return {
+              label: el.getAttribute("aria-label") || el.textContent?.trim(),
+              textRatio, disabled: el.disabled, cursor: css.cursor, borderStyle: css.borderTopStyle,
+              borderRatio: flatTab ? null : contrast(blend(rgba(css.borderTopColor), parent), parent),
+              focus: el.matches(":focus-visible"), outlineStyle: css.outlineStyle,
+              outlineWidth: parseFloat(css.outlineWidth), outlineRatio: contrast(blend(rgba(css.outlineColor), parent), parent),
+            };
+          });
+        });
+        expect(rows.length).toBeGreaterThan(5);
+        if (state === "default") console.log(`[settings contrast] ${theme}/${section}`, rows);
+        for (const row of rows) {
+          expect(row.textRatio, `${theme}/${section}/${state}/${row.label} text`).toBeGreaterThanOrEqual(4.5);
+          if (row.borderRatio !== null) expect(row.borderRatio, `${theme}/${section}/${state}/${row.label} border`).toBeGreaterThanOrEqual(3);
+          if (row.disabled) {
+            expect(row.cursor).toBe("not-allowed");
+            expect(row.borderStyle).toBe("dashed");
+          }
+          if (row.focus) {
+            expect(row.outlineStyle).toBe("solid");
+            expect(row.outlineWidth).toBeGreaterThanOrEqual(2);
+            expect(row.outlineRatio).toBeGreaterThanOrEqual(3);
+          }
+        }
+      }
+      for (const section of ["常规", "阅读", "OCR 服务", "快捷键", "关于"]) {
+        await dialog.getByRole("tab", { name: section, exact: true }).click();
+        await dialog.getByRole("tabpanel", { name: section }).locator(".settings-section").waitFor();
+        if (section === "常规") await dialog.locator(".settings-recent__open").waitFor();
+        if (section === "OCR 服务") {
+          await dialog.getByRole("radio", { name: "PaddleOCR" }).check();
+          await dialog.getByRole("button", { name: "保存到钥匙串" }).first().waitFor();
+          expect(await dialog.getByRole("button", { name: "保存到钥匙串" }).first().isDisabled()).toBe(true);
+        }
+        if (section === "关于") await dialog.getByTestId("about-check-update").waitFor();
+        await page.mouse.move(0, 0);
+        await measure(section, "default");
+        const buttons = dialog.locator(".settings-overlay__panel button:visible:enabled");
+        const count = await buttons.count();
+        for (let index = 0; index < count; index++) {
+          await buttons.nth(index).hover();
+          await measure(section, `hover-${index}`);
+        }
+        const close = dialog.getByRole("button", { name: "关闭设置" });
+        // Hold a real action down, then release over the noninteractive title to avoid closing.
+        await close.hover();
+        await page.mouse.down();
+        try {
+          expect(await close.evaluate(node => node.matches(":active"))).toBe(true);
+          await measure(section, "pressed");
+        } finally {
+          await dialog.locator(".settings-overlay__title").hover();
+          await page.mouse.up();
+        }
+        await page.mouse.move(0, 0);
+        await close.focus();
+        const seen = new Set<number>();
+        for (let index = 0; index < 100 && seen.size < count; index++) {
+          await page.keyboard.press("Tab");
+          const focused = await buttons.evaluateAll(nodes => nodes.findIndex(node => node === document.activeElement));
+          if (focused !== -1) {
+            expect(await buttons.nth(focused).evaluate(node => node.matches(":focus-visible"))).toBe(true);
+            seen.add(focused);
+            await measure(section, `keyboard-${focused}`);
+          }
+        }
+        expect(seen.size).toBe(count);
+      }
+    } finally {
+      await page.close();
+    }
+  }, 120_000);
+
+  // ISS-UX-14: bound the panel, verify selection persistence and capture real screenshots.
+  test.each([{ width: 1280, height: 820 }, { width: 960, height: 640 }])("设置内容自适应尺寸与独立滚动 $width×$height", async (viewport) => {
+    const page = await browser!.newPage({ viewport });
+    try {
+      await page.addInitScript(() => {
+        let saved: unknown = {
+          themePreference: "light", autoUpdateCheck: false, showReleaseLog: false,
+          recentFiles: [{ name: "example.pdf", path: "/fixtures/example.pdf", lastOpenedAt: "2026-06-01T00:00:00.000Z" }],
+        };
+        Object.assign(window, {
+          __TAURI_INTERNALS__: {
+            transformCallback: () => 1,
+            invoke: async (command: string, args: Record<string, unknown>) => {
+              if (command.startsWith("plugin:event|")) return 1;
+              if (command === "read_app_settings") return saved;
+              if (command === "write_app_settings") return (saved = args.settings);
+              throw new Error("unexpected fixture IPC");
+            },
+          },
+          __TAURI_EVENT_PLUGIN_INTERNALS__: { unregisterListener() {} },
+        });
+      });
+      await page.route("**/*", route => route.request().url().startsWith(previewUrl) ? route.continue() : route.abort());
+      await page.goto(previewUrl);
+      await page.getByTestId("welcome-recent-tile").first().waitFor();
+      const settings = page.getByRole("button", { name: "设置", exact: true });
+      await settings.click();
+      const dialog = page.getByRole("dialog");
+      const panel = dialog.getByTestId("settings-panel");
+      const directory = await mkdtemp(resolve(tmpdir(), "faropdf-settings-layout-"));
+      const heights: Record<string, number> = {};
+      for (const section of ["常规", "阅读", "OCR 服务", "快捷键", "关于"]) {
+        await dialog.getByRole("tab", { name: section, exact: true }).click();
+        const content = dialog.getByRole("tabpanel", { name: section });
+        await content.locator(".settings-section").waitFor();
+        const bounds = await panel.boundingBox();
+        const header = await panel.locator(".settings-overlay__header").boundingBox();
+        const nav = await panel.getByRole("tablist").boundingBox();
+        const body = await content.boundingBox();
+        expect(bounds).not.toBeNull(); expect(header).not.toBeNull(); expect(nav).not.toBeNull(); expect(body).not.toBeNull();
+        expect(bounds!.width).toBeGreaterThanOrEqual(720); expect(bounds!.width).toBeLessThanOrEqual(760);
+        expect(bounds!.height).toBeLessThanOrEqual(Math.min(720, viewport.height - 32) + 1);
+        expect(bounds!.x).toBeGreaterThanOrEqual(0); expect(bounds!.y).toBeGreaterThanOrEqual(0);
+        expect(bounds!.x + bounds!.width).toBeLessThanOrEqual(viewport.width + 1);
+        expect(bounds!.y + bounds!.height).toBeLessThanOrEqual(viewport.height + 1);
+        expect(header!.y + header!.height).toBeLessThanOrEqual(body!.y + 1);
+        expect(nav!.x + nav!.width).toBeLessThanOrEqual(body!.x + 1);
+        expect(body!.width).toBeGreaterThan(450);
+        const metrics = await content.evaluate((el) => ({
+          clientWidth: el.clientWidth, scrollWidth: el.scrollWidth, scrollHeight: el.scrollHeight,
+          clientHeight: el.clientHeight, scrollTop: el.scrollTop,
+          title: getComputedStyle(el.querySelector(".settings-section__title")!).fontSize,
+          hint: getComputedStyle(el.querySelector(".settings-section__hint")!).fontSize,
+          controls: Array.from(el.querySelectorAll(".settings-field input:not([type=checkbox]), .settings-field select"), node => node.getBoundingClientRect().height).filter(height => height > 0),
+          actions: Array.from(el.querySelectorAll(".settings-action-button"), node => node.getBoundingClientRect().height).filter(height => height > 0),
+        }));
+        expect(metrics.scrollWidth).toBeLessThanOrEqual(metrics.clientWidth + 1);
+        expect(metrics.scrollTop).toBe(0);
+        expect(metrics.title).toBe("16px"); expect(metrics.hint).toBe("12px");
+        for (const height of metrics.controls) expect(height).toBeCloseTo(34, 0);
+        for (const height of metrics.actions) expect(height).toBeGreaterThanOrEqual(34);
+        heights[section] = bounds!.height;
+        if (section === "常规" || section === "OCR 服务") {
+          const screenshot = resolve(directory, `settings-${section === "常规" ? "general" : "ocr"}-${viewport.width}x${viewport.height}.png`);
+          await panel.screenshot({ path: screenshot, animations: "disabled" });
+          console.log("[settings layout screenshot]", screenshot);
+        }
+        if (section === "OCR 服务") {
+          const engines = content.getByRole("radio");
+          expect(await engines.count()).toBe(3);
+          expect(await content.getByRole("radio", { name: "RapidOCR（本机）" }).isChecked()).toBe(true);
+          expect(await content.locator("details").evaluate(el => (el as HTMLDetailsElement).open)).toBe(false);
+          const localConfig = await content.getByLabel("本机环境状态").boundingBox();
+          const localBody = await content.boundingBox();
+          expect(localConfig).not.toBeNull();
+          expect(localConfig!.y).toBeGreaterThanOrEqual(localBody!.y - 1);
+          expect(localConfig!.y + localConfig!.height).toBeLessThanOrEqual(localBody!.y + localBody!.height + 1);
+          for (const engine of ["PaddleOCR", "MinerU"]) {
+            await content.getByRole("radio", { name: engine }).check();
+            await content.getByRole("region", { name: `${engine} 配置` }).waitFor();
+            const bodyBounds = await content.boundingBox();
+            const currentConfig = content.getByRole("region", { name: `${engine} 配置` });
+            const majorControls = [content.locator(".settings-ocr-engines"), currentConfig.getByLabel(`${engine} 服务地址`),
+              currentConfig.getByLabel(`${engine} API Key（存入钥匙串）`), currentConfig.getByRole("button", { name: "保存服务配置" })];
+            for (const locator of majorControls) {
+              const rect = await locator.boundingBox();
+              expect(rect).not.toBeNull();
+              expect(rect!.y).toBeGreaterThanOrEqual(bodyBounds!.y - 1);
+              expect(rect!.y + rect!.height).toBeLessThanOrEqual(bodyBounds!.y + bodyBounds!.height + 1);
+            }
+            expect(await content.evaluate(el => el.scrollTop)).toBe(0);
+            await expect.poll(async () => page.evaluate(async () => {
+              const host = (window as unknown as { __TAURI_INTERNALS__: { invoke: (command: string) => Promise<{defaultOcrProviderId: string; ocrProviders: Array<{id: string; enabled: boolean}>}> } }).__TAURI_INTERNALS__;
+              const settings = await host.invoke("read_app_settings");
+              return { id: settings.defaultOcrProviderId, enabled: settings.ocrProviders.find(p => p.id === settings.defaultOcrProviderId)?.enabled };
+            })).toEqual({ id: engine.toLowerCase(), enabled: false });
+            const screenshot = resolve(directory, `settings-ocr-${engine.toLowerCase()}-${viewport.width}x${viewport.height}.png`);
+            await panel.screenshot({ path: screenshot, animations: "disabled" });
+            console.log("[settings OCR screenshot]", screenshot);
+          }
+          await content.getByRole("radio", { name: "RapidOCR（本机）" }).check();
+        }
+        if (section === "快捷键") {
+          expect(metrics.scrollHeight).toBeGreaterThan(metrics.clientHeight);
+          await content.focus();
+          await page.keyboard.press("PageDown");
+          await page.waitForFunction(() => document.querySelector('.settings-overlay__content')!.scrollTop > 0);
+          const moved = await content.evaluate(el => el.scrollTop);
+          expect(moved).toBeGreaterThan(0);
+          expect(await panel.locator(".settings-overlay__header").boundingBox()).toEqual(header);
+          await page.keyboard.press("Tab");
+          expect(await dialog.getByRole("button", { name: "关闭设置" }).evaluate(el => el === document.activeElement)).toBe(true);
+        }
+      }
+      // A short section should not be a fixed-height shell like the original 720px panel.
+      expect(heights["阅读"]).toBeLessThan(heights["快捷键"]);
+      // Resize the open portal; the app minimum width is unchanged, so don't depend on the outer toolbar at 720px.
+      await page.setViewportSize({ width: 720, height: 640 });
+      const compact = dialog.getByTestId("settings-panel");
+      await compact.locator(".settings-overlay__topnav").waitFor();
+      const compactHeader = await compact.locator(".settings-overlay__header").boundingBox();
+      const compactNav = await compact.getByRole("tablist").boundingBox();
+      const compactBody = await compact.getByRole("tabpanel").boundingBox();
+      expect(compactHeader!.y + compactHeader!.height).toBeLessThanOrEqual(compactNav!.y + 1);
+      expect(compactNav!.y + compactNav!.height).toBeLessThanOrEqual(compactBody!.y + 1);
+      await page.setViewportSize(viewport);
+      await compact.locator(".settings-overlay__nav").waitFor();
+      await page.keyboard.press("Escape");
+      await dialog.waitFor({ state: "detached" });
+      expect(await settings.evaluate(el => el === document.activeElement)).toBe(true);
+    } finally {
+      await page.close();
+    }
+  }, 120_000);
 
   test("目录与内部链接可返回，旋转缩放后仍对齐，书签重开可用且不串卷", async () => {
     const bytes = await createReadingSample();

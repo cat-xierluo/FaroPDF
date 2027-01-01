@@ -53,6 +53,7 @@ describe("AboutSection", () => {
     render(<AboutSection settings={createDefaultAppSettings()} onChange={() => undefined} />);
 
     expect(screen.getByText("FaroPDF").tagName).toMatch(/H3/);
+    expect(screen.getByTestId("about-check-update")).toHaveClass("settings-action-button");
     expect(screen.getByText(/^0\./)).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "官网" })).toHaveAttribute(
       "href",
@@ -165,6 +166,7 @@ describe("AboutSection", () => {
 
     await waitFor(() => {
       expect(screen.getByTestId("about-install-update")).toBeInTheDocument();
+      expect(screen.getByTestId("about-install-update")).toHaveClass("settings-action-button");
     });
     expect(screen.getByText(/0\.1\.0 升级到 0\.2\.0/)).toBeInTheDocument();
   });

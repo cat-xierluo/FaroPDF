@@ -128,10 +128,10 @@ describe("SettingsPanel", () => {
     settings.ocrProviders = settings.ocrProviders.map((p) =>
       p.id === "paddleocr" ? { ...p, enabled: true, apiKeyRef: "paddle-secret-123456" } : p,
     );
-    const safeSettings = exportSafeAppSettings(settings);
+    const safeSettings = exportSafeAppSettings({ ...settings, defaultOcrProviderId: "paddleocr" });
     const { unmount } = renderPanel({ settings: safeSettings });
     await userEvent.setup().click(screen.getByRole("tab", { name: "OCR 服务" }));
-    expect(await screen.findByLabelText("PaddleOCR API Key 引用")).toHaveValue("");
+    expect(await screen.findByLabelText("PaddleOCR API Key 引用（可选）")).toHaveValue("");
     unmount();
   });
 
@@ -163,6 +163,47 @@ describe("SettingsPanel", () => {
     unmount();
   });
 
+  test("read-only shortcuts panel remains keyboard-scrollable and in the focus loop", async () => {
+    const user = userEvent.setup();
+    const { unmount } = renderPanel();
+    const shortcutTab = screen.getByRole("tab", { name: "快捷键" });
+    await user.click(shortcutTab);
+    const content = screen.getByRole("tabpanel", { name: "快捷键" });
+    await within(content).findByRole("heading", { name: "快捷键" });
+    expect(content).toHaveAttribute("tabindex", "0");
+    content.focus();
+    expect(content).toHaveFocus();
+    await user.tab();
+    expect(screen.getByRole("button", { name: "关闭设置" })).toHaveFocus();
+    await user.tab({ shift: true });
+    expect(content).toHaveFocus();
+    unmount();
+  });
+
+  test("narrow settings uses the top tab row with the same keyboard destinations", async () => {
+    const user = userEvent.setup();
+    const original = window.matchMedia;
+    const media = vi.fn((query: string) => ({
+      matches: true, media: query, onchange: null,
+      addEventListener: vi.fn(), removeEventListener: vi.fn(),
+      addListener: vi.fn(), removeListener: vi.fn(), dispatchEvent: vi.fn(() => true),
+    }));
+    window.matchMedia = media;
+    try {
+      const { unmount } = renderPanel();
+      expect(screen.getByTestId("settings-panel")).toHaveAttribute("data-view", "narrow");
+      const nav = screen.getByRole("tablist", { name: "设置分类（顶部 tab）" });
+      expect(within(nav).getAllByRole("tab")).toHaveLength(5);
+      await user.click(within(nav).getByRole("tab", { name: "快捷键" }));
+      const content = screen.getByRole("tabpanel", { name: "快捷键" });
+      await within(content).findByRole("heading", { name: "快捷键" });
+      expect(content).toHaveAttribute("tabindex", "0");
+      unmount();
+    } finally {
+      window.matchMedia = original;
+    }
+  });
+
   test("lazy reader section loads on demand", async () => {
     const user = userEvent.setup();
     const { unmount } = renderPanel();
@@ -176,7 +217,20 @@ describe("SettingsPanel", () => {
   test("direct initialSection=ocr opens the OCR settings", async () => {
     const { unmount } = renderPanel({ initialSection: "ocr" });
     expect(screen.getByRole("tabpanel", { name: "OCR 服务" })).toBeInTheDocument();
-    expect(await screen.findByLabelText("默认 OCR 后端")).toBeInTheDocument();
+    expect(await screen.findByRole("radio", { name: "RapidOCR（本机）" })).toBeInTheDocument();
+    unmount();
+  });
+
+  test("collapsed OCR advanced controls do not trap keyboard focus", async () => {
+    const { unmount } = renderPanel({ initialSection: "ocr" });
+    const summary = await screen.findByText("高级配置");
+    expect(summary.closest("details")).not.toHaveAttribute("open");
+    summary.focus();
+    expect(summary).toHaveFocus();
+    fireEvent.keyDown(window, { key: "Tab" });
+    expect(screen.getByRole("button", { name: "关闭设置" })).toHaveFocus();
+    fireEvent.keyDown(window, { key: "Tab", shiftKey: true });
+    expect(summary).toHaveFocus();
     unmount();
   });
 });

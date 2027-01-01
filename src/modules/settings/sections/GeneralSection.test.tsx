@@ -91,6 +91,24 @@ describe("GeneralSection", () => {
     expect(lastCleared?.defaultSaveDirectory).toBeUndefined();
   });
 
+  test("recent-file actions share the settings button baseline", async () => {
+    const user = userEvent.setup();
+    const settings = createDefaultAppSettings();
+    const file = { path: "/fixtures/example.pdf", name: "example.pdf", lastOpenedAt: "2026-06-04" };
+    settings.recentFiles = [file];
+    const actions = { openRecent: vi.fn(), removeRecent: vi.fn(), clearRecent: vi.fn() };
+    const { container } = render(<GeneralSection settings={settings} onChange={() => undefined} readerActions={actions} />);
+    const buttons = [...container.querySelectorAll<HTMLButtonElement>(".settings-recent button")];
+    expect(buttons).toHaveLength(3);
+    for (const button of buttons) expect(button).toHaveClass("settings-action-button");
+    await user.click(buttons[1]);
+    expect(actions.openRecent).toHaveBeenCalledWith(file);
+    await user.click(buttons[2]);
+    expect(actions.removeRecent).toHaveBeenCalledWith(file);
+    await user.click(buttons[0]);
+    expect(actions.clearRecent).toHaveBeenCalledOnce();
+  });
+
   test("lists recent files when present", () => {
     const settings = createDefaultAppSettings();
     settings.recentFiles = [

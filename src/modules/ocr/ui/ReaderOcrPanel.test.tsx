@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, test, vi } from "vitest";
 import { createDefaultAppSettings } from "../../../shared/settings/defaults";
 import type { ReaderController } from "../../reader/useReaderController";
@@ -9,9 +9,11 @@ vi.mock("@tauri-apps/api/core", () => ({ invoke }));
 const reader = { state: { status: "ready", document: { documentId: "doc", path: "/tmp/synthetic.pdf", name: "synthetic.pdf", pageCount: 3 } } } as unknown as ReaderController;
 const settings = createDefaultAppSettings();
 const onOpen = vi.fn();
+const hostReady = { python: "/fixture/python3", python_source: "fixture", model_dir: "/fixture/models", pip_available: true, deps_ok: true, missing_dependencies: [], models: [], models_ok: true, ready: true };
 const stored = (patch: Record<string, unknown> = {}) => ({ id: "job-1", inputPath: "/tmp/synthetic.pdf", outputPath: "/tmp/result.pdf", backend: "rapidocr", providerId: "rapidocr", status: "completed", outputStrategy: "new-layered-pdf", progress: { stage: "completed", completedPages: 1, totalPages: 1 }, qualityCheck: { enabled: false, samplePages: [], keywords: [] }, createdAt: "2026-01-01", updatedAt: "2026-01-01", ...patch });
 
-beforeEach(() => { invoke.mockReset(); onOpen.mockReset(); invoke.mockImplementation(async (command: string) => { if (command === "list_ocr_jobs" || command === "list_scan_preprocess_jobs") return []; throw new Error("unexpected command"); }); });
+beforeEach(() => { invoke.mockReset(); onOpen.mockReset(); invoke.mockImplementation(async (command: string) => { if (command === "read_app_settings") return {};
+      if (command === "ocr_setup_status") return hostReady; if (command === "list_ocr_jobs" || command === "list_scan_preprocess_jobs") return []; throw new Error("unexpected command"); }); });
 function mount() { return render(<ReaderOcrPanel reader={reader} settings={settings} onOpen={onOpen} onClose={vi.fn()} onSettings={vi.fn()} />); }
 async function ready() { await waitFor(() => expect(screen.getByRole("button", { name: "开始本地识别" })).toBeEnabled()); }
 
@@ -19,6 +21,8 @@ describe("ReaderOcrPanel", () => {
   test("submits local bridge with selected pages and opens completed copy", async () => {
     invoke.mockImplementation(async (command: string) => {
       if (command === "list_ocr_jobs" || command === "list_scan_preprocess_jobs") return [];
+      if (command === "read_app_settings") return {};
+      if (command === "ocr_setup_status") return hostReady;
       if (command === "start_ocr_job") return { id: "job-1", status: "completed", outputPath: "/tmp/result.pdf" };
       throw new Error("unexpected command");
     });
@@ -53,6 +57,7 @@ describe("ReaderOcrPanel", () => {
     });
     const configured = { ...settings, ocrProviders: settings.ocrProviders.map((p) => p.id === "paddleocr" ? { ...p, enabled: true, endpoint: "https://ocr.example.test/", apiKeyRef: "keychain:paddleocr:configured" } : p) };
     render(<ReaderOcrPanel reader={reader} settings={configured} onOpen={onOpen} onClose={vi.fn()} onSettings={vi.fn()} />);
+    await waitFor(() => expect(screen.getByLabelText("识别服务")).toBeEnabled());
     fireEvent.change(screen.getByLabelText("识别服务"), { target: { value: "paddleocr" } });
     fireEvent.change(screen.getByLabelText("输出新文件路径"), { target: { value: "/tmp/result.pdf" } });
     const upload = screen.getByRole("button", { name: "上传整份 PDF 并识别" });
@@ -98,6 +103,7 @@ describe("ReaderOcrPanel", () => {
     let environment: unknown = { python: "/opt/homebrew/bin/python3", python_source: "Homebrew", model_dir: "/data/ocr/models", pip_available: true, deps_ok: false, missing_dependencies: ["rapidocr"], models: [model("det", "文字检测模型", 9_929_594), model("rec", "文字识别模型（中英文）", 21_234_383), model("cls", "方向分类模型", 585_532)], models_ok: false, ready: false };
     let progress: unknown = { status: "idle", stage: "", title: "", detail: "", received: 0, total: 0, items: [], error: null };
     invoke.mockImplementation(async (command: string) => {
+      if (command === "read_app_settings") return {};
       if (command === "ocr_setup_status") return environment;
       if (command === "ocr_setup_start") { progress = { status: "running", stage: "models", title: "下载识别模型", detail: "正在下载 文字检测模型", received: 3_000_000, total: 9_929_594, items: [{ id: "deps", label: "Python 运行库", status: "done", received: 0, total: 0, error: null }, { id: "det", label: "文字检测模型", status: "running", received: 3_000_000, total: 9_929_594, error: null }], error: null }; return progress; }
       if (command === "ocr_setup_poll") {
@@ -160,6 +166,8 @@ describe("ReaderOcrPanel", () => {
   test("fails closed if either queue cannot be read and retries", async () => {
     let fail = true;
     invoke.mockImplementation(async (command: string) => {
+      if (command === "read_app_settings") return {};
+      if (command === "ocr_setup_status") return hostReady;
       if (command === "list_ocr_jobs") return [];
       if (command === "list_scan_preprocess_jobs") { if (fail) throw new Error("unavailable"); return []; }
       throw new Error("unexpected command");
@@ -175,6 +183,8 @@ describe("ReaderOcrPanel", () => {
   test("runs fixed cropping on all pages with only trim enabled", async () => {
     invoke.mockImplementation(async (command: string, args: {request?: Record<string, unknown>}) => {
       if (command === "list_ocr_jobs" || command === "list_scan_preprocess_jobs") return [];
+      if (command === "read_app_settings") return {};
+      if (command === "ocr_setup_status") return hostReady;
       if (command === "start_scan_preprocess_job") return { id: "scan", ...args.request, status: "completed", summary: { croppedPages: 3 } };
       throw new Error("unexpected command");
     });
@@ -183,5 +193,142 @@ describe("ReaderOcrPanel", () => {
     await waitFor(() => expect(invoke).toHaveBeenCalledWith("start_scan_preprocess_job", expect.objectContaining({request: expect.objectContaining({inputPath: "/tmp/synthetic.pdf", outputPath: "/tmp/synthetic-preprocessed.pdf", options: expect.objectContaining({trimBlankEdges: true, blankEdgeMarginPx: 10, deskew: false, detectOrientation: false})})})));
     fireEvent.click(await screen.findByRole("button", { name: "打开裁边副本检查" }));
     expect(onOpen).toHaveBeenCalledWith("/tmp/synthetic-preprocessed.pdf");
+  });
+
+  test("保存的未配置联网默认在首次打开时可见，禁止回退或自动处理", async () => {
+    const pending = { ...settings, defaultOcrProviderId: "paddleocr" };
+    render(<ReaderOcrPanel reader={reader} settings={pending} onOpen={onOpen} onClose={vi.fn()} onSettings={vi.fn()} />);
+    expect(screen.getByLabelText("识别服务")).toHaveValue("paddleocr");
+    expect(screen.getByRole("button", { name: "上传整份 PDF 并识别" })).toBeDisabled();
+    expect(screen.getByText(/请在 OCR 服务设置中保存有效/)).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByLabelText("识别服务")).toBeEnabled());
+    expect(invoke).not.toHaveBeenCalledWith("start_ocr_job", expect.anything());
+    expect(invoke).not.toHaveBeenCalledWith("ocr_setup_start");
+  });
+
+  test("本机状态不可读时不启动，成功重查后开放", async () => {
+    let available = false;
+    invoke.mockImplementation(async (command: string) => {
+      if (command === "read_app_settings") return {};
+      if (command === "ocr_setup_status") { if (!available) throw new Error("fixture unavailable"); return hostReady; }
+      if (command === "list_ocr_jobs" || command === "list_scan_preprocess_jobs") return [];
+      throw new Error("unexpected command");
+    });
+    mount();
+    expect(screen.getByRole("button", { name: "开始本地识别" })).toBeDisabled();
+    await waitFor(() => expect(screen.getByLabelText("识别服务")).toBeEnabled());
+    expect(invoke).not.toHaveBeenCalledWith("start_ocr_job", expect.anything());
+    available = true;
+    fireEvent.click(screen.getByRole("button", { name: "重新检查" }));
+    await ready();
+  });
+
+  test("已配置默认只展示隐私确认；手动选引擎后不被设置重读或旧确认覆盖", async () => {
+    const configured = { ...settings, defaultOcrProviderId: "paddleocr", ocrProviders: settings.ocrProviders.map(p => p.id === "paddleocr" ? { ...p, enabled: true, endpoint: "https://fixture.example.test", apiKeyRef: "env:FIXTURE_OCR" } : p) };
+    const view = render(<ReaderOcrPanel reader={reader} settings={configured} onOpen={onOpen} onClose={vi.fn()} onSettings={vi.fn()} />);
+    expect(screen.getByLabelText("识别服务")).toHaveValue("paddleocr");
+    const cloud = screen.getByRole("button", { name: "上传整份 PDF 并识别" });
+    await waitFor(() => expect(cloud).toBeEnabled());
+    fireEvent.click(cloud);
+    expect(screen.getByRole("alertdialog")).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("识别服务"), { target: { value: "rapidocr" } });
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+    view.rerender(<ReaderOcrPanel reader={reader} settings={{ ...configured, defaultOcrProviderId: "mineru" }} onOpen={onOpen} onClose={vi.fn()} onSettings={vi.fn()} />);
+    expect(screen.getByLabelText("识别服务")).toHaveValue("rapidocr");
+    expect(invoke).not.toHaveBeenCalledWith("start_ocr_job", expect.anything());
+  });
+
+  test("解释器路径改变后，较早就绪回执不能解锁新配置", async () => {
+    const replies: ((value: unknown) => void)[] = [];
+    let persisted: unknown = {};
+    invoke.mockImplementation((command: string) => {
+      if (command === "read_app_settings") return Promise.resolve(persisted);
+      if (command === "ocr_setup_status") return new Promise(resolve => replies.push(resolve));
+      if (command === "list_ocr_jobs" || command === "list_scan_preprocess_jobs") return Promise.resolve([]);
+      return Promise.reject(new Error("unexpected command"));
+    });
+    const view = mount();
+    await waitFor(() => expect(replies).toHaveLength(1));
+    persisted = { ocrPythonPath: "/fixture/changed-python" };
+    view.rerender(<ReaderOcrPanel reader={reader} settings={{ ...settings, ocrPythonPath: "/fixture/changed-python" }} onOpen={onOpen} onClose={vi.fn()} onSettings={vi.fn()} />);
+    await waitFor(() => expect(replies).toHaveLength(2));
+    await act(async () => replies[0](hostReady));
+    expect(screen.getByRole("button", { name: "开始本地识别" })).toBeDisabled();
+    await act(async () => replies[1]({ ...hostReady, python: "/fixture/changed-python" }));
+    await ready();
+  });
+
+  test("切换默认不会替换正在恢复的原任务引擎", async () => {
+    invoke.mockImplementation(async (command: string) => {
+      if (command === "list_ocr_jobs") return [stored({ backend: "mineru", providerId: "mineru", status: "running" })];
+      if (command === "list_scan_preprocess_jobs") return [];
+      throw new Error("unexpected command");
+    });
+    const view = mount();
+    await screen.findByText(/识别进行中/);
+    expect(screen.getByLabelText("识别服务")).toHaveValue("mineru");
+    expect(screen.getByLabelText("识别服务")).toBeDisabled();
+    view.rerender(<ReaderOcrPanel reader={reader} settings={{ ...settings, defaultOcrProviderId: "paddleocr" }} onOpen={onOpen} onClose={vi.fn()} onSettings={vi.fn()} />);
+    expect(screen.getByLabelText("识别服务")).toHaveValue("mineru");
+    expect(invoke).not.toHaveBeenCalledWith("start_ocr_job", expect.anything());
+  });
+
+  test("待确认上传时更新服务地址使旧确认失效", async () => {
+    const configured = { ...settings, defaultOcrProviderId: "paddleocr", ocrProviders: settings.ocrProviders.map(p => p.id === "paddleocr" ? { ...p, enabled: true, endpoint: "https://fixture.example.test", apiKeyRef: "env:FIXTURE_OCR" } : p) };
+    const view = render(<ReaderOcrPanel reader={reader} settings={configured} onOpen={onOpen} onClose={vi.fn()} onSettings={vi.fn()} />);
+    const upload = screen.getByRole("button", { name: "上传整份 PDF 并识别" });
+    await waitFor(() => expect(upload).toBeEnabled());
+    fireEvent.click(upload);
+    expect(screen.getByRole("alertdialog")).toHaveTextContent("fixture.example.test");
+    view.rerender(<ReaderOcrPanel reader={reader} settings={{ ...configured, ocrProviders: configured.ocrProviders.map(p => p.id === "paddleocr" ? { ...p, endpoint: "https://changed.example.test" } : p) }} onOpen={onOpen} onClose={vi.fn()} onSettings={vi.fn()} />);
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+    expect(invoke).not.toHaveBeenCalledWith("start_ocr_job", expect.anything());
+  });
+
+  test("乐观设置尚未落盘或宿主实际路径不同，旧就绪报告不得开放", async () => {
+    let persisted: unknown = {};
+    let reportedModel = "/fixture/models";
+    invoke.mockImplementation(async (command: string) => {
+      if (command === "read_app_settings") return persisted;
+      if (command === "ocr_setup_status") return { ...hostReady, model_dir: reportedModel };
+      if (command === "list_ocr_jobs" || command === "list_scan_preprocess_jobs") return [];
+      throw new Error("unexpected command");
+    });
+    render(<ReaderOcrPanel reader={reader} settings={{ ...settings, ocrModelDir: "/fixture/new-models" }} onOpen={onOpen} onClose={vi.fn()} onSettings={vi.fn()} />);
+    await waitFor(() => expect(screen.getByLabelText("识别服务")).toBeEnabled());
+    expect(screen.getByRole("button", { name: "开始本地识别" })).toBeDisabled();
+    expect(invoke).not.toHaveBeenCalledWith("ocr_setup_status");
+    persisted = { ocrModelDir: "/fixture/new-models" };
+    fireEvent.click(screen.getByRole("button", { name: "重新检查" }));
+    await waitFor(() => expect(invoke).toHaveBeenCalledWith("ocr_setup_status"));
+    expect(screen.getByRole("button", { name: "开始本地识别" })).toBeDisabled();
+    reportedModel = "/fixture/new-models";
+    fireEvent.click(screen.getByRole("button", { name: "重新检查" }));
+    await ready();
+    expect(invoke).not.toHaveBeenCalledWith("ocr_setup_start");
+  });
+
+  test("同一配置重新检查期间撤销旧就绪回执，旧回复不能启动新任务", async () => {
+    let checks = 0;
+    let resolve!: (value: unknown) => void;
+    invoke.mockImplementation((command: string) => {
+      if (command === "read_app_settings") return Promise.resolve({});
+      if (command === "ocr_setup_status") {
+        checks++;
+        if (checks === 1) return Promise.resolve(hostReady);
+        return new Promise(resolver => { resolve = resolver; });
+      }
+      if (command === "list_ocr_jobs" || command === "list_scan_preprocess_jobs") return Promise.resolve([]);
+      return Promise.reject(new Error("unexpected command"));
+    });
+    mount();
+    await ready();
+    fireEvent.click(screen.getByRole("button", { name: "重新检查" }));
+    expect(screen.getByRole("button", { name: "开始本地识别" })).toBeDisabled();
+    await waitFor(() => expect(checks).toBe(2));
+    fireEvent.click(screen.getByRole("button", { name: "开始本地识别" }));
+    expect(invoke).not.toHaveBeenCalledWith("start_ocr_job", expect.anything());
+    await act(async () => resolve(hostReady));
+    await ready();
   });
 });

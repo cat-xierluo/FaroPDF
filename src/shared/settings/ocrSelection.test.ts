@@ -1,0 +1,66 @@
+import { describe, expect, test } from "vitest";
+import {
+  createDefaultAppSettings, normalizeAppSettings, selectOcrProvider, hasOcrProviderConfiguration,
+  saveOcrProviderConfiguration, validateAppSettings,
+} from "./defaults";
+import { createMemorySettingsBackend, createSettingsService } from "./service";
+
+describe("OCR 默认意图与可执行状态", () => {
+  test("未配置联网服务的默认意图可落盘，仍禁用执行", async () => {
+    const backend = createMemorySettingsBackend();
+    const writer = createSettingsService(backend);
+    const pending = { ...createDefaultAppSettings(), defaultOcrProviderId: "paddleocr" };
+    await writer.updateSettings(pending);
+    const reloaded = await createSettingsService(backend).readSettings();
+    expect(reloaded.defaultOcrProviderId).toBe("paddleocr");
+    expect(reloaded.ocrProviders.find(p => p.id === "paddleocr")?.enabled).toBe(false);
+  });
+
+  test("只认可内置 provider 标识，不把被移除的配置当作默认", () => {
+    expect(normalizeAppSettings({
+      defaultOcrProviderId: "unrecognized-provider",
+      ocrProviders: [{ id: "unrecognized-provider" }],
+    }).defaultOcrProviderId).toBe("rapidocr");
+  });
+
+  test("选择未配置引擎不激活、保留未选端点与引用，重读保持选择", async () => {
+    const initial = createDefaultAppSettings();
+    initial.ocrProviders = initial.ocrProviders.map(p => p.id === "mineru" ? { ...p, endpoint: "https://fixture.example.test/api", apiKeyRef: "env:FIXTURE_OCR" } : p);
+    const backend = createMemorySettingsBackend();
+    const service = createSettingsService(backend);
+    const pending = selectOcrProvider(initial, "paddleocr");
+    expect(pending.ocrProviders.every(p => !p.enabled)).toBe(true);
+    await service.updateSettings(pending);
+    const reloaded = await createSettingsService(backend).readSettings();
+    expect(reloaded.defaultOcrProviderId).toBe("paddleocr");
+    expect(reloaded.ocrProviders.find(p => p.id === "mineru")).toMatchObject({
+      endpoint: "https://fixture.example.test/api", apiKeyRef: "env:FIXTURE_OCR", enabled: false,
+    });
+    expect(selectOcrProvider(reloaded, "rapidocr").ocrProviders.find(p => p.id === "rapidocr")?.enabled).toBe(true);
+  });
+
+  test("旧禁用配置在归一化时不自行激活，旧默认及引用保留", () => {
+    const legacy = createDefaultAppSettings();
+    legacy.defaultOcrProviderId = "mineru";
+    legacy.ocrProviders = legacy.ocrProviders.map(p => p.id === "mineru" ? { ...p, apiKeyRef: "keychain:mineru:configured", enabled: false } : p);
+    const restored = normalizeAppSettings(legacy);
+    expect(restored.defaultOcrProviderId).toBe("mineru");
+    expect(restored.ocrProviders.find(p => p.id === "mineru")).toMatchObject({ apiKeyRef: "keychain:mineru:configured", enabled: false });
+  });
+
+  test.each(["", "mask...tail", "credential:fixture", "keychain:mineru:configured", "keychain:paddleocr", "env:"])("不把不可解析引用 %s 视为可执行配置", ref => {
+    const provider = createDefaultAppSettings().ocrProviders.find(p => p.id === "paddleocr")!;
+    expect(hasOcrProviderConfiguration({ ...provider, endpoint: "https://fixture.example.test", apiKeyRef: ref })).toBe(false);
+  });
+
+  test("明确保存配置才可启用当前已选且配置完整的服务，迟到非当前保存保持禁用", () => {
+    const pending = selectOcrProvider(createDefaultAppSettings(), "paddleocr");
+    const patch = { endpoint: "https://fixture.example.test", apiKeyRef: "env:FIXTURE_OCR" };
+    const enabled = saveOcrProviderConfiguration(pending, "paddleocr", patch);
+    expect(enabled.ocrProviders.find(p => p.id === "paddleocr")).toMatchObject({ enabled: true, ...patch });
+    expect(saveOcrProviderConfiguration(selectOcrProvider(pending, "rapidocr"), "paddleocr", patch).ocrProviders.find(p => p.id === "paddleocr")).toMatchObject({ enabled: false, ...patch });
+    const invalid = { ...enabled, ocrProviders: enabled.ocrProviders.map(p => p.id === "paddleocr" ? { ...p, endpoint: "http://fixture.example.test" } : p) };
+    expect(validateAppSettings(invalid).valid).toBe(false);
+    expect(saveOcrProviderConfiguration(pending, "paddleocr", { ...patch, endpoint: "http://fixture.example.test" }).ocrProviders.find(p => p.id === "paddleocr")?.enabled).toBe(false);
+  });
+});

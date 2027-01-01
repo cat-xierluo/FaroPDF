@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { ReaderController } from "../../reader/useReaderController";
 import type { AppSettings } from "../../../shared/settings/types";
+import { getDefaultOcrProvider, hasOcrProviderConfiguration, isOcrRuntimeReportForSettings, ocrRuntimeConfigKey } from "../../../shared/settings/defaults";
+import { createSettingsService } from "../../../shared/settings/service";
 import type { OcrJob } from "../../../shared/ocr/types";
 import { prepareOcrRequest, suggestOcrOutputPath, sanitizeOcrError, validateOcrRequest } from "../../../shared/ocr/defaults";
 import type { OcrRequest } from "../../../shared/ocr/types";
@@ -33,7 +35,7 @@ function isCloudProvider(provider: AppSettings["ocrProviders"][number]) {
 }
 
 function isConfiguredCloudProvider(provider: AppSettings["ocrProviders"][number]) {
-  return isCloudProvider(provider) && Boolean(provider.endpoint?.trim()) && Boolean(provider.apiKeyRef?.trim());
+  return isCloudProvider(provider) && hasOcrProviderConfiguration(provider);
 }
 
 function cloudUploadPath(provider: AppSettings["ocrProviders"][number]) {
@@ -94,9 +96,9 @@ export default function ReaderOcrPanel({ reader, settings, onOpen, onClose, onSe
   const document = reader.state.status === "ready" ? reader.state.document : null;
   const inputPath = document?.path ?? "";
   const inputIsAbsolute = /^(?:\/|[A-Za-z]:[\\/])/.test(inputPath);
-  const local = settings.ocrProviders.find((p) => p.id === settings.defaultOcrProviderId && p.enabled && isLocalProvider(p))
-    ?? settings.ocrProviders.find((p) => p.enabled && isLocalProvider(p));
-  const [providerId, setProviderId] = useState(local?.id ?? "");
+  const defaultProvider = getDefaultOcrProvider(settings);
+  const [providerId, setProviderId] = useState(defaultProvider?.id ?? "");
+  const manualProvider = useRef(false);
   const [range, setRange] = useState("");
   const [outputPath, setOutputPath] = useState(() => inputPath ? suggestOcrOutputPath(inputPath) : "");
   const [job, setJob] = useState<OcrJob | null>(null);
@@ -105,10 +107,16 @@ export default function ReaderOcrPanel({ reader, settings, onOpen, onClose, onSe
   const [restoring, setRestoring] = useState(Boolean(inputPath));
   const [restoreError, setRestoreError] = useState("");
   const [restoreAttempt, setRestoreAttempt] = useState(0);
-  const [pendingConsent, setPendingConsent] = useState<{ request: OcrRequest; notice: OcrPrivacyNotice } | null>(null);
+  const [pendingConsent, setPendingConsent] = useState<{ request: OcrRequest; notice: OcrPrivacyNotice; binding: string } | null>(null);
   const [cancelling, setCancelling] = useState(false);
-  const [environment, setEnvironment] = useState<OcrEnvironment | null>(null);
+  const environmentKey = ocrRuntimeConfigKey(settings);
+  const currentEnvironmentKey = useRef(environmentKey);
+  currentEnvironmentKey.current = environmentKey;
+  const environmentGeneration = useRef(0);
+  const [environmentReport, setEnvironmentReport] = useState<{ key: string; value: OcrEnvironment } | null>(null);
+  const environment = environmentReport?.key === environmentKey ? environmentReport.value : null;
   const [setup, setSetup] = useState<OcrSetupProgress | null>(null);
+  const settingsReader = useRef(createSettingsService());
   const setupController = useRef(createTauriOcrSetupController());
   const [scanJob, setScanJob] = useState<ScanPreprocessJob | null>(null);
   const [scanStarting, setScanStarting] = useState(false);
@@ -123,14 +131,36 @@ export default function ReaderOcrPanel({ reader, settings, onOpen, onClose, onSe
   const rangeValid = validRange(range, document?.pageCount ?? 0);
   const outputValid = Boolean(inputPath && (/^(?:\/|[A-Za-z]:[\\/])/.test(outputPath.trim())) && validateOcrRequest({ inputPath, outputPath, providerId: providerId || "rapidocr" }).valid);
   const cloud = Boolean(provider && isCloudProvider(provider));
-  // Outside the desktop host the status command is unavailable; dispatch then reports the missing runtime.
-  const runtimeReady = !provider || !isLocalProvider(provider) || environment == null || environment.ready;
+  // 未获得与当前解释器/模型路径对应的宿主就绪回执时，不开放本机启动。
+  const runtimeReady = !provider || !isLocalProvider(provider)
+    || (environment?.ready === true && environment.deps_ok && environment.models_ok && Boolean(environment.python));
   const usable = Boolean(inputIsAbsolute && document && provider?.enabled && (isLocalProvider(provider) || isConfiguredCloudProvider(provider)) && runtimeReady && rangeValid && outputValid && !active && !restoring && !restoreError);
 
+  const consentBinding = JSON.stringify([document?.documentId, inputPath, outputPath.trim(), provider?.id,
+    provider?.endpoint, provider?.apiKeyRef, provider?.enabled, provider?.requiresNetworkConsent]);
+  const consentCurrent = pendingConsent?.binding === consentBinding && usable;
   const refreshEnvironment = useCallback(async () => {
-    try { setEnvironment(await setupController.current.status()); }
-    catch { setEnvironment(null); }
-  }, []);
+    if (currentEnvironmentKey.current !== environmentKey) return;
+    const generation = ++environmentGeneration.current;
+    // 同一配置重新核验时也先撤销旧就绪回执，不能在等待中继续启动新任务。
+    setEnvironmentReport(null);
+    try {
+      const before = await settingsReader.current.readSettings();
+      if (ocrRuntimeConfigKey(before) !== environmentKey) throw new Error("OCR 路径尚未确认落盘");
+      const value = await setupController.current.status();
+      const after = await settingsReader.current.readSettings();
+      if (ocrRuntimeConfigKey(after) !== environmentKey || !isOcrRuntimeReportForSettings(before, value)) {
+        throw new Error("OCR 运行环境与已选配置不一致");
+      }
+      if (generation === environmentGeneration.current && currentEnvironmentKey.current === environmentKey) {
+        setEnvironmentReport({ key: environmentKey, value });
+      }
+    } catch {
+      if (generation === environmentGeneration.current && currentEnvironmentKey.current === environmentKey) {
+        setEnvironmentReport(null);
+      }
+    }
+  }, [environmentKey]);
 
   useEffect(() => {
     void refreshEnvironment();
@@ -139,7 +169,8 @@ export default function ReaderOcrPanel({ reader, settings, onOpen, onClose, onSe
     void setupController.current.poll()
       .then((next) => { if (next.status !== "idle") setSetup(next); })
       .catch(() => undefined);
-  }, [refreshEnvironment, settings.ocrModelDir, settings.ocrPythonPath]);
+    return () => { environmentGeneration.current += 1; };
+  }, [refreshEnvironment]);
 
   useEffect(() => {
     if (setup?.status !== "running") return;
@@ -161,8 +192,15 @@ export default function ReaderOcrPanel({ reader, settings, onOpen, onClose, onSe
   }
 
   useEffect(() => {
-    if (!settings.ocrProviders.some((candidate) => candidate.id === providerId)) setProviderId(local?.id ?? "");
-  }, [settings.ocrProviders, providerId, local?.id]);
+    if (active || restoring) return;
+    if (!manualProvider.current || !settings.ocrProviders.some(candidate => candidate.id === providerId)) {
+      setProviderId(defaultProvider?.id ?? "");
+    }
+  }, [settings.ocrProviders, defaultProvider?.id, providerId, active, restoring]);
+
+  useEffect(() => {
+    if (pendingConsent && !consentCurrent) setPendingConsent(null);
+  }, [pendingConsent, consentCurrent]);
 
   // Cloud dispatch always uploads the whole document; never forward a stale page range.
   useEffect(() => { if (cloud) setRange(""); }, [cloud]);
@@ -191,7 +229,17 @@ export default function ReaderOcrPanel({ reader, settings, onOpen, onClose, onSe
         return Number(activeB) - Number(activeA) || b.createdAt.localeCompare(a.createdAt);
       });
       const selected = matches[0];
-      if (selected) setJob(commandJobToOcrJob(selected));
+      if (selected) {
+        setJob(commandJobToOcrJob(selected));
+        if (selected.status === "queued" || selected.status === "running") {
+          const activeProviderId = selected.backend === "local-ocrmypdf" || selected.backend === "legal-skills"
+            ? "rapidocr" : selected.providerId || selected.backend;
+          if (activeProviderId) {
+            manualProvider.current = true;
+            setProviderId(activeProviderId);
+          }
+        }
+      }
       const matchingScans = scans.filter((candidate) => candidate.inputPath === inputPath
         && ["queued", "running", "completed"].includes(candidate.status)
         && /^(?:\/|[A-Za-z]:[\\/])/.test(candidate.outputPath ?? "")
@@ -243,7 +291,7 @@ export default function ReaderOcrPanel({ reader, settings, onOpen, onClose, onSe
     if (!usable || !provider) return;
     if (isCloudProvider(provider)) {
       const notice = createOcrPrivacyNotice({ request: prepareOcrRequest(requestFor(provider.id)), provider });
-      setPendingConsent({ request: requestFor(provider.id), notice });
+      setPendingConsent({ request: requestFor(provider.id), notice, binding: consentBinding });
       return;
     }
     void start(requestFor(provider.id));
@@ -301,14 +349,19 @@ export default function ReaderOcrPanel({ reader, settings, onOpen, onClose, onSe
     <header><h2>扫描与 OCR</h2><button type="button" onClick={onClose} aria-label="关闭扫描与 OCR">关闭</button></header>
     <p>{document ? `${document.name} · ${document.pageCount} 页` : "请先打开本地 PDF。"}</p>
     {document && !inputIsAbsolute && <p role="status">此文档没有可验证的本地绝对路径，请从本机重新打开。</p>}
-    <label>识别服务<select value={providerId} onChange={(e) => setProviderId(e.currentTarget.value)} disabled={Boolean(active)}>
+    <label>识别服务<select value={providerId} onChange={(e) => {
+      manualProvider.current = true;
+      setPendingConsent(null);
+      setProviderId(e.currentTarget.value);
+    }} disabled={Boolean(active) || restoring}>
       {!providerId && <option value="">请选择识别服务</option>}
       {settings.ocrProviders.map((p) => <option key={p.id} value={p.id}>{p.displayName}{isLocalProvider(p) ? "（本地）" : isConfiguredCloudProvider(p) ? "（联网）" : "（未配置）"}{p.enabled ? "" : "（未启用）"}</option>)}
     </select></label>
     <button type="button" onClick={onSettings}>OCR 服务设置</button>
-    {provider && cloud && !isConfiguredCloudProvider(provider) && <p role="status">请在 OCR 服务设置中填写 {provider.displayName} 的服务地址，并把 API Key 保存到钥匙串。</p>}
-    {provider && cloud && isConfiguredCloudProvider(provider) && <p role="status">联网识别会把整份 PDF 上传到 {cloudUploadPath(provider)}，由该服务识别后返回新 PDF；原始 PDF 不改。服务需兼容该上传接口。</p>}
-    {!local && !cloud && <p role="status">请在 OCR 服务设置中启用本机 RapidOCR。</p>}
+    {provider && cloud && (!provider.enabled || !isConfiguredCloudProvider(provider)) && <p role="status">已选择 {provider.displayName}，请在 OCR 服务设置中保存有效服务地址及凭据引用后再识别。</p>}
+    {provider && cloud && provider.enabled && isConfiguredCloudProvider(provider) && <p role="status">联网识别会把整份 PDF 上传到 {cloudUploadPath(provider)}，由该服务识别后返回新 PDF；原始 PDF 不改。服务需兼容该上传接口。</p>}
+    {provider && !cloud && !provider.enabled && <p role="status">请在 OCR 服务设置中选择本机 RapidOCR。</p>}
+    {provider && isLocalProvider(provider) && <p role="status">{runtimeReady ? "本机 OCR 环境已就绪。" : "本机 OCR 环境尚未确认就绪。"}<button type="button" disabled={Boolean(active)} onClick={() => void refreshEnvironment()}>重新检查</button></p>}
     {cloud ? <p>联网服务使用其自身的语言配置。</p> : provider && isLocalProvider(provider) && <p>本机 RapidOCR 使用内置中英文模型，识别前自动校正页面方向与轻微倾斜；已有文字层的页面会跳过，全程不离本机。</p>}
     {provider && isLocalProvider(provider) && environment && !environment.ready && <OcrSetupCard environment={environment} setup={setup} onStart={() => void startSetup()} onCancel={() => { void setupController.current.cancel().then(setSetup); }} />}
     <label>识别页码<input value={range} disabled={Boolean(active) || cloud} onChange={(e) => setRange(e.currentTarget.value)} placeholder="留空为全部，例如 1,3-5" /></label>
@@ -330,11 +383,11 @@ export default function ReaderOcrPanel({ reader, settings, onOpen, onClose, onSe
     {restoring && <p role="status">正在恢复当前文档的 OCR 和裁边任务…</p>}
     {restoreError && <p role="alert">无法读取本地任务队列，暂不能启动新任务。<button type="button" onClick={() => setRestoreAttempt((n) => n + 1)}>重试</button></p>}
     <button type="button" disabled={!usable} onClick={requestStart}>{cloud ? "上传整份 PDF 并识别" : "开始本地识别"}</button>
-    {pendingConsent && provider && <section role="alertdialog" aria-label="联网识别隐私确认" className="reader-ocr-panel__consent">
+    {pendingConsent && consentCurrent && provider && <section role="alertdialog" aria-label="联网识别隐私确认" className="reader-ocr-panel__consent">
       <h3>上传前请确认</h3>
       <ul>{pendingConsent.notice.summaryLines.map((line) => <li key={line}>{line}</li>)}</ul>
       <p>请求会携带 Bearer API Key 发送到 {cloudUploadPath(provider)}。请仅对有权上传的材料继续。</p>
-      <button type="button" disabled={starting} onClick={() => void start(pendingConsent.request, pendingConsent.notice)}>同意并上传</button>
+      <button type="button" disabled={starting} onClick={() => { if (consentCurrent) void start(pendingConsent.request, pendingConsent.notice); }}>同意并上传</button>
       <button type="button" disabled={starting} onClick={() => setPendingConsent(null)}>暂不上传</button>
     </section>}
     {(starting || job?.status === "queued" || job?.status === "running") && <p role="status">{job?.providerId && job.providerId !== "rapidocr" ? "识别进行中；取消只会停止本机请求，已经上传的内容无法撤回。" : "识别进行中。"}<button type="button" disabled={cancelling || !job || starting} onClick={() => void cancel()}>取消任务</button></p>}
