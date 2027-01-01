@@ -8405,6 +8405,12 @@ v0.4.0 经 PR #104 以 squash 合入 main（merge `32f3a975`），合并后核�
 - **验证**：新增 Rust 回归覆盖选页、越界、原件硬/软链接及已有输出保护、并发发布；本机 `cargo test --lib` 全量通过。
 - **非目标**：不改 OCR 派发逻辑、读者功能、方向检测及微倾斜等 plan-only 能力。
 
+## DEC-227 联网 OCR 凭证经 curl stdin 配置传入（2027-01-02）
+
+- **任务**：ISS-AUD-OCR-KEY-20270102（2027-01-01 审计发现）。
+- **决策**：PaddleOCR/MinerU 云端请求改用 `curl -K -`，Authorization 头与 multipart 文件字段写入经 stdin 传入的配置文档，不再进入 argv，同机其他进程无法从进程列表读到 API key。文件字段路径与文件名按 curl 表单语法引号转义，路径中的 `;type=` 等片段只能作为路径本身，不能注入表单参数；上传文件名保留 basename。含换行的凭证直接拒绝，防止 header 注入。
+- **非目标**：不改 provider 协议、端点与上传确认流程；不引入 HTTP 客户端依赖。Windows 与真实 provider 调用为 NOT_VERIFIED，待真机验收。
+
 ## DEC-228 首次 OCR 安装依赖精确锁定与模型下载防护（2027-01-02）
 
 - **任务**：ISS-AUD-OCR-SUPPLY-20270102（2027-01-01 审计发现）。

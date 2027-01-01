@@ -70,6 +70,7 @@ FaroPDF 特定的额外约束（不在 skill 里、必须保留）：
 | --- | --- | --- |
 | ISS-AUD-01 | DONE | 无前置（2026-08-29 PM 验收通过，合并 `8323ec7`） |
 | ISS-AUD-SCAN-20261229 | REVIEW | 扫描预处理页码约束与无覆盖发布，Rust 回归通过，真机与 Windows 待验（DEC-226） |
+| ISS-AUD-OCR-KEY-20270102 | REVIEW | 联网 OCR API key 改经 curl stdin 配置传入，路径表单注入封堵（DEC-227） |
 | ISS-AUD-OCR-SUPPLY-20270102 | REVIEW | 首次 OCR 安装依赖精确锁定、模型下载限时限大小、流式哈希与 basename 校验（DEC-228） |
 | ISS-SEC-01 | DONE | 2026-09-04 新构建 WKWebView 实机成功打开并渲染受控 PDF；安全 factory/CSP/恶意 fixture 门禁保持通过 |
 | ISS-RDR-01 | DONE | 前置安全卡已交付（2026-08-30 PM 验收通过合并,红灯基线转绿;WKWebView 实机滚动 NOT_VERIFIED 留用户） |
@@ -179,6 +180,12 @@ FaroPDF 特定的额外约束（不在 skill 里、必须保留）：
 - **基线复现**：既有输出或原件文件别名可被覆盖；指定页码仍裁剪全部页面；越界页码被当作成功。
 - **修复**：仅修改扫描预处理 runner 与 PDF 输出，严格限定并去重页码、拒绝越界，验证新 PDF 后无覆盖发布，真实报告已处理页数。见 DEC-226。
 - **验证**：新增 Rust 回归覆盖选页、越界、原件硬/软链接及已有输出保护、并发发布；本机 `cargo test --lib` 全量通过。
+
+#### ISS-AUD-OCR-KEY-20270102　联网 OCR 凭证不进进程参数　[P1][REVIEW]
+
+- **状态**：REVIEW（2027-01-02 审计修复候选，待用户合并前验收；Windows 与真实 provider NOT_VERIFIED）
+- **基线问题**：`ocr_dispatch.rs` 把 `Authorization: Bearer <key>` 与 `file=@<path>` 放进 curl argv，同机进程列表可读 key；路径含 `;` 时可被 curl 解析为表单参数。
+- **修复**：改 `curl -K -` 经 stdin 传配置，路径/文件名引号转义，换行凭证拒绝。见 DEC-227。
 
 #### ISS-AUD-OCR-SUPPLY-20270102　首次 OCR 安装供应链与模型下载防护　[P1][REVIEW]
 
