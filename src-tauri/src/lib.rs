@@ -15,6 +15,7 @@ use lopdf::Document;
 
 mod ocr_credentials;
 mod ocr_dispatch;
+mod native_menu;
 mod ocr_process;
 mod ocr_queue;
 mod ocr_runtime;
@@ -928,6 +929,7 @@ pub fn run() {
                 scan_queue,
             ))));
             app.manage(std::sync::Arc::new(OcrSetupState::default()));
+            app.manage(native_menu::NativeMenuState::default());
 
             // ISS-032 / ISS-039: macOS 菜单栏中文化，并把深层命令桥接到前端 command model。
             // ISS-RDR-04（DEC-203 单文档第一阶段）：「新建窗口」菜单项不再注册——
@@ -939,6 +941,15 @@ pub fn run() {
             // 保留；ISS-DOC-02 / OUT-01 恢复时按 git 历史（本注释所在 commit 的父提交）把对应
             // SubmenuBuilder 块与 event handler arm 原样加回即可。
             let new_window = MenuItem::with_id(app, "file-new-window", "新建窗口", true, Some("CmdOrCtrl+N"))?;
+            // ISS-UX-12：前往菜单项随文档与历史状态启用/禁用；句柄交给 NativeMenuState，
+            // 前端通过 set_native_menu_availability 同步，不在每次状态变化时重建菜单。
+            let dynamic_menu_labels = ["首页", "末页", "最近 1", "最近 2", "最近 3", "最近 4", "最近 5"];
+            let mut dynamic_menu_items = Vec::with_capacity(native_menu::DYNAMIC_NATIVE_MENU_IDS.len());
+            for (id, label) in native_menu::DYNAMIC_NATIVE_MENU_IDS.iter().zip(dynamic_menu_labels) {
+                let item = MenuItem::with_id(app, *id, label, false, None::<&str>)?;
+                app.state::<native_menu::NativeMenuState>().insert(id, item.clone());
+                dynamic_menu_items.push(item);
+            }
             let menu = MenuBuilder::new(app)
                 .item(&SubmenuBuilder::new(app, "文件")
                     .item(&new_window)
@@ -963,15 +974,15 @@ pub fn run() {
                 // （annotation-* / ocr-* / pdf-* 全部 command id，见上方冻结边界说明）。
                 // ISS-NEW-D 阶段 1（2026-06-22）：macOS 前往菜单（首页 / 末页 / 历史 submenu）；常用翻页及返回归属顶栏。
                 .item(&SubmenuBuilder::new(app, "前往")
-                    .text("go-first-page", "首页")
-                    .text("go-last-page", "末页")
+                    .item(&dynamic_menu_items[0])
+                    .item(&dynamic_menu_items[1])
                     .separator()
                     .item(&SubmenuBuilder::new(app, "浏览历史")
-                        .text("go-history-1", "最近 1")
-                        .text("go-history-2", "最近 2")
-                        .text("go-history-3", "最近 3")
-                        .text("go-history-4", "最近 4")
-                        .text("go-history-5", "最近 5")
+                        .item(&dynamic_menu_items[2])
+                        .item(&dynamic_menu_items[3])
+                        .item(&dynamic_menu_items[4])
+                        .item(&dynamic_menu_items[5])
+                        .item(&dynamic_menu_items[6])
                         .build()?)
                     .build()?)
                 .item(&SubmenuBuilder::new(app, "视图")
@@ -1063,6 +1074,7 @@ pub fn run() {
             }
         })
         .invoke_handler(tauri::generate_handler![
+            set_native_menu_availability,
             ocr_setup_status,
             ocr_setup_start,
             ocr_setup_poll,
@@ -1352,6 +1364,17 @@ fn redact_path_in_message(message: &str) -> String {
 fn request_target_redaction() -> String {
     // 占位：实际不依赖调用方路径，但保留 hook 给后续接入更精确的脱敏。
     String::new()
+}
+
+/// 前端在文档打开/关闭或浏览历史变化时同步原生菜单的可用状态。
+#[tauri::command]
+fn set_native_menu_availability(
+    state: tauri::State<'_, native_menu::NativeMenuState>,
+    has_document: bool,
+    history_depth: usize,
+) -> Result<(), String> {
+    native_menu::apply_native_menu_availability(&state, has_document, history_depth);
+    Ok(())
 }
 
 fn backend_label(backend: OcrDispatchBackend) -> &'static str {
