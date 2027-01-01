@@ -1,0 +1,95 @@
+name: Rust CI
+
+# Tauri 后端验证独立于前端 CI。内置 RapidOCR 集成测试在缺前置时会静默跳过，
+# 这里把前置全部显式安装并断言该测试确实执行，避免门禁假绿。
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: rust-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  backend:
+    name: Rust backend / builtin OCR integration
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    env:
+      CARGO_TERM_COLOR: always
+      # 托管 Linux runner 上 GTK/Tauri 测试链接会产生数 GB 与断言无关的调试信息。
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_PROFILE_TEST_DEBUG: "0"
+      CARGO_BUILD_JOBS: "2"
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Tauri build dependencies and OCR test tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev \
+            librsvg2-dev libssl-dev libxdo-dev pkg-config build-essential \
+            curl poppler-utils python3 python3-pip
+
+      - name: Install pinned builtin OCR runtime into an isolated directory
+        run: |
+          python3 -m pip install --upgrade --disable-pip-version-check --no-warn-script-location \
+            --target "$RUNNER_TEMP/faropdf-ocr-python" \
+            "rapidocr==3.9.2" "onnxruntime>=1.17,<2" "pymupdf>=1.23,<2" "pillow>=10" "opencv-python-headless" "numpy"
+          PYTHONPATH="$RUNNER_TEMP/faropdf-ocr-python" python3 -c "import rapidocr, onnxruntime, fitz, cv2, numpy; print('builtin ocr runtime importable')"
+
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workdir: src-tauri
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: pnpm
+
+      - name: Generate the synthetic OCR integration fixture
+        run: |
+          pnpm install --frozen-lockfile
+          node tests/fixtures/ocr/generate-scan-fixture.mjs
+          test -s tests/fixtures/ocr/scan-only-sample.pdf
+
+      - name: Fetch and verify the builtin OCR models
+        run: python3 scripts/ocr/fetch_models.py "$RUNNER_TEMP/faropdf-ocr-models"
+
+      - name: Test Rust backend and builtin OCR integration
+        working-directory: src-tauri
+        # 串行执行避免 env / 钥匙串 / 时间类夹具互相碰撞。
+        # 前置已全部显式安装并通过上面的探测，内置 OCR 集成测试必须执行而非跳过。
+        # 内置运行时把受管 site-dir 放在 PYTHONPATH 首位，再继承外部 PYTHONPATH；
+        # 这里把 CI 安装的依赖目录接到继承链上。runner 上下文在作业级 env 不可用，
+        # 因此在 shell 里用 RUNNER_TEMP 显式导出。
+        run: |
+          set -o pipefail
+          export FAROPDF_OCR_MODEL_DIR="$RUNNER_TEMP/faropdf-ocr-models"
+          export PYTHONPATH="$RUNNER_TEMP/faropdf-ocr-python"
+          cargo test --locked --lib -- --test-threads=1 --nocapture 2>&1 | tee "$RUNNER_TEMP/faropdf-rust-test.log"
+          grep -F "ocr_e2e_tests::full_ocr_pipeline_runs_builtin_rapidocr_then_extracts_text_via_pdftotext" "$RUNNER_TEMP/faropdf-rust-test.log"
+          if grep -F "[ocr_e2e_tests] skipping:" "$RUNNER_TEMP/faropdf-rust-test.log"; then
+            echo "::error::Builtin OCR integration test unexpectedly skipped"
+            exit 1
+          fi
+
+      - name: Upload test log on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: rust-ci-log
+          path: ${{ runner.temp }}/faropdf-rust-test.log
+          retention-days: 7
+          if-no-files-found: ignore

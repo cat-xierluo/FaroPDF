@@ -184,7 +184,7 @@ PM 自己也要遵守：本会话内新增文件 / 改 docs / 修 build 脚本�
 
 ### CI/CD（e2e 必须在 CI，不只本地）
 
-- `.github/workflows/ci.yml` 已上 main（2026-08-14 verification gate 补齐）：`test` job（typecheck + lint + **全量 `pnpm test`** + build）+ `reader-e2e` job（chromium 真 Worker，参照 Folia playwright job；failure 上传 artifact 7 天）。全量单测曾因 vitest 退出悬挂只跑 `test:e2e` 子集，悬挂修复（DEC-199）后已扩回全量。Tauri / cargo 构建由 release.yml 负责（macOS WKWebView 等 release-only 依赖不在 ubuntu runner 编译）。
+- `.github/workflows/ci.yml` 已上 main（2026-08-14 verification gate 补齐）：`test` job（typecheck + lint + **全量 `pnpm test`** + build）+ `reader-e2e` job（chromium 真 Worker，参照 Folia playwright job；failure 上传 artifact 7 天）。全量单测曾因 vitest 退出悬挂只跑 `test:e2e` 子集，悬挂修复（DEC-199）后已扩回全量。Tauri 打包由 release.yml 负责（macOS WKWebView 等 release-only 依赖不在 ubuntu runner 编译）。`.github/workflows/rust-ci.yml` 独立跑 `cargo test --locked --lib`：在 ubuntu-24.04 安装 Tauri Linux 构建依赖、poppler、Python 与内置 RapidOCR 运行库，用 `scripts/ocr/fetch_models.py` 拉取并校验三份 ONNX 模型，再断言 `full_ocr_pipeline_runs_builtin_rapidocr_then_extracts_text_via_pdftotext` 实际执行而非跳过；前置缺失直接失败。
 
 ### fixture 矩阵（e2e 用受控 fixture，复现一致）
 
