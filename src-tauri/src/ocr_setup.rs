@@ -40,11 +40,15 @@ pub struct SetupSnapshot {
     pub total: u64,
     pub items: Vec<SetupItem>,
     pub error: Option<String>,
+    /// Ready environment captured by the host when the setup finishes, so the panel
+    /// unlocks without a second IPC that could race the setup thread's final check.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub environment: Option<crate::ocr_runtime::OcrEnvironment>,
 }
 
 impl SetupSnapshot {
     fn idle() -> Self {
-        Self { status: "idle".into(), stage: String::new(), title: String::new(), detail: String::new(), received: 0, total: 0, items: Vec::new(), error: None }
+        Self { status: "idle".into(), stage: String::new(), title: String::new(), detail: String::new(), received: 0, total: 0, items: Vec::new(), error: None, environment: None }
     }
 }
 
@@ -348,7 +352,7 @@ pub fn ocr_setup_start(app_handle: tauri::AppHandle, state: tauri::State<'_, Arc
         });
     }
     state.update(|snapshot| {
-        *snapshot = SetupSnapshot { status: "running".into(), stage: "prepare".into(), title: "准备识别模块".into(), detail: "检查环境".into(), received: 0, total: 0, items: items.clone(), error: None };
+        *snapshot = SetupSnapshot { status: "running".into(), stage: "prepare".into(), title: "准备识别模块".into(), detail: "检查环境".into(), received: 0, total: 0, items: items.clone(), error: None, environment: None };
     });
     let initial = state.snapshot();
     let state = state.inner().clone();
@@ -359,19 +363,20 @@ pub fn ocr_setup_start(app_handle: tauri::AppHandle, state: tauri::State<'_, Arc
         let cancelled = state.cancelled();
         state.update(|snapshot| {
             snapshot.status = match (&outcome, cancelled) {
-                (Ok(()), _) => "done".into(),
+                (Ok(_), _) => "done".into(),
                 (Err(_), true) => "cancelled".into(),
                 (Err(_), false) => "failed".into(),
             };
-            if let Err(error) = outcome {
+            if let Err(error) = &outcome {
                 if !cancelled {
                     snapshot.error = Some(error.clone());
-                    snapshot.detail = error;
+                    snapshot.detail = error.clone();
                 }
             } else {
                 snapshot.stage = "done".into();
                 snapshot.title = "识别模块就绪".into();
                 snapshot.detail = "可以开始识别".into();
+                snapshot.environment = outcome.ok();
             }
         });
         if let Ok(mut guard) = state.child.lock() {
@@ -381,7 +386,7 @@ pub fn ocr_setup_start(app_handle: tauri::AppHandle, state: tauri::State<'_, Arc
     Ok(initial)
 }
 
-fn run_setup(state: &Arc<OcrSetupState>, app_handle: &tauri::AppHandle, python: &Path, site_dir: &Path, model_dir: &Path, registry: &[serde_json::Value], deps_ok: bool) -> Result<(), String> {
+fn run_setup(state: &Arc<OcrSetupState>, app_handle: &tauri::AppHandle, python: &Path, site_dir: &Path, model_dir: &Path, registry: &[serde_json::Value], deps_ok: bool) -> Result<crate::ocr_runtime::OcrEnvironment, String> {
     if !deps_ok {
         state.set_item("deps", |item| item.status = "running".into());
         run_pip(state, python, site_dir).inspect_err(|error| {
@@ -413,5 +418,40 @@ fn run_setup(state: &Arc<OcrSetupState>, app_handle: &tauri::AppHandle, python: 
         let missing = environment.missing_dependencies.join("、");
         return Err(format!("模块安装完成但环境检查未通过：{}", if missing.is_empty() { "模型校验失败".into() } else { missing }));
     }
-    Ok(())
+    Ok(environment)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn ready_environment() -> crate::ocr_runtime::OcrEnvironment {
+        crate::ocr_runtime::OcrEnvironment {
+            python: Some("/opt/python3".into()),
+            python_source: "test".into(),
+            model_dir: "/data/ocr/models".into(),
+            pip_available: true,
+            deps_ok: true,
+            missing_dependencies: Vec::new(),
+            models: Vec::new(),
+            models_ok: true,
+            ready: true,
+        }
+    }
+
+    #[test]
+    fn done_snapshot_carries_environment_and_idle_omits_it() {
+        // The panel adopts the host-captured environment from a terminal snapshot so it
+        // never needs a second status IPC that could race the setup thread's final check.
+        let mut done = SetupSnapshot::idle();
+        done.status = "done".into();
+        done.environment = Some(ready_environment());
+        let json = serde_json::to_value(&done).unwrap();
+        assert_eq!(json["status"], "done");
+        assert_eq!(json["environment"]["ready"], true);
+        assert_eq!(json["environment"]["model_dir"], "/data/ocr/models");
+
+        let idle = serde_json::to_value(SetupSnapshot::idle()).unwrap();
+        assert!(idle.get("environment").is_none(), "idle snapshot must omit environment");
+    }
 }

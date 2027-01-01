@@ -129,6 +129,49 @@ describe("ReaderOcrPanel", () => {
     await waitFor(() => expect(screen.getByRole("button", { name: "开始本地识别" })).toBeEnabled());
   });
 
+  test("终态快照带回宿主确认的环境时直接解锁，不再发起第二次环境检查", async () => {
+    const model = (id: string, ok: boolean) => ({ id, name: id, file: id + ".onnx", url: "https://modelscope.example/" + id + ".onnx", sha256: "0".repeat(64), bytes: 1000, present: ok, ok, size: ok ? 1000 : null });
+    const pending = { python: "/opt/homebrew/bin/python3", python_source: "Homebrew", model_dir: "/data/ocr/models", pip_available: true, deps_ok: true, missing_dependencies: [], models: [model("det", false)], models_ok: false, ready: false };
+    const ready = { ...pending, models: [model("det", true)], models_ok: true, ready: true };
+    let statusCalls = 0;
+    let started = false;
+    invoke.mockImplementation(async (command: string) => {
+      if (command === "read_app_settings") return {};
+      if (command === "ocr_setup_status") { statusCalls += 1; return pending; }
+      if (command === "ocr_setup_start") { started = true; return { status: "running", stage: "models", title: "下载识别模型", detail: "", received: 0, total: 0, items: [], error: null }; }
+      if (command === "ocr_setup_poll") return started
+        ? { status: "done", stage: "done", title: "识别模块就绪", detail: "可以开始识别", received: 0, total: 0, items: [], error: null, environment: ready }
+        : { status: "idle", stage: "", title: "", detail: "", received: 0, total: 0, items: [], error: null };
+      if (command === "list_ocr_jobs" || command === "list_scan_preprocess_jobs") return [];
+      throw new Error("unexpected command " + command);
+    });
+    mount();
+    await screen.findByTestId("ocr-setup-card");
+    expect(screen.getByRole("button", { name: "开始本地识别" })).toBeDisabled();
+    const statusBeforeDone = statusCalls;
+    fireEvent.click(screen.getByRole("button", { name: "下载并安装" }));
+    await waitFor(() => expect(screen.queryByTestId("ocr-setup-card")).not.toBeInTheDocument(), { timeout: 4000 });
+    await waitFor(() => expect(screen.getByRole("button", { name: "开始本地识别" })).toBeEnabled());
+    // 采用快照环境后不再调用 ocr_setup_status；避免与安装收尾竞态。
+    expect(statusCalls).toBe(statusBeforeDone);
+  });
+
+  test("环境检查首次失败时自动重试并解锁，无需手动重新检查", async () => {
+    const model = (id: string, ok: boolean) => ({ id, name: id, file: id + ".onnx", url: "https://modelscope.example/" + id + ".onnx", sha256: "0".repeat(64), bytes: 1000, present: ok, ok, size: ok ? 1000 : null });
+    const ready = { python: "/opt/homebrew/bin/python3", python_source: "Homebrew", model_dir: "/data/ocr/models", pip_available: true, deps_ok: true, missing_dependencies: [], models: [model("det", true)], models_ok: true, ready: true };
+    let statusCalls = 0;
+    invoke.mockImplementation(async (command: string) => {
+      if (command === "read_app_settings") return {};
+      if (command === "ocr_setup_status") { statusCalls += 1; if (statusCalls === 1) throw new Error("transient host error"); return ready; }
+      if (command === "list_ocr_jobs" || command === "list_scan_preprocess_jobs" || command === "ocr_setup_poll") return [];
+      throw new Error("unexpected command " + command);
+    });
+    mount();
+    await waitFor(() => expect(screen.getByRole("button", { name: "开始本地识别" })).toBeEnabled(), { timeout: 4000 });
+    expect(statusCalls).toBeGreaterThanOrEqual(2);
+    expect(screen.queryByTestId("ocr-setup-card")).not.toBeInTheDocument();
+  });
+
   test("restores completed result on reopen", async () => {
     invoke.mockImplementation(async (command: string) => command === "list_ocr_jobs" ? [stored()] : []);
     const first = mount();

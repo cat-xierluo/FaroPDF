@@ -884,7 +884,7 @@ FaroPDF 特定的额外约束（不在 skill 里、必须保留）：
 
 ### ISS-UX-16　首次 OCR 的模块下载：引导、进度、校验与离线安装　[P1]
 
-- **状态**：REVIEW（2026-12-31 已实现，待真实首次安装体验确认）
+- **状态**：REVIEW（2026-12-31 已实现；2027-01-01 隐藏 WKWebView 隔离实测下载三份模型并校验通过，发现并修复完成后按钮不解锁的竞态（#120），待真实安装体验确认）
 - **实施与证据**：Rust `ocr_setup.rs` 提供环境检查与安装任务：`pip install --target <应用数据>/ocr/python/` 安装 rapidocr/onnxruntime/pymupdf/pillow（解析 pip 输出显示当前包），`curl -C -` 断点续传下载三份模型到 `.part`，校验大小与 SHA-256 后原子改名；`ocr_setup_poll` 返回阶段、当前项、已下载/总字节，`ocr_setup_cancel` 终止子进程并保留断点。面板引导卡列出运行库与模型大小，点击才开始，下载中显示百分比与暂停，失败后「重试并继续」。组件测试覆盖未就绪拦截、开始、进度、完成解锁；用与 Rust 相同的命令实测 `pip --target` 空目录安装与 ModelScope 下载校验。离线安装：设置中可指定模型目录；未实现本地文件导入界面与镜像地址字段（见剩余范围）。
 - **现状与目标**：RapidOCR 3.9.2 在首次识别时自行从 ModelScope 下载 ONNX 模型到 Python 包目录，没有任何界面提示：默认中文配置需要检测模型 `PP-OCRv6_det_small.onnx`（约 9.5 MB）、识别模型 `PP-OCRv6_rec_small.onnx`（约 20 MB）与方向分类器 `ch_ppocr_mobile_v2.0_cls_mobile.onnx`（约 0.6 MB），加上 pip 安装 `rapidocr`、`onnxruntime`、`opencv-python`、`numpy` 等运行依赖（数十到上百 MB）。用户在 v0.4.0 里只会看到「识别进行中」很久没有反馈，失败时也只有一行错误。目标：首次使用时明确告知需要下载什么、多大、从哪里来，展示下载与安装进度，可取消、可重试、可校验，并支持离线安装。
 - **设计要求**：

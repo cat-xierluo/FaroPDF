@@ -13,7 +13,7 @@ import { commandJobToOcrJob, createTauriOcrJobController } from "../service/ocrJ
 import { createScanPreprocessService } from "../../preprocess/scanPreprocessService";
 import { createDefaultScanPreprocessOptions, suggestScanPreprocessOutputPath, validateScanPreprocessRequest } from "../../../shared/preprocess/defaults";
 import type { ScanPreprocessJob } from "../../../shared/preprocess/types";
-import { createTauriOcrSetupController, formatMegabytes } from "../service/ocrSetup";
+import { createTauriOcrSetupController, formatMegabytes, isOcrEnvironment } from "../service/ocrSetup";
 import type { OcrEnvironment, OcrSetupProgress } from "../service/ocrSetup";
 import "./readerOcrPanel.css";
 
@@ -139,38 +139,59 @@ export default function ReaderOcrPanel({ reader, settings, onOpen, onClose, onSe
   const consentBinding = JSON.stringify([document?.documentId, inputPath, outputPath.trim(), provider?.id,
     provider?.endpoint, provider?.apiKeyRef, provider?.enabled, provider?.requiresNetworkConsent]);
   const consentCurrent = pendingConsent?.binding === consentBinding && usable;
+  const runtimePaths = useRef({ model: settings.ocrModelDir?.trim(), python: settings.ocrPythonPath?.trim() });
+  runtimePaths.current = { model: settings.ocrModelDir?.trim(), python: settings.ocrPythonPath?.trim() };
+  /** 宿主在安装终态带回的环境回执：与当前配置一致时直接采用，不再发起第二次 IPC。 */
+  const adoptEnvironment = useCallback((value: unknown): boolean => {
+    if (!isOcrEnvironment(value) || currentEnvironmentKey.current !== environmentKey) return false;
+    if (!isOcrRuntimeReportForSettings({ ocrModelDir: runtimePaths.current.model, ocrPythonPath: runtimePaths.current.python }, value)) return false;
+    setEnvironmentReport({ key: environmentKey, value });
+    return true;
+  }, [environmentKey]);
+
   const refreshEnvironment = useCallback(async () => {
     if (currentEnvironmentKey.current !== environmentKey) return;
     const generation = ++environmentGeneration.current;
     // 同一配置重新核验时也先撤销旧就绪回执，不能在等待中继续启动新任务。
     setEnvironmentReport(null);
-    try {
-      const before = await settingsReader.current.readSettings();
-      if (ocrRuntimeConfigKey(before) !== environmentKey) throw new Error("OCR 路径尚未确认落盘");
-      const value = await setupController.current.status();
-      const after = await settingsReader.current.readSettings();
-      if (ocrRuntimeConfigKey(after) !== environmentKey || !isOcrRuntimeReportForSettings(before, value)) {
-        throw new Error("OCR 运行环境与已选配置不一致");
+    // 安装收尾或设置落盘期间宿主可能短暂回报不一致；有界重试，而不是把面板留在未就绪。
+    for (let attempt = 0; attempt < 3; attempt++) {
+      if (generation !== environmentGeneration.current || currentEnvironmentKey.current !== environmentKey) return;
+      try {
+        const before = await settingsReader.current.readSettings();
+        if (ocrRuntimeConfigKey(before) !== environmentKey) throw new Error("OCR 路径尚未确认落盘");
+        const value = await setupController.current.status();
+        const after = await settingsReader.current.readSettings();
+        if (ocrRuntimeConfigKey(after) !== environmentKey || !isOcrRuntimeReportForSettings(before, value)) {
+          throw new Error("OCR 运行环境与已选配置不一致");
+        }
+        if (generation === environmentGeneration.current && currentEnvironmentKey.current === environmentKey) {
+          setEnvironmentReport({ key: environmentKey, value });
+        }
+        return;
+      } catch {
+        if (attempt === 2) break;
+        await new Promise((resolve) => window.setTimeout(resolve, 400));
       }
-      if (generation === environmentGeneration.current && currentEnvironmentKey.current === environmentKey) {
-        setEnvironmentReport({ key: environmentKey, value });
-      }
-    } catch {
-      if (generation === environmentGeneration.current && currentEnvironmentKey.current === environmentKey) {
-        setEnvironmentReport(null);
-      }
+    }
+    if (generation === environmentGeneration.current && currentEnvironmentKey.current === environmentKey) {
+      setEnvironmentReport(null);
     }
   }, [environmentKey]);
 
   useEffect(() => {
-    void refreshEnvironment();
-    // Re-open the panel while a background setup is still running, or restore a
-    // paused/failed setup so the user can continue from the last downloaded byte.
-    void setupController.current.poll()
-      .then((next) => { if (next.status !== "idle") setSetup(next); })
-      .catch(() => undefined);
-    return () => { environmentGeneration.current += 1; };
-  }, [refreshEnvironment]);
+    let cancelled = false;
+    void (async () => {
+      // Re-open the panel while a background setup is still running, or restore a
+      // paused/failed setup so the user can continue from the last downloaded byte.
+      const next = await setupController.current.poll().catch(() => null);
+      if (cancelled) return;
+      if (next && next.status !== "idle") setSetup(next);
+      // 已完成的后台安装带有宿主确认的环境，直接采用；否则重新核验。
+      if (!(next?.status === "done" && adoptEnvironment(next.environment))) void refreshEnvironment();
+    })();
+    return () => { cancelled = true; environmentGeneration.current += 1; };
+  }, [refreshEnvironment, adoptEnvironment]);
 
   useEffect(() => {
     if (setup?.status !== "running") return;
@@ -178,12 +199,14 @@ export default function ReaderOcrPanel({ reader, settings, onOpen, onClose, onSe
     const timer = window.setInterval(() => {
       void setupController.current.poll().then((next) => {
         if (stopped) return;
+        // 终态快照已带回宿主确认的环境时直接采用，避免第二次 IPC 与安装收尾竞态。
+        const adopted = next.status === "done" && adoptEnvironment(next.environment);
         setSetup(next);
-        if (next.status !== "running") void refreshEnvironment();
+        if (next.status !== "running" && !adopted) void refreshEnvironment();
       }).catch((reason: unknown) => { if (!stopped) { setError(sanitizeOcrError(String(reason))); void refreshEnvironment(); } });
     }, 500);
     return () => { stopped = true; window.clearInterval(timer); };
-  }, [setup?.status]);
+  }, [setup?.status, adoptEnvironment, refreshEnvironment]);
 
   async function startSetup() {
     setError("");
