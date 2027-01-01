@@ -26,10 +26,6 @@ jobs:
       CARGO_PROFILE_DEV_DEBUG: "0"
       CARGO_PROFILE_TEST_DEBUG: "0"
       CARGO_BUILD_JOBS: "2"
-      FAROPDF_OCR_MODEL_DIR: ${{ runner.temp }}/faropdf-ocr-models
-      # 内置运行时把受管 site-dir 放在 PYTHONPATH 首位，再继承外部 PYTHONPATH；
-      # 这里把 CI 安装的依赖目录接到继承链上。
-      PYTHONPATH: ${{ runner.temp }}/faropdf-ocr-python
 
     steps:
       - uses: actions/checkout@v4
@@ -45,7 +41,7 @@ jobs:
       - name: Install pinned builtin OCR runtime into an isolated directory
         run: |
           python3 -m pip install --upgrade --disable-pip-version-check --no-warn-script-location \
-            --target "${{ runner.temp }}/faropdf-ocr-python" \
+            --target "$RUNNER_TEMP/faropdf-ocr-python" \
             "rapidocr==3.9.2" "onnxruntime>=1.17,<2" "pymupdf>=1.23,<2" "pillow>=10" "opencv-python-headless" "numpy"
           python3 -c "import rapidocr, onnxruntime, fitz, cv2, numpy; print('builtin ocr runtime importable')"
 
@@ -69,17 +65,22 @@ jobs:
           test -s tests/fixtures/ocr/scan-only-sample.pdf
 
       - name: Fetch and verify the builtin OCR models
-        run: python3 scripts/ocr/fetch_models.py "${{ runner.temp }}/faropdf-ocr-models"
+        run: python3 scripts/ocr/fetch_models.py "$RUNNER_TEMP/faropdf-ocr-models"
 
       - name: Test Rust backend and builtin OCR integration
         working-directory: src-tauri
         # 串行执行避免 env / 钥匙串 / 时间类夹具互相碰撞。
         # 前置已全部显式安装并通过上面的探测，内置 OCR 集成测试必须执行而非跳过。
+        # 内置运行时把受管 site-dir 放在 PYTHONPATH 首位，再继承外部 PYTHONPATH；
+        # 这里把 CI 安装的依赖目录接到继承链上。runner 上下文在作业级 env 不可用，
+        # 因此在 shell 里用 RUNNER_TEMP 显式导出。
         run: |
           set -o pipefail
-          cargo test --locked --lib -- --test-threads=1 --nocapture 2>&1 | tee "${{ runner.temp }}/faropdf-rust-test.log"
-          grep -F "ocr_e2e_tests::full_ocr_pipeline_runs_builtin_rapidocr_then_extracts_text_via_pdftotext" "${{ runner.temp }}/faropdf-rust-test.log"
-          if grep -F "[ocr_e2e_tests] skipping:" "${{ runner.temp }}/faropdf-rust-test.log"; then
+          export FAROPDF_OCR_MODEL_DIR="$RUNNER_TEMP/faropdf-ocr-models"
+          export PYTHONPATH="$RUNNER_TEMP/faropdf-ocr-python"
+          cargo test --locked --lib -- --test-threads=1 --nocapture 2>&1 | tee "$RUNNER_TEMP/faropdf-rust-test.log"
+          grep -F "ocr_e2e_tests::full_ocr_pipeline_runs_builtin_rapidocr_then_extracts_text_via_pdftotext" "$RUNNER_TEMP/faropdf-rust-test.log"
+          if grep -F "[ocr_e2e_tests] skipping:" "$RUNNER_TEMP/faropdf-rust-test.log"; then
             echo "::error::Builtin OCR integration test unexpectedly skipped"
             exit 1
           fi
