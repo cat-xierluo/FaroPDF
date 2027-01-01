@@ -102,9 +102,12 @@ export function SettingsPanel({ initialSection = "general", open, onClose, setti
         return;
       }
       if (event.key !== "Tab" || !panelRef.current) return;
-      const controls = panelRef.current.querySelectorAll<HTMLElement>(
-        'button:enabled, a[href], input:enabled:not([type="hidden"]), select:enabled, textarea:enabled',
-      );
+      const controls = Array.from(panelRef.current.querySelectorAll<HTMLElement>(
+        'button:enabled, a[href], input:enabled:not([type="hidden"]), select:enabled, textarea:enabled, summary, .settings-overlay__content[tabindex="0"]',
+      )).filter(control => {
+        const closed = control.closest("details:not([open])");
+        return !closed || control === closed.querySelector("summary");
+      }).sort((a, b) => a === b ? 0 : a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1);
       const first = controls[0];
       const last = controls[controls.length - 1];
       const current = document.activeElement;
@@ -199,6 +202,7 @@ export function SettingsPanel({ initialSection = "general", open, onClose, setti
           className="settings-overlay__content"
           key={activeSectionDescriptor.id}
           role="tabpanel"
+          tabIndex={0}
         >
           {activeSectionDescriptor.id === "general" ? (
             <GeneralSection onChange={handleChange} settings={settings} readerActions={readerActions} />

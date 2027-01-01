@@ -169,7 +169,8 @@ export function normalizeAppSettings(input: unknown): AppSettings {
       : defaults.themePreference,
     recentFiles: normalizeRecentFiles(input.recentFiles),
     defaultOcrProviderId:
-      typeof input.defaultOcrProviderId === "string" && providerIdsInclude(input, input.defaultOcrProviderId)
+      typeof input.defaultOcrProviderId === "string" &&
+      defaults.ocrProviders.some(provider => provider.id === input.defaultOcrProviderId)
         ? input.defaultOcrProviderId
         : defaults.defaultOcrProviderId,
     ocrModelDir: typeof input.ocrModelDir === "string" && input.ocrModelDir.trim() ? input.ocrModelDir : undefined,
@@ -224,8 +225,10 @@ export function validateAppSettings(settings: AppSettings): SettingsValidationRe
   if (settings.defaultOcrProviderId && !providerIds.has(settings.defaultOcrProviderId)) {
     errors.push("默认 OCR 后端不存在。");
   }
-  if (defaultProvider && !defaultProvider.enabled) {
-    errors.push("默认 OCR 后端必须先启用。");
+  // 已选择但未完成联网配置是可持久化的意图，不是执行许可。
+  // 本机默认仍须启用，已启用的联网 provider 继续接受下面的严格校验。
+  if (defaultProvider && !defaultProvider.enabled && !networkProviderTypes.has(defaultProvider.type)) {
+    errors.push("默认本机 OCR 后端必须先启用。");
   }
 
   for (const provider of settings.ocrProviders) {
@@ -275,10 +278,69 @@ function sanitizeApiKeyRefForDisplay(apiKeyRef: string | undefined): string | un
   return maskSecret(trimmed);
 }
 
-function providerIdsInclude(input: unknown, id: string): boolean {
-  // Legacy ids (`local-ocrmypdf`, `legal-skills`) both resolve to the built-in rapidocr provider.
-  if (id === "local-ocrmypdf" || id === "legal-skills") return false;
-  return Array.isArray(input) && input.some((provider) => isRecord(provider) && provider.id === id);
+/** OCR 状态由宿主读取持久化路径；前端需核对请求前后读回及明确指定路径。 */
+export function ocrRuntimeConfigKey(settings: Pick<AppSettings, "ocrModelDir" | "ocrPythonPath">): string {
+  return JSON.stringify([settings.ocrModelDir?.trim() ?? "", settings.ocrPythonPath?.trim() ?? ""]);
+}
+
+export function isOcrRuntimeReportForSettings(
+  settings: Pick<AppSettings, "ocrModelDir" | "ocrPythonPath">,
+  report: { model_dir: string; python: string | null },
+): boolean {
+  const model = settings.ocrModelDir?.trim();
+  const python = settings.ocrPythonPath?.trim();
+  return (!model || report.model_dir === model) && (!python || report.python === python);
+}
+
+/** 保存的默认意图独立于可执行状态；不存在的旧标识只回到内置本机项。 */
+export function getDefaultOcrProvider(settings: AppSettings): OcrProviderConfig | undefined {
+  return settings.ocrProviders.find(provider => provider.id === settings.defaultOcrProviderId)
+    ?? settings.ocrProviders.find(provider => provider.type === "rapidocr");
+}
+
+/** 仅识别宿主实际支持的引用形式；这不是读取钥匙串或验证服务连接。 */
+export function isOcrProviderCredentialReference(provider: OcrProviderConfig, reference = provider.apiKeyRef): boolean {
+  const value = reference?.trim() ?? "";
+  if (!isCredentialReference(value)) return false;
+  if (/^env:[A-Za-z_][A-Za-z0-9_]*$/.test(value)) return true;
+  const prefix = `keychain:${provider.id}:`;
+  return value.startsWith(prefix) && value.length > prefix.length;
+}
+
+export function hasOcrProviderConfiguration(provider: OcrProviderConfig): boolean {
+  if (localProviderTypes.has(provider.type)) return !provider.requiresNetworkConsent;
+  return networkProviderTypes.has(provider.type) && provider.requiresNetworkConsent
+    && isAllowedOcrEndpoint(provider.endpoint) && isOcrProviderCredentialReference(provider);
+}
+
+/** 仅由用户明确选择卡片触发；不会改变未选服务的地址/引用，也不会联网。 */
+export function selectOcrProvider(settings: AppSettings, providerId: string): AppSettings {
+  if (!settings.ocrProviders.some(provider => provider.id === providerId)) return settings;
+  return {
+    ...settings,
+    defaultOcrProviderId: providerId,
+    ocrProviders: settings.ocrProviders.map(provider => ({
+      ...provider,
+      enabled: provider.id === providerId && hasOcrProviderConfiguration(provider),
+    })),
+  };
+}
+
+/** 仅由明确的配置保存触发；未选服务不能被迟到的保存激活。 */
+export function saveOcrProviderConfiguration(
+  settings: AppSettings,
+  providerId: string,
+  patch: Pick<OcrProviderConfig, "endpoint" | "apiKeyRef">,
+): AppSettings {
+  return {
+    ...settings,
+    ocrProviders: settings.ocrProviders.map(provider => {
+      if (provider.id !== providerId || !networkProviderTypes.has(provider.type)) return provider;
+      const next = { ...provider, ...patch };
+      next.enabled = settings.defaultOcrProviderId === providerId && hasOcrProviderConfiguration(next);
+      return next;
+    }),
+  };
 }
 
 function normalizeOcrProviders(input: unknown): OcrProviderConfig[] {

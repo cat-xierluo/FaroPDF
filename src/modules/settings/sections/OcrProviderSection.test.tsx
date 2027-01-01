@@ -1,90 +1,144 @@
-import { render, screen } from "@testing-library/react";
+import { invoke } from "@tauri-apps/api/core";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, test, vi } from "vitest";
+import { afterEach, describe, expect, test, vi } from "vitest";
 import { createDefaultAppSettings, exportSafeAppSettings } from "../../../shared/settings/defaults";
+import { createMemorySettingsBackend, createSettingsService } from "../../../shared/settings/service";
 import type { AppSettings } from "../../../shared/settings/types";
 import { OcrProviderSection } from "./OcrProviderSection";
 import { ControlledHarness } from "./testUtils";
 
-function settingsWithRawPaddleKey(): AppSettings {
-  const settings = createDefaultAppSettings();
-  settings.ocrProviders = settings.ocrProviders.map((provider) =>
-    provider.id === "paddleocr"
-      ? {
-          ...provider,
-          enabled: true,
-          endpoint: "https://ocr.example.test/paddle",
-          apiKeyRef: "paddle-secret-123456",
-        }
-      : provider,
-  );
-  // 与生产 SettingsPanel 容器一致：进入 section 前先 exportSafe 脱敏 apiKeyRef 占位。
-  return exportSafeAppSettings(settings);
+vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
+
+function mount(initial = createDefaultAppSettings()) {
+  const service = createSettingsService(createMemorySettingsBackend());
+  const writes: Promise<AppSettings>[] = [];
+  const lastChange = vi.fn<(settings: AppSettings) => void>();
+  render(<ControlledHarness initial={initial}>
+    {(settings, setSettings) => <OcrProviderSection settings={settings} onChange={next => {
+      lastChange(next);
+      setSettings(next);
+      writes.push(service.updateSettings(next));
+    }} />}
+  </ControlledHarness>);
+  return { service, writes, lastChange };
 }
 
 describe("OcrProviderSection", () => {
-  test("renders default backend, provider list and masked API key placeholder", () => {
-    render(<OcrProviderSection settings={settingsWithRawPaddleKey()} onChange={() => undefined} />);
+  afterEach(() => { vi.unstubAllGlobals(); vi.resetAllMocks(); });
 
-    expect(screen.getByLabelText("默认 OCR 后端")).toBeInTheDocument();
-    expect(screen.getByLabelText("PaddleOCR API Key 引用")).toHaveAttribute("placeholder", "padd...3456");
-    expect(screen.queryByDisplayValue("paddle-secret-123456")).not.toBeInTheDocument();
-    expect(screen.queryByText("paddle-secret-123456")).not.toBeInTheDocument();
+  test("shows three engine cards and only the selected engine; advanced local paths are collapsed", async () => {
+    const user = userEvent.setup();
+    const { lastChange } = mount();
+    expect(screen.getAllByRole("radio")).toHaveLength(3);
+    expect(screen.getByRole("radio", { name: "RapidOCR（本机）" })).toBeChecked();
+    expect(screen.getByRole("radio", { name: "PaddleOCR" })).not.toBeChecked();
+    expect(screen.getByRole("region", { name: "本机识别模块" })).toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "PaddleOCR 配置" })).not.toBeInTheDocument();
+    const details = screen.getByText("高级配置").closest("details")!;
+    expect(details).not.toHaveAttribute("open");
+    await user.click(screen.getByText("高级配置"));
+    await user.type(screen.getByLabelText("模型目录"), "/fixture/models");
+    expect(lastChange).not.toHaveBeenCalled();
+    await user.click(screen.getByRole("button", { name: "保存高级配置" }));
+    expect(lastChange.mock.calls.at(-1)?.[0].ocrModelDir).toBe("/fixture/models");
+    expect(invoke).not.toHaveBeenCalled();
   });
 
-  test("edits provider enablement, endpoint, key reference and network confirmation", async () => {
+  test("persists pending selection, explicit config save and switching with all existing refs retained", async () => {
     const user = userEvent.setup();
-    const lastChange = vi.fn<(settings: AppSettings) => void>();
-    render(
-      <ControlledHarness initial={createDefaultAppSettings()}>
-        {(settings, setSettings) => (
-          <OcrProviderSection
-            settings={settings}
-            onChange={(next) => {
-              lastChange(next);
-              setSettings(next);
-            }}
-          />
-        )}
-      </ControlledHarness>,
-    );
-
-    await user.click(screen.getByLabelText("启用 PaddleOCR"));
-    await user.type(screen.getByLabelText("PaddleOCR Endpoint"), "https://ocr.example.test/paddle");
-    await user.type(screen.getByLabelText("PaddleOCR API Key 引用"), "paddle-secret-123456");
-    await user.tab();
-    await user.click(screen.getByLabelText("联网 OCR 需要确认"));
-
-    const lastSettings = lastChange.mock.calls.at(-1)?.[0];
-    const paddleocr = lastSettings?.ocrProviders.find((provider) => provider.id === "paddleocr");
-
-    expect(paddleocr?.enabled).toBe(true);
-    expect(paddleocr?.endpoint).toBe("https://ocr.example.test/paddle");
-    expect(paddleocr?.apiKeyRef).toBe("padd...3456");
-    expect(JSON.stringify(lastSettings)).not.toContain("paddle-secret-123456");
-    expect(lastSettings?.requireNetworkOcrConfirmation).toBe(false);
+    const initial = createDefaultAppSettings();
+    initial.ocrProviders = initial.ocrProviders.map(p => p.id === "mineru" ? { ...p, apiKeyRef: "keychain:mineru:configured", endpoint: "https://fixture.example.test/mineru" } : p);
+    const { service, writes, lastChange } = mount(initial);
+    await user.click(screen.getByRole("radio", { name: "PaddleOCR" }));
+    await Promise.all(writes);
+    const pending = await service.readSettings();
+    expect(pending.defaultOcrProviderId).toBe("paddleocr");
+    expect(pending.ocrProviders.find(p => p.id === "paddleocr")?.enabled).toBe(false);
+    expect(screen.queryByRole("region", { name: "本机识别模块" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "MinerU 配置" })).not.toBeInTheDocument();
+    const before = lastChange.mock.calls.length;
+    await user.type(screen.getByLabelText("PaddleOCR 服务地址"), "https://fixture.example.test/paddle");
+    await user.type(screen.getByLabelText("PaddleOCR API Key 引用（可选）"), "env:FIXTURE_OCR");
+    expect(lastChange).toHaveBeenCalledTimes(before);
+    const save = screen.getByRole("button", { name: "保存服务配置" });
+    expect(save).toHaveClass("settings-action-button");
+    await user.click(save);
+    await Promise.all(writes);
+    expect((await service.readSettings()).ocrProviders.find(p => p.id === "paddleocr")).toMatchObject({
+      enabled: true, endpoint: "https://fixture.example.test/paddle", apiKeyRef: "env:FIXTURE_OCR",
+    });
+    await user.click(screen.getByRole("radio", { name: "MinerU" }));
+    await Promise.all(writes);
+    const next = await service.readSettings();
+    expect(next.defaultOcrProviderId).toBe("mineru");
+    expect(next.ocrProviders.find(p => p.id === "mineru")).toMatchObject({ enabled: true, apiKeyRef: "keychain:mineru:configured" });
+    expect(next.ocrProviders.find(p => p.id === "paddleocr")).toMatchObject({ enabled: false, apiKeyRef: "env:FIXTURE_OCR", endpoint: "https://fixture.example.test/paddle" });
+    expect(invoke).not.toHaveBeenCalled();
   });
 
-  test("switches default OCR provider via select", async () => {
+  test("raw or unsupported reference does not replace preserved credential or activate a provider", async () => {
     const user = userEvent.setup();
-    const lastChange = vi.fn<(settings: AppSettings) => void>();
-    render(
-      <ControlledHarness initial={createDefaultAppSettings()}>
-        {(settings, setSettings) => (
-          <OcrProviderSection
-            settings={settings}
-            onChange={(next) => {
-              lastChange(next);
-              setSettings(next);
-            }}
-          />
-        )}
-      </ControlledHarness>,
-    );
+    const initial = createDefaultAppSettings();
+    initial.defaultOcrProviderId = "paddleocr";
+    initial.ocrProviders = initial.ocrProviders.map(p => p.id === "paddleocr" ? { ...p, apiKeyRef: "fixture-raw-only-text" } : p);
+    const { lastChange } = mount(exportSafeAppSettings(initial));
+    const field = screen.getByLabelText("PaddleOCR API Key 引用（可选）");
+    expect(field).toHaveValue("");
+    expect(screen.queryByDisplayValue("fixture-raw-only-text")).not.toBeInTheDocument();
+    await user.type(screen.getByLabelText("PaddleOCR 服务地址"), "https://fixture.example.test");
+    await user.type(field, "credential:fixture");
+    await user.click(screen.getByRole("button", { name: "保存服务配置" }));
+    expect(screen.getByRole("status")).toHaveTextContent("请输入有效");
+    expect(lastChange).not.toHaveBeenCalled();
+    expect(invoke).not.toHaveBeenCalled();
+  });
 
-    await user.selectOptions(screen.getByLabelText("默认 OCR 后端"), "paddleocr");
+  test("local status is a read-only host receipt, not installation", async () => {
+    vi.stubGlobal("__TAURI_INTERNALS__", {});
+    vi.mocked(invoke).mockImplementation(async command => command === "read_app_settings" ? {} as never : { python: "/fixture/python", deps_ok: true, models: [], missing_dependencies: [], models_ok: true, ready: true } as never);
+    mount();
+    await waitFor(() => expect(screen.getByLabelText("本机环境状态")).toHaveTextContent("已就绪"));
+    expect(invoke).toHaveBeenCalledWith("ocr_setup_status");
+    expect(invoke).not.toHaveBeenCalledWith("ocr_setup_start");
+  });
 
-    const lastCall = lastChange.mock.calls.at(-1)?.[0];
-    expect(lastCall?.defaultOcrProviderId).toBe("paddleocr");
+  test("keychain late response updates captured provider only after changing default", async () => {
+    vi.stubGlobal("__TAURI_INTERNALS__", {});
+    let resolve!: (value: unknown) => void;
+    vi.mocked(invoke).mockImplementation((command: string) => {
+      if (command === "store_ocr_provider_key") return new Promise(resolver => { resolve = resolver; });
+      return Promise.reject(new Error("fixture unavailable"));
+    });
+    const user = userEvent.setup();
+    const initial = { ...createDefaultAppSettings(), defaultOcrProviderId: "paddleocr" };
+    const { service, writes, lastChange } = mount(initial);
+    const input = screen.getByLabelText("PaddleOCR API Key（存入钥匙串）");
+    const synthetic = "fixture-only-text";
+    await user.type(input, synthetic);
+    expect(input).toHaveValue(synthetic);
+    expect(lastChange).not.toHaveBeenCalled();
+    await user.click(screen.getByRole("button", { name: "保存到钥匙串" }));
+    await user.click(screen.getByRole("radio", { name: "MinerU" }));
+    await act(async () => resolve("keychain:paddleocr:configured"));
+    await Promise.all(writes);
+    const next = await service.readSettings();
+    expect(next.defaultOcrProviderId).toBe("mineru");
+    expect(next.ocrProviders.find(p => p.id === "paddleocr")).toMatchObject({ apiKeyRef: "keychain:paddleocr:configured", enabled: false });
+    expect(next.ocrProviders.find(p => p.id === "mineru")?.apiKeyRef).toBe("");
+    expect(JSON.stringify(next)).not.toContain(synthetic);
+    expect(invoke).toHaveBeenCalledWith("store_ocr_provider_key", { providerId: "paddleocr", secret: synthetic });
+    expect(invoke).not.toHaveBeenCalledWith("start_ocr_job", expect.anything());
+  });
+
+  test("selected desktop keychain action retains the disabled shared button style", async () => {
+    vi.stubGlobal("__TAURI_INTERNALS__", {});
+    const user = userEvent.setup();
+    mount({ ...createDefaultAppSettings(), defaultOcrProviderId: "paddleocr" });
+    expect(screen.getByRole("button", { name: "保存到钥匙串" })).toHaveClass("settings-action-button");
+    expect(screen.getByRole("button", { name: "保存到钥匙串" })).toBeDisabled();
+    await user.click(screen.getByRole("radio", { name: "MinerU" }));
+    expect(screen.getByRole("button", { name: "保存到钥匙串" })).toHaveClass("settings-action-button");
+    expect(screen.getByRole("button", { name: "保存到钥匙串" })).toBeDisabled();
   });
 });

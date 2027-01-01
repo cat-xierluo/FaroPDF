@@ -263,6 +263,7 @@ export function AboutSection({ settings, onChange, updateClient, onOpenReleaseLo
               </a>
             ) : null}
             <button
+              className="settings-action-button"
               data-testid="about-check-update"
               disabled={checkButtonDisabled}
               onClick={handleCheckUpdate}
@@ -270,9 +271,10 @@ export function AboutSection({ settings, onChange, updateClient, onOpenReleaseLo
             >
               {status === "checking" ? "正在检查更新…" : "检查更新"}
             </button>
-            {onOpenReleaseLog && <button type="button" onClick={onOpenReleaseLog}>索拉里斯星·值班记录</button>}
+            {onOpenReleaseLog && <button className="settings-action-button" type="button" onClick={onOpenReleaseLog}>索拉里斯星·值班记录</button>}
             {showInstallButton ? (
               <button
+                className="settings-action-button"
                 data-testid="about-install-update"
                 disabled={isWorking}
                 onClick={handleInstallUpdate}

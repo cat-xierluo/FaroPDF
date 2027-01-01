@@ -198,7 +198,7 @@ export function GeneralSection({ settings, onChange, readerActions }: GeneralSec
         <div className="settings-recent__heading">
           <h3>{dict.settings.general.recentSection}</h3>
           {readerActions && settings.recentFiles.length > 0 && (
-            <button className="settings-recent__clear" type="button" onClick={readerActions.clearRecent}>
+            <button className="settings-action-button settings-recent__clear" type="button" onClick={readerActions.clearRecent}>
               {dict.welcome.clearRecent}
             </button>
           )}
@@ -210,7 +210,7 @@ export function GeneralSection({ settings, onChange, readerActions }: GeneralSec
             {settings.recentFiles.map((file) => readerActions ? (
               <li className="settings-recent__row" key={file.path}>
                 <button
-                  className="settings-recent__open"
+                  className="settings-action-button settings-recent__open"
                   type="button"
                   title={file.name}
                   onClick={() => readerActions.openRecent(file)}
@@ -224,7 +224,7 @@ export function GeneralSection({ settings, onChange, readerActions }: GeneralSec
                   </span>
                 </button>
                 <button
-                  className="settings-recent__remove"
+                  className="settings-action-button settings-recent__remove"
                   aria-label={dict.welcome.removeRecent(file.name)}
                   onClick={() => readerActions.removeRecent(file)}
                   type="button"

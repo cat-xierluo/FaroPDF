@@ -716,9 +716,10 @@ Foundation Gate 已落地以下边界，后续 worker 默认只修改自己任�
 - `validateAppSettings`：校验缩放范围、外观偏好、默认 OCR provider、联网 provider endpoint、apiKeyRef 和联网确认策略。
 - `sanitizeAppSettingsForStorage` / `exportSafeAppSettings`：保存和展示前对 API Key 引用脱敏。
 - `createSettingsService`：通过 Tauri command 读取、校验和写入设置。
-- `SettingsPanel`：支持外观偏好、默认保存策略、默认缩放、阅读模式、OCR provider、联网 OCR 确认和外部 provider endpoint/apiKeyRef 编辑。
+- `SettingsPanel`：默认 OCR 意图与内部 `enabled` 执行门分离；明确选择卡片即时持久化，未配置联网服务可保存默认但保持禁用。保存选中服务配置才根据合法 endpoint 与宿主支持的凭据引用开放执行；未选端点、引用保留，旧禁用值不在归一化中自行激活。真实凭据仅在调度边界解析且上传仍需确认。
+- `ReaderOcrPanel`：首次选择保存意图，保留手选及恢复的运行任务；本机状态请求前后核对已落盘模型/解释器配置与回执的明确路径，未知或不一致时禁止启动。联网确认绑定当前文档、服务配置和目标路径，变化后需重新确认。
 
-`src-tauri/src/lib.rs` 已提供 `read_app_settings` 与 `write_app_settings`，但生产 `App.tsx` 当前仍直接 `createDefaultAppSettings()`，`handleSettingsChange` 也只更新 React state；`createSettingsService` 未接入应用启动/保存链路，recentFiles 没有生产写入，Welcome 最近文件点击只是反馈。设置持久化底座存在不等于产品行为已接通，统一由 ISS-RDR-05 收口。
+生产 `App.tsx` 通过 `createSettingsService(createRuntimeSettingsBackend())` 启动读回并串行保存；宿主使用 `read_app_settings` / `write_app_settings`，浏览器使用 localStorage。界面会话设定即时生效，写入失败仍保留当前会话值；关键 OCR 就绪回执另核持久读回，不能仅依赖乐观界面值。
 
 ### Scan Preprocess
 
