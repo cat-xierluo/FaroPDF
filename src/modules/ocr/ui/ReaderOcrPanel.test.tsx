@@ -172,6 +172,69 @@ describe("ReaderOcrPanel", () => {
     expect(screen.queryByTestId("ocr-setup-card")).not.toBeInTheDocument();
   });
 
+  const setupProgress = (status: string, error: string | null = null) => ({
+    status, stage: status, title: "测试模块安装", detail: "", received: 0, total: 0, items: [], error,
+  });
+
+  test("安装失败快照不会因随后报告就绪而自动解锁，手动重查可确认恢复", async () => {
+    invoke.mockImplementation(async (command: string) => {
+      if (command === "read_app_settings") return {};
+      if (command === "list_ocr_jobs" || command === "list_scan_preprocess_jobs") return [];
+      if (command === "ocr_setup_status") return hostReady;
+      if (command === "ocr_setup_poll") return setupProgress("failed", "模型校验失败");
+      throw new Error("unexpected command");
+    });
+    mount();
+    expect(await screen.findByText("模型校验失败")).toBeInTheDocument();
+    // 失败快照不会被误当成安装成功；但宿主环境已核验就绪时识别入口仍可用，错误保持可见。
+    await ready();
+    expect(screen.getByText("模型校验失败")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "重新检查" }));
+    await waitFor(() => expect(screen.getByRole("button", { name: "重试并继续" })).toBeInTheDocument());
+  });
+
+  test("重开暂停的安装可继续，完成后再自动核验", async () => {
+    let phase: "cancelled" | "running" | "done" = "cancelled";
+    invoke.mockImplementation(async (command: string) => {
+      if (command === "read_app_settings") return {};
+      if (command === "list_ocr_jobs" || command === "list_scan_preprocess_jobs") return [];
+      if (command === "ocr_setup_status") return phase === "done" ? hostReady : { ...hostReady, models_ok: false, ready: false };
+      if (command === "ocr_setup_poll") return setupProgress(phase);
+      if (command === "ocr_setup_start") { phase = "running"; return setupProgress("running"); }
+      throw new Error("unexpected command");
+    });
+    mount();
+    await screen.findByText(/已暂停，可从断点继续/);
+    fireEvent.click(screen.getByRole("button", { name: "重试并继续" }));
+    await waitFor(() => expect(screen.getByRole("button", { name: "暂停下载" })).toBeInTheDocument());
+    phase = "done";
+    await waitFor(() => expect(screen.queryByTestId("ocr-setup-card")).not.toBeInTheDocument(), { timeout: 4000 });
+    await ready();
+  });
+
+  test("关闭面板取消剩余自动核验，旧定时器不再调用宿主", async () => {
+    let statusCalls = 0;
+    let phase: "running" | "done" = "running";
+    invoke.mockImplementation(async (command: string) => {
+      if (command === "read_app_settings") return {};
+      if (command === "list_ocr_jobs" || command === "list_scan_preprocess_jobs") return [];
+      if (command === "ocr_setup_status") { statusCalls += 1; return phase === "done" ? hostReady : { ...hostReady, models_ok: false, ready: false }; }
+      if (command === "ocr_setup_poll") return setupProgress(phase);
+      if (command === "ocr_setup_start") { phase = "running"; return setupProgress("running"); }
+      throw new Error("unexpected command");
+    });
+    const view = mount();
+    await screen.findByTestId("ocr-setup-card");
+    fireEvent.click(screen.getByRole("button", { name: "下载并安装" }));
+    await waitFor(() => expect(screen.getByRole("button", { name: "暂停下载" })).toBeInTheDocument());
+    fireEvent.click(screen.getByRole("button", { name: "关闭扫描与 OCR" }));
+    view.unmount();
+    const afterClose = statusCalls;
+    phase = "done";
+    await new Promise((resolve) => setTimeout(resolve, 1500));
+    expect(statusCalls).toBe(afterClose);
+  });
+
   test("restores completed result on reopen", async () => {
     invoke.mockImplementation(async (command: string) => command === "list_ocr_jobs" ? [stored()] : []);
     const first = mount();
