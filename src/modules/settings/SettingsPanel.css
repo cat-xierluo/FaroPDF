@@ -32,9 +32,10 @@
   grid-template-areas:
     "header header"
     "nav    content";
-  /* 内容决定高度；长设置仅滚动内容区，标题与导航始终可达。 */
+  /* 外框固定，窗口较小时四周各留 16px；长设置只滚动内容区。 */
+  box-sizing: border-box;
   width: min(744px, calc(100% - 32px));
-  max-height: min(720px, calc(100% - 32px));
+  height: min(600px, calc(100% - 32px));
   min-height: 0;
   min-width: 0;
   background: var(--surface);
@@ -225,6 +226,7 @@
   min-height: 0;
   padding: 16px 20px;
   overflow-y: auto;
+  scrollbar-gutter: stable;
   overscroll-behavior: contain;
   overflow-wrap: anywhere;
   background: var(--surface);
@@ -244,8 +246,6 @@
       "header"
       "topnav"
       "content";
-    width: calc(100% - 24px);
-    max-height: calc(100% - 24px);
   }
   .settings-overlay__nav {
     display: none;
@@ -388,22 +388,6 @@
   font-weight: 600;
 }
 
-.settings-recent__heading,
-.settings-recent__row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 6px;
-}
-
-.settings-recent__heading h3 {
-  margin: 0;
-  color: var(--fg);
-  font-size: 13px;
-  line-height: 18px;
-  font-weight: 600;
-}
-
 /* ISS-UX-17: scoped action controls must not inherit platform button colors.
    The existing muted token provides a visible border in both themes. */
 .settings-action-button {
@@ -445,69 +429,6 @@
   color: var(--muted);
   cursor: not-allowed;
   opacity: 1;
-}
-
-.settings-recent__clear,
-.settings-recent__open,
-.settings-recent__remove {
-  padding: 6px 7px;
-}
-
-.settings-recent__open {
-  flex: 1;
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto;
-  min-width: 0;
-  text-align: start;
-  align-items: center;
-  gap: 8px;
-}
-
-.settings-recent__open .settings-recent__name {
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.settings-recent__remove {
-  display: grid;
-  place-items: center;
-}
-
-.settings-recent__open:hover .settings-recent__name,
-.settings-recent__open:hover .settings-recent__meta,
-.settings-recent__open:active .settings-recent__name,
-.settings-recent__open:active .settings-recent__meta {
-  color: inherit;
-}
-
-.settings-recent__list {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-
-.settings-recent__item {
-  display: flex;
-  justify-content: space-between;
-  align-items: baseline;
-  padding: 6px 8px;
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  background: var(--surface-strong);
-}
-
-.settings-recent__name {
-  color: var(--fg);
-  font-size: 13px;
-}
-
-.settings-recent__meta {
-  color: var(--muted);
-  font-size: 12px;
 }
 
 .settings-shortcut-group {

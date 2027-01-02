@@ -66,7 +66,7 @@ describe("WelcomeScreen 最近段", () => {
     vi.restoreAllMocks();
   });
 
-  test("最近文件 > 4 时仅显示前 4 个", () => {
+  test("最近文件 > 5 时仅显示前 5 个", () => {
     const recents: RecentPdfFile[] = Array.from({ length: 6 }, (_, i) =>
       makeRecent({ path: `/case/file-${i}.pdf`, name: `file-${i}.pdf` }),
     );
@@ -74,9 +74,9 @@ describe("WelcomeScreen 最近段", () => {
 
     const grid = screen.getByTestId("welcome-recent-grid");
     const tiles = within(grid).getAllByTestId("welcome-recent-tile");
-    expect(tiles).toHaveLength(4);
+    expect(tiles).toHaveLength(5);
     expect(tiles[0]).toHaveAttribute("data-recent-path", "/case/file-0.pdf");
-    expect(tiles[3]).toHaveAttribute("data-recent-path", "/case/file-3.pdf");
+    expect(tiles[4]).toHaveAttribute("data-recent-path", "/case/file-4.pdf");
   });
 
   test("点击最近缩略图触发 onOpenRecent 并传 entry", async () => {
@@ -94,6 +94,25 @@ describe("WelcomeScreen 最近段", () => {
 
     expect(onOpenRecent).toHaveBeenCalledTimes(1);
     expect(onOpenRecent.mock.calls[0]?.[0]?.path).toBe("/case/b.pdf");
+  });
+
+  test("单条移除不打开文件，下一条历史补齐第五位", async () => {
+    const user = userEvent.setup({ pointerEventsCheck: 0 });
+    const recents = Array.from({ length: 6 }, (_, i) => makeRecent({ path: `/case/file-${i}.pdf`, name: `file-${i}.pdf` }));
+    const open = vi.fn(), remove = vi.fn(), clear = vi.fn();
+    const view = render(<WelcomeScreen recentFiles={recents} onOpenRecent={open} onRemoveRecent={remove} onClearRecent={clear} />);
+    await user.click(screen.getAllByTestId("welcome-recent-remove")[1]!);
+    expect(remove).toHaveBeenCalledExactlyOnceWith(recents[1]);
+    expect(open).not.toHaveBeenCalled();
+    const remaining = recents.filter((_, i) => i !== 1);
+    view.rerender(<WelcomeScreen recentFiles={remaining} onOpenRecent={open} onRemoveRecent={remove} onClearRecent={clear} />);
+    expect(screen.getAllByTestId("welcome-recent-tile")).toHaveLength(5);
+    expect(screen.getAllByTestId("welcome-recent-tile")[4]).toHaveAttribute("data-recent-path", "/case/file-5.pdf");
+    await user.click(screen.getByTestId("welcome-clear-recent"));
+    expect(clear).toHaveBeenCalledTimes(1);
+    view.rerender(<WelcomeScreen recentFiles={[]} onOpenRecent={open} onRemoveRecent={remove} onClearRecent={clear} />);
+    expect(screen.queryByTestId("welcome-recent-grid")).not.toBeInTheDocument();
+    expect(screen.getByTestId("welcome-dropzone")).toBeInTheDocument();
   });
 
   test("点击「清除最近」触发 onClearRecent", async () => {
