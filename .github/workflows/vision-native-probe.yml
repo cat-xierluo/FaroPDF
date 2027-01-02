@@ -59,3 +59,19 @@ jobs:
           status=0
           "$probe_dir/vision-probe" unexpected || status=$?
           [[ "$status" -eq 2 ]]
+
+      - name: Render and recognize generated scan PDF
+        shell: bash
+        run: |
+          set -euo pipefail
+          probe_dir="$(mktemp -d "${RUNNER_TEMP}/vision-pdf-probe.XXXXXX")"
+          trap 'rm -rf "$probe_dir"' EXIT
+          xcrun --sdk macosx swiftc -parse-as-library \
+            scripts/etv/vision-native-probe/Recognition.swift \
+            scripts/etv/vision-native-probe/PDFRecognitionProbe.swift \
+            -framework Vision -framework CoreGraphics -framework CoreText \
+            -o "$probe_dir/vision-pdf-probe"
+          "$probe_dir/vision-pdf-probe"
+          status=0
+          "$probe_dir/vision-pdf-probe" unexpected || status=$?
+          [[ "$status" -eq 2 ]]
