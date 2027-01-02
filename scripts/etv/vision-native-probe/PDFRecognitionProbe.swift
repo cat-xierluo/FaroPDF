@@ -201,6 +201,43 @@ private struct RecognitionPage: Encodable {
     let observations: [PDFObservation]
 }
 
+// Diagnostic payload is confined to the fixed generated page B; there is no
+// caller document or file path. Keep failed observations distinct from accepted
+// RecognitionPage output, even when one observation invalidates the whole page.
+private struct ObservationDiagnostic: Encodable {
+    let text: String
+    let confidence: Float
+    let normalizedLowerLeft: [Double]
+    let pixelLowerLeft: [Double]
+    let displayTopLeft: [Double]
+    let displayArea: Double
+    let markerOverlapAreas: [Double]
+    let markerOverlapRatios: [Double?]
+    let matchingMarkerIndices: [Int]
+}
+
+private struct MarkerDiagnostic: Encodable {
+    let index: Int
+    let expectedText: String
+    let region: [Double]
+    let actualTokens: [String]
+    let actualCompact: String
+    let expectedCompact: String
+    let exactMatch: Bool
+}
+
+private struct RecognitionDiagnostic: Encodable {
+    let page = 2
+    var stage = "not-attempted"
+    var outputRevision: Int? = nil
+    var outputSupportedLanguages: [String]? = nil
+    var expectedMarkerRegions: [[Double]] = []
+    var observations: [ObservationDiagnostic] = []
+    var markers: [MarkerDiagnostic] = []
+    var failedObservationIndex: Int? = nil
+    var failedMarkerIndex: Int? = nil
+}
+
 private struct PDFReport: Encodable {
     let mode = "native-vision-pdf-input-probe-only"
     let pdfTextLayer = "NOT_VERIFIED"
@@ -214,6 +251,7 @@ private struct PDFReport: Encodable {
     let renderedPages: [RenderReport]
     let rasterDiagnostics: [RasterDiagnostic]
     let recognitionAttemptedPages: [Int]
+    let recognitionDiagnostic: RecognitionDiagnostic
     let recognitionPages: [RecognitionPage]
     let reason: String?
 }
@@ -366,13 +404,14 @@ private func recordedRaster(_ page: CGPDFPage, spec: ScanSpec, authored: Raster,
 }
 
 @available(macOS 10.15, *)
-private func recognizedB(_ result: VisionProbeResult, raster: Raster, transform: CGAffineTransform) throws -> RecognitionPage {
+private func recognizedB(_ result: VisionProbeResult, raster: Raster, transform: CGAffineTransform,
+                         diagnostic: inout RecognitionDiagnostic) throws -> RecognitionPage {
     let spec = scanB
     let scaleX = CGFloat(raster.width) / CGFloat(spec.width)
     let scaleY = CGFloat(raster.height) / CGFloat(spec.height)
     var marks = [[(CGFloat, String)]](repeating: [], count: spec.markers.count)
     var observations: [PDFObservation] = []
-    for item in result.observations {
+    let geometry = result.observations.map { item -> (VisionProbeObservation, CGRect, CGRect, [Int]) in
         // Recognition helper already validates normalized box and confidence.
         let pixel = CGRect(x: CGFloat(item.box[0]) * CGFloat(raster.width),
                            y: CGFloat(item.box[1]) * CGFloat(raster.height),
@@ -380,7 +419,21 @@ private func recognizedB(_ result: VisionProbeResult, raster: Raster, transform:
                            height: CGFloat(item.box[3]) * CGFloat(raster.height))
         let display = CGRect(x: pixel.minX / scaleX, y: CGFloat(spec.height) - pixel.maxY / scaleY,
                              width: pixel.width / scaleX, height: pixel.height / scaleY)
-        let matches = spec.markers.indices.filter { area(display.intersection(spec.markers[$0].region)) >= 0.80 * area(display) }
+        let displayArea = area(display)
+        let overlapAreas = spec.markers.map { area(display.intersection($0.region)) }
+        let matches = spec.markers.indices.filter { overlapAreas[$0] >= 0.80 * displayArea }
+        diagnostic.observations.append(ObservationDiagnostic(
+            text: item.text, confidence: item.confidence, normalizedLowerLeft: item.box,
+            pixelLowerLeft: numbers(pixel), displayTopLeft: numbers(display), displayArea: Double(displayArea),
+            markerOverlapAreas: overlapAreas.map { Double($0) },
+            markerOverlapRatios: overlapAreas.map { displayArea > 0 ? finite($0 / displayArea) : nil },
+            matchingMarkerIndices: matches))
+        return (item, pixel, display, matches)
+    }
+    diagnostic.stage = "observation-region"
+    for (observationIndex, geometryItem) in geometry.enumerated() {
+        let (item, pixel, display, matches) = geometryItem
+        diagnostic.failedObservationIndex = observationIndex
         guard area(display) > 0, matches.count == 1, let index = matches.first,
               spec.markers.indices.filter({ $0 != index }).allSatisfy({ area(display.intersection(spec.markers[$0].region)) == 0 })
         else { throw PDFProbeFailure.observationMismatch }
@@ -391,16 +444,32 @@ private func recognizedB(_ result: VisionProbeResult, raster: Raster, transform:
         // Independent authored /Rotate 90 + asymmetric CropBox geometry, not the
         // inverse under test. Top-left display (x,y) -> raw PDF (47+y,67+x).
         let expected = corners.map { CGPoint(x: 47 + CGFloat(spec.height) - $0.y / scaleY, y: 67 + $0.x / scaleX) }
+        diagnostic.stage = "observation-inverse-geometry"
         guard zip(raw, expected).allSatisfy({ near($0.0, $0.1) }) else { throw PDFProbeFailure.rasterGeometry }
+        diagnostic.stage = "observation-region"
         observations.append(PDFObservation(text: item.text, confidence: item.confidence, normalizedLowerLeft: item.box,
                                            pixelLowerLeft: numbers(pixel), displayTopLeft: numbers(display), pdfQuad: raw.map(point)))
     }
     func compact(_ text: String) -> String { text.components(separatedBy: .whitespacesAndNewlines).joined() }
+    diagnostic.failedObservationIndex = nil
+    diagnostic.stage = "marker-text"
+    let ordered = marks.map { $0.sorted { $0.0 < $1.0 } }
+    diagnostic.markers = spec.markers.indices.map { index in
+        let tokens = ordered[index].map { $0.1 }
+        let actual = compact(tokens.joined()), expected = compact(spec.markers[index].text)
+        return MarkerDiagnostic(index: index, expectedText: spec.markers[index].text,
+                                region: numbers(spec.markers[index].region), actualTokens: tokens,
+                                actualCompact: actual, expectedCompact: expected,
+                                exactMatch: !tokens.isEmpty && actual == expected)
+    }
     for index in spec.markers.indices {
-        let entries = marks[index].sorted { $0.0 < $1.0 }
+        diagnostic.failedMarkerIndex = index
+        let entries = ordered[index]
         guard !entries.isEmpty, compact(entries.map { $0.1 }.joined()) == compact(spec.markers[index].text)
         else { throw PDFProbeFailure.observationMismatch }
     }
+    diagnostic.failedMarkerIndex = nil
+    diagnostic.stage = "complete"
     return RecognitionPage(page: 2, observations: observations)
 }
 
@@ -411,6 +480,7 @@ private struct PDFRecognitionProbe {
         let os = ProcessInfo.processInfo.operatingSystemVersionString
         var rendered: [RenderReport] = [], attempted: [Int] = [], recognized: [RecognitionPage] = []
         var diagnostics: [RasterDiagnostic] = []
+        var recognitionDiagnostic = RecognitionDiagnostic()
         var revision: Int? = nil, supported: [String] = []
         let selected = [2]
         var status = "HOLD", reason: String? = nil
@@ -433,9 +503,15 @@ private struct PDFRecognitionProbe {
                 // on B, for the only selected page; no recognition of A takes place.
                 guard selected == [2] else { throw PDFProbeFailure.selection }
                 attempted.append(2)
+                recognitionDiagnostic.stage = "native-recognition"
+                recognitionDiagnostic.expectedMarkerRegions = scanB.markers.map { numbers($0.region) }
                 let output = try VisionProbeRecognizer.recognize(selectedRaster.0.image, languages: languages)
+                recognitionDiagnostic.outputRevision = output.revision
+                recognitionDiagnostic.outputSupportedLanguages = output.supportedLanguages
+                recognitionDiagnostic.stage = "recognizer-capability"
                 guard output.revision == revision, output.supportedLanguages == supported else { throw PDFProbeFailure.observationMismatch }
-                recognized.append(try recognizedB(output, raster: selectedRaster.0, transform: selectedRaster.1))
+                recognized.append(try recognizedB(output, raster: selectedRaster.0, transform: selectedRaster.1,
+                                                  diagnostic: &recognitionDiagnostic))
                 guard attempted == selected, recognized.map(\.page) == selected else { throw PDFProbeFailure.selection }
                 status = "PASS_NATIVE_PDF_RECOGNITION_ONLY"
             } catch {
@@ -446,7 +522,7 @@ private struct PDFRecognitionProbe {
         }
         let report = PDFReport(operatingSystem: os, status: status, revision: revision, supportedLanguages: supported,
                                selectedPages: selected, renderedPages: rendered, rasterDiagnostics: diagnostics, recognitionAttemptedPages: attempted,
-                               recognitionPages: recognized, reason: reason)
+                               recognitionDiagnostic: recognitionDiagnostic, recognitionPages: recognized, reason: reason)
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys]
         guard let bytes = try? encoder.encode(report), let line = String(data: bytes, encoding: .utf8) else { exit(1) }
