@@ -1,0 +1,78 @@
+name: OCR setup matrix
+
+# ISS-UX-19：验证首次安装所用的直接依赖及官方模型源，不执行 OCR 推理。
+# 只在相关源或测试变化时运行完整 12 组合；任一失败都保留红灯。
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/ocr-setup-matrix.yml'
+      - 'src-tauri/src/ocr_setup.rs'
+      - 'src-tauri/src/ocr_runtime.rs'
+      - 'scripts/ocr/**'
+  pull_request:
+    branches: [main]
+    paths:
+      - '.github/workflows/ocr-setup-matrix.yml'
+      - 'src-tauri/src/ocr_setup.rs'
+      - 'src-tauri/src/ocr_runtime.rs'
+      - 'scripts/ocr/**'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ocr-setup-matrix-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  setup:
+    name: OCR setup / ${{ matrix.runner }} / Python ${{ matrix.python }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {runner: windows-latest, system: win32, architecture: x64, python: '3.9'}
+          - {runner: windows-latest, system: win32, architecture: x64, python: '3.10'}
+          - {runner: windows-latest, system: win32, architecture: x64, python: '3.11'}
+          - {runner: windows-latest, system: win32, architecture: x64, python: '3.14'}
+          - {runner: macos-15-intel, system: darwin, architecture: x64, python: '3.9'}
+          - {runner: macos-15-intel, system: darwin, architecture: x64, python: '3.10'}
+          - {runner: macos-15-intel, system: darwin, architecture: x64, python: '3.11'}
+          - {runner: macos-15-intel, system: darwin, architecture: x64, python: '3.14'}
+          - {runner: macos-15, system: darwin, architecture: arm64, python: '3.9'}
+          - {runner: macos-15, system: darwin, architecture: arm64, python: '3.10'}
+          - {runner: macos-15, system: darwin, architecture: arm64, python: '3.11'}
+          - {runner: macos-15, system: darwin, architecture: arm64, python: '3.14'}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@v7
+        id: python
+        with:
+          python-version: ${{ matrix.python }}
+          architecture: ${{ matrix.architecture }}
+
+      - name: Verify source contract and isolated import checks
+        run: python -I -B -m unittest discover -s scripts/ocr -p test_setup_matrix.py
+
+      - name: Install exact OCR source pins and verify imports
+        run: >-
+          python -I -B scripts/ocr/check_setup_matrix.py deps
+          --python-version "${{ matrix.python }}"
+          --system "${{ matrix.system }}"
+          --architecture "${{ matrix.architecture }}"
+
+      - name: Fetch and verify official model registry
+        # 即使依赖安装失败，也独立取得该实际解释器平台的模型可达性证据；
+        # 先前失败仍令整个 job 红灯。解释器未装好则不得使用 runner 默认 Python 代替。
+        if: ${{ !cancelled() && steps.python.outcome == 'success' }}
+        run: >-
+          python -I -B scripts/ocr/check_setup_matrix.py models
+          --python-version "${{ matrix.python }}"
+          --system "${{ matrix.system }}"
+          --architecture "${{ matrix.architecture }}"
