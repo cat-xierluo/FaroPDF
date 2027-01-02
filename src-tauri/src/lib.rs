@@ -30,7 +30,7 @@ mod error;
 use ocr_credentials::{read_keychain_secret, resolve_credential_reference, CredentialResolution};
 use ocr_dispatch::{dispatch_ocr_staged, OcrDispatchBackend, OcrDispatchError, OcrDispatchRequest};
 use ocr_runtime::resolve_runtime;
-use ocr_setup::{ocr_setup_cancel, ocr_setup_poll, ocr_setup_start, ocr_setup_status, OcrSetupState};
+use ocr_setup::{ocr_setup_cancel, ocr_setup_import_models, ocr_setup_poll, ocr_setup_start, ocr_setup_status, OcrSetupState};
 #[cfg(test)]
 use ocr_dispatch::dispatch_ocr;
 use ocr_queue::{
@@ -167,6 +167,8 @@ fn read_pdf_file_from_path(path: String) -> Result<NativePdfFileResponse, AppErr
 
 #[tauri::command]
 fn write_app_settings(app_handle: AppHandle, webview: WebviewWindow, settings: Value) -> Result<Value, String> {
+    // Validate before persisting; an invalid custom mirror must not silently become the official source.
+    ocr_setup::checked_model_download_prefix(settings.get("ocrModelDownloadPrefix"))?;
     let sanitized_settings = sanitize_settings_value(settings);
     let settings_path = settings_file_path(&app_handle)?;
     let settings_dir = settings_path
@@ -1076,6 +1078,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             set_native_menu_availability,
             ocr_setup_status,
+            ocr_setup_import_models,
             ocr_setup_start,
             ocr_setup_poll,
             ocr_setup_cancel,
@@ -1143,6 +1146,9 @@ fn sanitize_settings_object(map: Map<String, Value>) -> Map<String, Value> {
         .map(|(key, value)| {
             let sanitized_value = if key == "apiKeyRef" {
                 sanitize_api_key_ref_value(value)
+            } else if key == "ocrModelDownloadPrefix" && ocr_setup::checked_model_download_prefix(Some(&value)).is_err() {
+                // Corrupt/malformed legacy preferences remain blocked without exposing embedded credentials.
+                Value::String("[invalid]".to_string())
             } else if is_sensitive_key(&key) {
                 Value::String("[redacted]".to_string())
             } else {

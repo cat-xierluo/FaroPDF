@@ -13,6 +13,9 @@ use std::{
 };
 
 use serde::Serialize;
+use tauri_plugin_dialog::DialogExt;
+
+mod model_import;
 use sha2::{Digest, Sha256};
 
 use crate::ocr_runtime::{environment_status, materialise_package, ocr_paths, python_candidates, python_path_env, RUNTIME_PACKAGE_DIR};
@@ -161,6 +164,8 @@ fn model_download_command(part_path: &Path, url: &str, total: u64) -> Command {
     let mut command = Command::new("curl");
     command.args([
         "--location",
+        "--proto", "=https",
+        "--proto-redir", "=https",
         "--fail",
         "--silent",
         "--show-error",
@@ -192,6 +197,107 @@ fn model_registry(python: &Path, package_parent: &Path, site_dir: &Path) -> Resu
 
 fn string_field(value: &serde_json::Value, key: &str) -> String {
     value.get(key).and_then(|value| value.as_str()).unwrap_or_default().to_string()
+}
+
+fn model_download_prefix(app: &tauri::AppHandle) -> Result<Option<String>, String> {
+    let settings = crate::read_app_settings(app.clone())?;
+    checked_model_download_prefix(settings.as_ref().and_then(|settings| settings.get("ocrModelDownloadPrefix")))
+}
+
+pub(crate) fn checked_model_download_prefix(prefix: Option<&serde_json::Value>) -> Result<Option<String>, String> {
+    match prefix {
+        None | Some(serde_json::Value::Null) => Ok(None),
+        Some(value) => {
+            let value = value.as_str().ok_or("模型下载地址前缀无效。")?.trim();
+            if value.is_empty() { Ok(None) } else {
+                validate_mirror_prefix(value)?;
+                Ok(Some(value.to_string()))
+            }
+        }
+    }
+}
+
+fn validate_mirror_prefix(value: &str) -> Result<url::Url, String> {
+    let error = || "模型下载地址前缀必须是无凭据、查询或片段的 HTTPS 地址。".to_string();
+    if !value.starts_with("https://") || value.contains('\\') || value.chars().any(char::is_whitespace) { return Err(error()); }
+    let authority = value["https://".len()..].split(['/', '?', '#']).next().unwrap_or_default();
+    let mut url = url::Url::parse(value).map_err(|_| error())?;
+    if url.scheme() != "https" || url.host_str().is_none() || authority.is_empty() || authority.contains('@')
+        || !url.username().is_empty() || url.password().is_some() || url.query().is_some() || url.fragment().is_some() {
+        return Err(error());
+    }
+    if !url.path().ends_with('/') {
+        // Append to the parsed path by mutating segments, avoiding percent-encoding it twice.
+        url.path_segments_mut().map_err(|_| error())?.push("");
+    }
+    Ok(url)
+}
+
+fn resolve_model_urls(registry: &mut [serde_json::Value], prefix: Option<&str>) -> Result<(), String> {
+    let Some(prefix) = prefix else { return Ok(()); };
+    let base = validate_mirror_prefix(prefix)?;
+    for model in registry {
+        let file = string_field(model, "file");
+        let file = model_file_name(&file)?;
+        if !model_import::is_allowed_model_name(file) { return Err("模型清单文件不在固定清单内。".into()); }
+        let url = base.join(file).map_err(|_| "无法构建模型下载地址。")?;
+        model["url"] = serde_json::Value::String(url.to_string());
+    }
+    Ok(())
+}
+
+fn validate_model_url_receipt(registry: &[serde_json::Value], expected: Option<&[String]>) -> Result<(), String> {
+    let urls: Vec<_> = registry.iter().map(|model| string_field(model, "url")).collect();
+    // Missing-model state can change after the card was shown. The consent receipt
+    // always covers every potential initial request, not just the estimated missing set.
+    let unique: std::collections::HashSet<_> = urls.iter().collect();
+    if urls.len() != 3 || unique.len() != urls.len() || urls.iter().any(|url| !url.starts_with("https://"))
+        || expected != Some(urls.as_slice()) {
+        return Err("模型下载地址已变化，请重新核验显示的完整下载地址。".into());
+    }
+    Ok(())
+}
+
+fn current_setup_environment(app: &tauri::AppHandle) -> crate::ocr_runtime::OcrEnvironment {
+    let mut environment = environment_status(app);
+    let result = model_download_prefix(app).and_then(|prefix| {
+        resolve_model_urls(&mut environment.models, prefix.as_deref())?;
+        environment.model_download_prefix = prefix;
+        Ok(())
+    });
+    if let Err(error) = result {
+        environment.model_download_error = Some(error);
+        // An invalid download preference must not trigger a silent official fallback.
+        for model in &mut environment.models { model["url"] = serde_json::Value::Null; }
+    }
+    environment
+}
+
+#[tauri::command]
+pub async fn ocr_setup_import_models(app_handle: tauri::AppHandle, state: tauri::State<'_, Arc<OcrSetupState>>) -> Result<bool, String> {
+    let state = state.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        if state.running.swap(true, Ordering::SeqCst) { return Err("识别模块安装正在进行，请完成后再导入。".into()); }
+        let _guard = RunningGuard(&state.running);
+        let paths = ocr_paths(&app_handle)?;
+        let (python, _) = python_candidates(&app_handle).into_iter().next().ok_or("未找到 Python 3 解释器。")?;
+        let Some(selected) = app_handle.dialog().file().set_title("选择全部三份 ONNX 模型")
+            .add_filter("ONNX 模型", &["onnx"]).blocking_pick_files() else { return Ok(false); };
+        let selected: Vec<_> = selected.into_iter().map(|file| file.into_path().map_err(|_| "所选模型不是本地文件。")).collect::<Result<_,_>>()?;
+        // The model manifest command is local and does not install Python packages.
+        let package_parent = materialise_package(&paths.runtime_root)?;
+        let registry = model_registry(&python, &package_parent, &paths.site_dir)?;
+        // A settings change while the dialog was open cannot silently redirect the import.
+        if ocr_paths(&app_handle)?.model_dir != paths.model_dir { return Err("模型目录已变化，请重新导入。".into()); }
+        model_import::import_models(&selected, &registry, &paths.model_dir)?;
+        state.update(|snapshot| *snapshot = SetupSnapshot::idle());
+        Ok(true)
+    }).await.map_err(|_| "模型导入任务未完成。".to_string())?
+}
+
+struct RunningGuard<'a>(&'a AtomicBool);
+impl Drop for RunningGuard<'_> {
+    fn drop(&mut self) { self.0.store(false, Ordering::SeqCst); }
 }
 
 fn run_pip(state: &Arc<OcrSetupState>, python: &Path, site_dir: &Path) -> Result<(), String> {
@@ -391,7 +497,7 @@ fn download_model(state: &Arc<OcrSetupState>, model: &serde_json::Value, model_d
 
 #[tauri::command]
 pub fn ocr_setup_status(app_handle: tauri::AppHandle) -> serde_json::Value {
-    serde_json::to_value(environment_status(&app_handle)).unwrap_or_else(|_| serde_json::json!({"ready": false}))
+    serde_json::to_value(current_setup_environment(&app_handle)).unwrap_or_else(|_| serde_json::json!({"ready": false}))
 }
 
 #[tauri::command]
@@ -407,10 +513,12 @@ pub fn ocr_setup_cancel(state: tauri::State<'_, Arc<OcrSetupState>>) -> SetupSna
 }
 
 #[tauri::command]
-pub fn ocr_setup_start(app_handle: tauri::AppHandle, state: tauri::State<'_, Arc<OcrSetupState>>) -> Result<SetupSnapshot, String> {
+pub fn ocr_setup_start(app_handle: tauri::AppHandle, state: tauri::State<'_, Arc<OcrSetupState>>, expected_model_urls: Option<Vec<String>>) -> Result<SetupSnapshot, String> {
     if state.running.swap(true, Ordering::SeqCst) {
-        return Ok(state.snapshot());
+        let snapshot = state.snapshot();
+        return if snapshot.status == "running" { Ok(snapshot) } else { Err("识别模块操作正在进行。".into()) };
     }
+    let reservation = RunningGuard(&state.running);
     state.cancel.store(false, Ordering::SeqCst);
     let paths = ocr_paths(&app_handle)?;
     std::fs::create_dir_all(&paths.model_dir).map_err(|_| "无法创建模型目录。".to_string())?;
@@ -418,7 +526,10 @@ pub fn ocr_setup_start(app_handle: tauri::AppHandle, state: tauri::State<'_, Arc
     let package_parent = materialise_package(&paths.runtime_root)?;
     let (python, _) = python_candidates(&app_handle).into_iter().next().ok_or_else(|| "未找到 Python 3 解释器，请在 OCR 设置中指定解释器路径。".to_string())?;
     let environment = environment_status(&app_handle);
-    let registry = model_registry(&python, &package_parent, &paths.site_dir)?;
+    let mut registry = model_registry(&python, &package_parent, &paths.site_dir)?;
+    let prefix = model_download_prefix(&app_handle)?;
+    resolve_model_urls(&mut registry, prefix.as_deref())?;
+    validate_model_url_receipt(&registry, expected_model_urls.as_deref())?;
     let mut items = Vec::new();
     items.push(SetupItem { id: "deps".into(), label: "Python 运行库（rapidocr、onnxruntime、pymupdf）".into(), status: if environment.deps_ok { "done".into() } else { "pending".into() }, received: 0, total: 0, error: None });
     for model in &registry {
@@ -436,11 +547,12 @@ pub fn ocr_setup_start(app_handle: tauri::AppHandle, state: tauri::State<'_, Arc
         *snapshot = SetupSnapshot { status: "running".into(), stage: "prepare".into(), title: "准备识别模块".into(), detail: "检查环境".into(), received: 0, total: 0, items: items.clone(), error: None, environment: None };
     });
     let initial = state.snapshot();
+    std::mem::forget(reservation); // the spawned task now owns the reservation
     let state = state.inner().clone();
     let handle = app_handle.clone();
     std::thread::spawn(move || {
         let outcome = run_setup(&state, &handle, &python, &paths.site_dir, &paths.model_dir, &registry, environment.deps_ok);
-        state.running.store(false, Ordering::SeqCst);
+        let _guard = RunningGuard(&state.running);
         let cancelled = state.cancelled();
         state.update(|snapshot| {
             snapshot.status = match (&outcome, cancelled) {
@@ -494,7 +606,7 @@ fn run_setup(state: &Arc<OcrSetupState>, app_handle: &tauri::AppHandle, python: 
             })
         })?;
     }
-    let environment = environment_status(app_handle);
+    let environment = current_setup_environment(app_handle);
     if !environment.ready {
         let missing = environment.missing_dependencies.join("、");
         return Err(format!("模块安装完成但环境检查未通过：{}", if missing.is_empty() { "模型校验失败".into() } else { missing }));
@@ -517,6 +629,8 @@ mod tests {
             models: Vec::new(),
             models_ok: true,
             ready: true,
+            model_download_prefix: None,
+            model_download_error: None,
         }
     }
 
@@ -578,11 +692,51 @@ mod supply_chain_tests {
     }
 
     #[test]
+    fn mirror_prefix_validation_and_resolution() {
+        let official = "https://official.example.test/folder/PP-OCRv6_det_small.onnx";
+        let mut registry = vec![serde_json::json!({"file":"PP-OCRv6_det_small.onnx","url":official})];
+        resolve_model_urls(&mut registry, None).unwrap();
+        assert_eq!(registry[0]["url"], official);
+        for prefix in ["https://mirror.example.test/models", "https://mirror.example.test/models/"] {
+            resolve_model_urls(&mut registry, Some(prefix)).unwrap();
+            assert_eq!(registry[0]["url"], "https://mirror.example.test/models/PP-OCRv6_det_small.onnx");
+        }
+        assert!(checked_model_download_prefix(None).unwrap().is_none());
+        assert!(checked_model_download_prefix(Some(&serde_json::json!({"invalid":true}))).is_err());
+        for prefix in ["http://mirror.example.test", "https://fixture:secret@mirror.example.test", "https://@mirror.example.test", "https://mirror.example.test/?q=1", "https://mirror.example.test/#part"] {
+            assert!(validate_mirror_prefix(prefix).is_err());
+        }
+    }
+
+    #[test]
+    fn complete_initial_url_receipt_required_for_official_and_mirror() {
+        let files = ["PP-OCRv6_det_small.onnx", "PP-OCRv6_rec_small.onnx", "ch_ppocr_mobile_v2.0_cls_mobile.onnx"];
+        let registry: Vec<_> = files.iter().map(|file| serde_json::json!({"file":file,"url":format!("https://official.example.test/{file}")})).collect();
+        for prefix in [None, Some("https://mirror.example.test/models")] {
+            let mut models = registry.clone();
+            resolve_model_urls(&mut models, prefix).unwrap();
+            let receipt: Vec<_> = models.iter().map(|model| string_field(model, "url")).collect();
+            assert!(validate_model_url_receipt(&models, Some(&receipt)).is_ok());
+            assert!(validate_model_url_receipt(&models, None).is_err());
+            assert!(validate_model_url_receipt(&models, Some(&receipt[..2])).is_err());
+            assert!(validate_model_url_receipt(&models[..2], Some(&receipt[..2])).is_err());
+            let mut stale = receipt.clone();
+            stale[2] = "https://changed.example.test/model.onnx".into();
+            assert!(validate_model_url_receipt(&models, Some(&stale)).is_err());
+            let mut duplicate = models.clone();
+            duplicate[2]["url"] = duplicate[1]["url"].clone();
+            assert!(validate_model_url_receipt(&duplicate, Some(&receipt)).is_err());
+        }
+    }
+
+    #[test]
     fn model_download_is_bounded_by_registry_size() {
         let command = model_download_command(Path::new("/tmp/model.onnx.part"), "https://example.test/model.onnx", 20_000_000);
         let args: Vec<String> = command.get_args().map(|arg| arg.to_string_lossy().into_owned()).collect();
         assert!(args.windows(2).any(|pair| pair == ["--max-time", "1800"]), "{args:?}");
         assert!(args.windows(2).any(|pair| pair == ["--max-filesize", "21048576"]), "{args:?}");
+        assert!(args.windows(2).any(|pair| pair == ["--proto", "=https"]));
+        assert!(args.windows(2).any(|pair| pair == ["--proto-redir", "=https"]));
         assert!(args.windows(2).any(|pair| pair == ["--continue-at", "-"]), "断点续传保留: {args:?}");
     }
 }

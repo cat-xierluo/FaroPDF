@@ -1,5 +1,8 @@
 import { invoke } from "@tauri-apps/api/core";
 
+/** Same-window notification: subscribers must re-read the actual host environment. */
+export const OCR_MODELS_IMPORTED_EVENT = "faropdf:ocr-models-imported";
+
 /** Environment report from the host: Python runtime, pip, dependencies and model integrity. */
 export interface OcrModelStatus {
   id: string;
@@ -23,6 +26,8 @@ export interface OcrEnvironment {
   models: OcrModelStatus[];
   models_ok: boolean;
   ready: boolean;
+  model_download_prefix?: string;
+  model_download_error?: string;
 }
 
 export interface OcrSetupItem {
@@ -49,7 +54,8 @@ export interface OcrSetupProgress {
 
 export interface OcrSetupController {
   status: () => Promise<OcrEnvironment>;
-  start: () => Promise<OcrSetupProgress>;
+  start: (expectedModelUrls: string[]) => Promise<OcrSetupProgress>;
+  importModels: () => Promise<boolean>;
   poll: () => Promise<OcrSetupProgress>;
   cancel: () => Promise<OcrSetupProgress>;
 }
@@ -61,6 +67,13 @@ export function isOcrEnvironment(value: unknown): value is OcrEnvironment {
   return typeof candidate.ready === "boolean" && typeof candidate.deps_ok === "boolean" && Array.isArray(candidate.models) && Array.isArray(candidate.missing_dependencies);
 }
 
+/** The complete displayed model-request receipt, independent of the current missing-byte estimate. */
+export function getOcrSetupModelUrls(environment: OcrEnvironment): string[] | null {
+  const urls = environment.models.map(model => model.url);
+  if (urls.length !== 3 || urls.some(url => typeof url !== "string" || !url.startsWith("https://")) || new Set(urls).size !== urls.length) return null;
+  return urls;
+}
+
 export function createTauriOcrSetupController(): OcrSetupController {
   return {
     status: async () => {
@@ -68,7 +81,8 @@ export function createTauriOcrSetupController(): OcrSetupController {
       if (!isOcrEnvironment(value)) throw new Error("OCR 环境报告无效");
       return value;
     },
-    start: () => invoke<OcrSetupProgress>("ocr_setup_start"),
+    start: expectedModelUrls => invoke<OcrSetupProgress>("ocr_setup_start", { expectedModelUrls }),
+    importModels: () => invoke<boolean>("ocr_setup_import_models"),
     poll: () => invoke<OcrSetupProgress>("ocr_setup_poll"),
     cancel: () => invoke<OcrSetupProgress>("ocr_setup_cancel"),
   };

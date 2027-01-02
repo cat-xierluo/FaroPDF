@@ -9,7 +9,12 @@ vi.mock("@tauri-apps/api/core", () => ({ invoke }));
 const reader = { state: { status: "ready", document: { documentId: "doc", path: "/tmp/synthetic.pdf", name: "synthetic.pdf", pageCount: 3 } } } as unknown as ReaderController;
 const settings = createDefaultAppSettings();
 const onOpen = vi.fn();
-const hostReady = { python: "/fixture/python3", python_source: "fixture", model_dir: "/fixture/models", pip_available: true, deps_ok: true, missing_dependencies: [], models: [], models_ok: true, ready: true };
+const fixtureFiles = ["PP-OCRv6_det_small.onnx", "PP-OCRv6_rec_small.onnx", "ch_ppocr_mobile_v2.0_cls_mobile.onnx"];
+const fixtureModels = (prefix = "https://official.example.test/models", missing = 0) => fixtureFiles.map((file, i) => ({
+  id: ["det", "rec", "cls"][i], name: file, file, url: prefix + "/" + file, sha256: "0".repeat(64), bytes: 1000,
+  present: i >= missing, ok: i >= missing, size: i >= missing ? 1000 : null,
+}));
+const hostReady = { python: "/fixture/python3", python_source: "fixture", model_dir: "/fixture/models", pip_available: true, deps_ok: true, missing_dependencies: [], models: fixtureModels(), models_ok: true, ready: true };
 const stored = (patch: Record<string, unknown> = {}) => ({ id: "job-1", inputPath: "/tmp/synthetic.pdf", outputPath: "/tmp/result.pdf", backend: "rapidocr", providerId: "rapidocr", status: "completed", outputStrategy: "new-layered-pdf", progress: { stage: "completed", completedPages: 1, totalPages: 1 }, qualityCheck: { enabled: false, samplePages: [], keywords: [] }, createdAt: "2026-01-01", updatedAt: "2026-01-01", ...patch });
 
 beforeEach(() => { invoke.mockReset(); onOpen.mockReset(); invoke.mockImplementation(async (command: string) => { if (command === "read_app_settings") return {};
@@ -122,17 +127,89 @@ describe("ReaderOcrPanel", () => {
     expect(card).toHaveTextContent("Python 运行库");
     expect(screen.getByRole("button", { name: "开始本地识别" })).toBeDisabled();
     fireEvent.click(screen.getByRole("button", { name: "下载并安装" }));
-    await waitFor(() => expect(invoke).toHaveBeenCalledWith("ocr_setup_start"));
+    await waitFor(() => expect(invoke).toHaveBeenCalledWith("ocr_setup_start", { expectedModelUrls: ["det", "rec", "cls"].map(id => "https://modelscope.example/" + id + ".onnx") }));
     await screen.findByText(/30%/);
     expect(screen.getByRole("button", { name: "暂停下载" })).toBeInTheDocument();
     await waitFor(() => expect(screen.queryByTestId("ocr-setup-card")).not.toBeInTheDocument(), { timeout: 4000 });
     await waitFor(() => expect(screen.getByRole("button", { name: "开始本地识别" })).toBeEnabled());
   });
 
+  test.each([
+    { prefix: undefined, missing: 0 }, { prefix: undefined, missing: 1 },
+    { prefix: "https://mirror.example.test/models", missing: 0 },
+    { prefix: "https://mirror.example.test/models", missing: 1 },
+  ])("complete explicit model URL receipt for $prefix and $missing missing models", async ({ prefix, missing }) => {
+    const models = fixtureModels(prefix, missing);
+    const urls = models.map(model => model.url);
+    const environment = { ...hostReady, deps_ok: false, ready: false, models_ok: missing === 0, models, model_download_prefix: prefix };
+    let accepted = false;
+    invoke.mockImplementation(async (command: string, args?: { expectedModelUrls?: string[] }) => {
+      if (command === "read_app_settings") return { ocrModelDownloadPrefix: prefix };
+      if (command === "ocr_setup_status") return environment;
+      if (command === "ocr_setup_poll") return { status: "idle", items: [] };
+      if (command === "ocr_setup_start") {
+        // Synthetic host compares the entire receipt before accepting any install work.
+        if (!accepted) throw "模型下载地址已变化，请重新核验显示的完整下载地址。";
+        expect(args?.expectedModelUrls).toEqual(urls);
+        return { status: "running", items: [] };
+      }
+      if (command === "list_ocr_jobs" || command === "list_scan_preprocess_jobs") return [];
+      throw Error("unexpected IPC");
+    });
+    render(<ReaderOcrPanel reader={reader} settings={{ ...settings, ocrModelDownloadPrefix: prefix }} onOpen={onOpen} onClose={vi.fn()} onSettings={vi.fn()} />);
+    const list = await screen.findByRole("list", { name: "模型下载地址（初始 HTTPS 请求）" });
+    expect(Array.from(list.querySelectorAll("li"), node => node.textContent)).toEqual(urls);
+    expect(screen.getByText(prefix ? /来源 自定义镜像/ : /来源 ModelScope/)).toBeInTheDocument();
+    expect(screen.getByText(missing ? /当前缺失模型合计约/ : /当前未检测到缺失模型/)).toBeInTheDocument();
+    expect(invoke.mock.calls.some(([command]) => command === "ocr_setup_start")).toBe(false);
+    fireEvent.click(screen.getByRole("button", { name: "下载并安装" }));
+    await screen.findByText(/模型下载地址已变化/);
+    expect(invoke).toHaveBeenCalledWith("ocr_setup_start", { expectedModelUrls: urls });
+    expect(screen.queryByRole("button", { name: "暂停下载" })).not.toBeInTheDocument();
+    accepted = true;
+    fireEvent.click(screen.getByRole("button", { name: "下载并安装" }));
+    await waitFor(() => expect(screen.getByRole("button", { name: "暂停下载" })).toBeInTheDocument());
+  });
+
+  test("incomplete model URL receipt blocks install before any host request", async () => {
+    invoke.mockImplementation(async (command: string) => {
+      if (command === "read_app_settings") return {};
+      if (command === "ocr_setup_status") return { ...hostReady, ready: false, models_ok: false, models: fixtureModels().slice(0, 2) };
+      if (command === "ocr_setup_poll") return { status: "idle", items: [] };
+      if (command === "list_ocr_jobs" || command === "list_scan_preprocess_jobs") return [];
+      throw Error("unexpected IPC");
+    });
+    mount();
+    await screen.findByText("完整模型下载地址尚未确认，请重新检查环境。");
+    const button = screen.getByRole("button", { name: "下载并安装" });
+    expect(button).toBeDisabled();
+    fireEvent.click(button);
+    expect(invoke.mock.calls.some(([command]) => command === "ocr_setup_start")).toBe(false);
+  });
+
+  test("offline import notification requires fresh host readiness before OCR unlocks", async () => {
+    let ready = false;
+    invoke.mockImplementation(async (command: string) => {
+      if (command === "read_app_settings") return {};
+      if (command === "ocr_setup_status") return { ...hostReady, ready, models_ok: ready };
+      if (command === "ocr_setup_poll") return { status: "idle", items: [] };
+      if (command === "list_ocr_jobs" || command === "list_scan_preprocess_jobs") return [];
+      throw Error("unexpected IPC");
+    });
+    mount();
+    await screen.findByTestId("ocr-setup-card");
+    expect(screen.getByRole("button", { name: "开始本地识别" })).toBeDisabled();
+    ready = true;
+    act(() => window.dispatchEvent(new Event("faropdf:ocr-models-imported")));
+    await waitFor(() => expect(screen.getByRole("button", { name: "开始本地识别" })).toBeEnabled());
+    expect(screen.queryByTestId("ocr-setup-card")).not.toBeInTheDocument();
+    expect(invoke.mock.calls.some(([command]) => command === "ocr_setup_start")).toBe(false);
+  });
+
   test("终态快照带回宿主确认的环境时直接解锁，不再发起第二次环境检查", async () => {
     const model = (id: string, ok: boolean) => ({ id, name: id, file: id + ".onnx", url: "https://modelscope.example/" + id + ".onnx", sha256: "0".repeat(64), bytes: 1000, present: ok, ok, size: ok ? 1000 : null });
-    const pending = { python: "/opt/homebrew/bin/python3", python_source: "Homebrew", model_dir: "/data/ocr/models", pip_available: true, deps_ok: true, missing_dependencies: [], models: [model("det", false)], models_ok: false, ready: false };
-    const ready = { ...pending, models: [model("det", true)], models_ok: true, ready: true };
+    const pending = { python: "/opt/homebrew/bin/python3", python_source: "Homebrew", model_dir: "/data/ocr/models", pip_available: true, deps_ok: true, missing_dependencies: [], models: [model("det", false), model("rec", true), model("cls", true)], models_ok: false, ready: false };
+    const ready = { ...pending, models: [model("det", true), model("rec", true), model("cls", true)], models_ok: true, ready: true };
     let statusCalls = 0;
     let started = false;
     invoke.mockImplementation(async (command: string) => {
@@ -158,7 +235,7 @@ describe("ReaderOcrPanel", () => {
 
   test("环境检查首次失败时自动重试并解锁，无需手动重新检查", async () => {
     const model = (id: string, ok: boolean) => ({ id, name: id, file: id + ".onnx", url: "https://modelscope.example/" + id + ".onnx", sha256: "0".repeat(64), bytes: 1000, present: ok, ok, size: ok ? 1000 : null });
-    const ready = { python: "/opt/homebrew/bin/python3", python_source: "Homebrew", model_dir: "/data/ocr/models", pip_available: true, deps_ok: true, missing_dependencies: [], models: [model("det", true)], models_ok: true, ready: true };
+    const ready = { python: "/opt/homebrew/bin/python3", python_source: "Homebrew", model_dir: "/data/ocr/models", pip_available: true, deps_ok: true, missing_dependencies: [], models: [model("det", true), model("rec", true), model("cls", true)], models_ok: true, ready: true };
     let statusCalls = 0;
     invoke.mockImplementation(async (command: string) => {
       if (command === "read_app_settings") return {};
@@ -309,7 +386,7 @@ describe("ReaderOcrPanel", () => {
     expect(screen.getByText(/请在 OCR 服务设置中保存有效/)).toBeInTheDocument();
     await waitFor(() => expect(screen.getByLabelText("识别服务")).toBeEnabled());
     expect(invoke).not.toHaveBeenCalledWith("start_ocr_job", expect.anything());
-    expect(invoke).not.toHaveBeenCalledWith("ocr_setup_start");
+    expect(invoke.mock.calls.some(([command]) => command === "ocr_setup_start")).toBe(false);
   });
 
   test("本机状态不可读时不启动，成功重查后开放", async () => {
@@ -411,7 +488,7 @@ describe("ReaderOcrPanel", () => {
     reportedModel = "/fixture/new-models";
     fireEvent.click(screen.getByRole("button", { name: "重新检查" }));
     await ready();
-    expect(invoke).not.toHaveBeenCalledWith("ocr_setup_start");
+    expect(invoke.mock.calls.some(([command]) => command === "ocr_setup_start")).toBe(false);
   });
 
   test("同一配置重新检查期间撤销旧就绪回执，旧回复不能启动新任务", async () => {
