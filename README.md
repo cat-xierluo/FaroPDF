@@ -105,6 +105,32 @@ cargo test --locked --manifest-path src-tauri/Cargo.toml
 
 前端交互测试使用合成 PDF。Chromium 的浏览器验证覆盖真实 Worker、画布像素、文字层、面板和缩放。系统 WebView 仍需单独验证。OCR 工具等外部依赖未安装时，相关测试可能跳过。
 
+### 联网 OCR 协议层验证（#137，手动执行）
+
+准备 Python 3.9+、curl 与 libcurl 8.4.0+（[官方大小限制说明](https://curl.se/docs/manpage.html#--max-filesize)，旧版无法可靠截断未知长度的响应，脚本拒绝执行）、Poppler 的 `pdftoppm` / `pdftotext` / `pdfinfo` / `pdfimages`。默认应用功能、网络设置与上传确认流程不变。
+
+```bash
+python3 scripts/ocr/verify_cloud_protocol.py --fixtures
+```
+
+只访问脚本临时启动的本机回环服务，使用脚本生成的无真实信息、单页无文字层 PDF。每个 provider 验证成功响应的单页 PDF 可解析、图像存在、可抽取合成文字，以及拒绝鉴权、超时和正在接收部分响应时取消 curl；另测未知长度响应达到 16 MiB 上限即终止，临时输入与响应均清理。先检查 PDF 页数为 1，才提取首图片/文字层，解析工具输出和时间均有上限。上述是协议 fixture 证据，不是实际 OCR 准确率或真实服务认证记录。
+
+现有 `ocr_dispatch.rs` 协议为用户配置的兼容网关：PaddleOCR 的 `/ocr/pdf` 或 MinerU 的 `/mineru/ocr`，Bearer 鉴权、单个 multipart `file`、同步返回 PDF。它不是所有供应商原生 API 的通用协议；[PaddleX PP-StructureV3](https://paddlepaddle.github.io/PaddleX/3.5/en/pipeline_usage/tutorials/ocr_pipelines/PP-StructureV3.html) 示范的是 JSON 请求/解析结果，[MinerU 官方接口](https://mineru.net/doc/docs/) 的精准解析采用任务或上传流程与结构化结果。不要将这些原生 API 地址直接当作兼容网关，也不自动尝试其他路径或降级。
+
+真实服务只由能够确认网关归属、兼容协议和上传权限的用户在本机主动执行一次成功路径。通过私有会话或安全环境变量注入工具提供对应变量（不写 shell 历史、仓库、命令参数或截图）：
+
+- PaddleOCR：`FAROPDF_PADDLEOCR_ENDPOINT`、`FAROPDF_PADDLEOCR_KEY`
+- MinerU：`FAROPDF_MINERU_ENDPOINT`、`FAROPDF_MINERU_KEY`
+
+每次独立确认只发送脚本生成的虚构样本，且只选择一个已授权网关（HTTPS、不跟随重定向、不展开 URL、不使用代理、无查询或片段、不发送用户 PDF）：
+
+```bash
+python3 scripts/ocr/verify_cloud_protocol.py --real-success paddleocr --confirm-synthetic-upload
+# 或另行确认后改为 --real-success mineru
+```
+
+凭证和 endpoint 经 curl 标准输入传递，不进入命令参数或配置文件；脚本不输出请求信息、服务响应正文或原始错误。仅记录结构化状态；将 [结果模板](scripts/ocr/cloud-protocol-results.md) 中实际执行的行回填至 `docs/DECISIONS.md`。错误 key、强制超时、取消的验证仅发往本机 fixture，不对真实服务故意制造失败、不自动重复请求。两家真实成功仍为 NOT_VERIFIED，且测试不替代正式应用上传逐次确认。
+
 ## 本机构建
 
 应用图标已随源码提供。需要重新生成时，在 macOS 安装 librsvg 的 `rsvg-convert` 后运行 `pnpm run icons:build`。图形和不同尺寸的细节定义在 `scripts/matrix-icons.mjs`。
