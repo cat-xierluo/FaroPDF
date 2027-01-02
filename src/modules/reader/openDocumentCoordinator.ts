@@ -1,3 +1,4 @@
+import { beginOpenPerf, putOpenPerf, type OpenPerfTrace } from "./openPerformance";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { normalizeError } from "../../shared/error";
 import { friendlyMessageForCode } from "../../shared/errorMessages";
@@ -73,7 +74,7 @@ export interface OpenDocumentCoordinator {
 export interface UseOpenDocumentCoordinatorOptions {
   onChoosePaths?: (requests: OpenDocumentRequest[]) => void;
   /** 路径 → bytes 读取（测试注入替身；生产默认 Tauri read_pdf_file_from_path）。 */
-  readNativeFile?: (path: string) => Promise<NativePdfFile>;
+  readNativeFile?: (path: string, trace?: OpenPerfTrace) => Promise<NativePdfFile>;
   /** recentFiles 写入通道（App 注入，落 SettingsService 持久化）。 */
   onUpdateRecentFiles?: (mutate: (entries: RecentPdfFile[]) => RecentPdfFile[]) => void;
 }
@@ -130,12 +131,15 @@ export function useOpenDocumentCoordinator(
       const token = Symbol();
       activeRequest.current = token;
       const isCurrent = () => activeRequest.current === token;
+      const trace = request.native ? undefined : beginOpenPerf(request.file ? "browser" : "native");
       pendingPasswordPath.current = null;
       setFailedRecentPath(null);
       try {
         if (request.file) {
           setLoading({ source: request.source, fileName: request.file.name, stage: "reading" });
+          putOpenPerf(request.file, trace);
           const outcome = await reader.openFile(request.file);
+          if (outcome.status !== "loaded") trace?.dispose();
           return isCurrent() ? outcome : { status: "cancelled" };
         }
 
@@ -149,8 +153,9 @@ export function useOpenDocumentCoordinator(
             if (!isCurrent()) return { status: "cancelled" };
           }
           try {
-            native = await readNativeFileRef.current(path);
+            native = trace ? await readNativeFileRef.current(path, trace) : await readNativeFileRef.current(path);
           } catch (error) {
+            trace?.dispose();
             if (!isCurrent()) return { status: "cancelled" };
             const message = friendlyMessageForCode(normalizeError(error));
             reader.reportOpenError(message);
@@ -163,11 +168,13 @@ export function useOpenDocumentCoordinator(
         if (!native) return { status: "error", errorMessage: "打开请求缺少文件或路径。" };
         setLoading({ source: request.source, fileName: native.name, stage: "parsing" });
         const outcome = await reader.openNativeFile(native);
+        if (outcome.status !== "loaded") trace?.dispose();
         if (!isCurrent()) return { status: "cancelled" };
         if (outcome.status === "loaded" && native.path) remember(native.path, native.name);
         if (outcome.status === "password-challenge") pendingPasswordPath.current = native.path;
         return outcome;
       } finally {
+        if (!isCurrent()) trace?.dispose();
         if (isCurrent()) {
           activeRequest.current = null;
           setLoading(null);

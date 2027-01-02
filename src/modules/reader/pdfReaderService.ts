@@ -1,3 +1,4 @@
+import { observeFirstInk, observeFirstText, type OpenPerfTrace } from "./openPerformance";
 import { internalPageLinks, resolveDestination, type ReadPageLinks } from "./internalPageLinks";
 import { computeTextItemRects, type TextItemRect } from "../search/textSearchService";
 import type { OutlineNode, ReaderByteLoadInput, ReaderLoadedMetadata } from "../../shared/pdf/reader";
@@ -648,6 +649,7 @@ function createLoadAbortError(): DOMException {
 /** 文档加载的可选中止参数（ISS-RDR-05：loading 取消 / 新请求抢占旧加载）。 */
 export interface LoadPdfOptions {
   password?: string;
+  openPerf?: OpenPerfTrace;
   /**
    * abort 时销毁在途 loadingTask（PDF.js worker 侧解析立即终止并释放资源），
    * loadingTask.promise 的 reject 归一为 AbortError。已 resolve 后的余下步骤
@@ -693,7 +695,7 @@ async function performLoadPdfFromBytes(
   // 取消须覆盖整个初始化阶段；仅在成功交付后才把销毁责任交给控制器。
   let onAbort: (() => void) | undefined;
   try {
-    const preparing = prepareDocument(input, loadingTask, signal);
+    const preparing = prepareDocument(input, loadingTask, signal, options.openPerf);
     if (!signal) return await preparing;
     const aborted = new Promise<never>((_, reject) => {
       onAbort = () => reject(createLoadAbortError());
@@ -721,9 +723,11 @@ async function prepareDocument(
   input: ReaderByteLoadInput,
   loadingTask: PdfJsLoadingTaskLike,
   signal?: AbortSignal,
+  trace?: OpenPerfTrace,
 ): Promise<LoadedPdfDocument> {
   const document = await loadingTask.promise;
   if (signal?.aborted) throw createLoadAbortError();
+  trace?.mark("document-ready");
   const firstPage = await document.getPage(1);
   if (signal?.aborted) throw createLoadAbortError();
   const firstViewport = firstPage.getViewport({ scale: 1 });
@@ -736,6 +740,7 @@ async function prepareDocument(
   };
   const textLayerStatus = await readTextLayerStatus(firstPage);
   if (signal?.aborted) throw createLoadAbortError();
+  if (textLayerStatus === "missing") trace?.unavailable("first-text-interactive", "no-text");
   // ISS-RDR-02：逐页 viewport registry（按 pageIndex 缓存；首屏仍用 initialViewport，
   // 全卷尺寸由 controller 打开后异步补全，避免大文档阻塞首帧）。
   const viewportRegistry = createViewportRegistry(document);
@@ -753,9 +758,15 @@ async function prepareDocument(
     getAllPageViewports: () => viewportRegistry.getAllPageViewports(),
     getPageText: (pageIndex) => readPageText(document, pageIndex),
     getRawTextContent: (pageIndex) => readRawTextContent(document, pageIndex),
-    renderPageToCanvas: (pageIndex, canvas, zoom, options) => renderPageToCanvas(document, pageIndex, canvas, zoom, options),
+    renderPageToCanvas: trace ? async (pageIndex, canvas, zoom, options) => {
+      await renderPageToCanvas(document, pageIndex, canvas, zoom, options);
+      if (pageIndex === 0) observeFirstInk(trace, canvas, options?.signal);
+    } : (pageIndex, canvas, zoom, options) => renderPageToCanvas(document, pageIndex, canvas, zoom, options),
     renderThumbnail: (pageIndex, canvas, maxWidth) => renderThumbnail(document, pageIndex, canvas, maxWidth),
-    renderTextLayer: (pageIndex, container, zoom, options) => renderTextLayer(document, pageIndex, container, zoom, options),
+    renderTextLayer: trace ? async (pageIndex, container, zoom, options) => {
+      await renderTextLayer(document, pageIndex, container, zoom, options);
+      if (pageIndex === 0) observeFirstText(trace, container, options?.signal);
+    } : (pageIndex, container, zoom, options) => renderTextLayer(document, pageIndex, container, zoom, options),
     findTextRects: async (pageIndex, query) => {
       if (!query.trim()) {
         return [];
@@ -781,6 +792,7 @@ async function prepareDocument(
     },
     getOutline: () => readOutlineTree(document),
     destroy: () => {
+      trace?.dispose();
       releasedTextDocuments.add(document);
       return loadingTask.destroy?.() ?? Promise.resolve();
     },
@@ -793,8 +805,11 @@ export async function loadPdfFromFile(
   options: LoadPdfOptions & { onSourceRead?: (bytes: Uint8Array) => void } = {},
 ): Promise<LoadedPdfDocument> {
   if (options.signal?.aborted) throw createLoadAbortError();
-  const data = new Uint8Array(await file.arrayBuffer());
+  const buffer = await file.arrayBuffer();
+  if (!options.signal?.aborted) options.openPerf?.mark("source-return");
+  const data = new Uint8Array(buffer);
   if (options.signal?.aborted) throw createLoadAbortError();
+  options.openPerf?.mark("typed-array");
   // PDF.js 会把 data 转移至 Worker。缓存独立副本供密码重试，文件只读一次。
   options.onSourceRead?.(data.slice());
 
