@@ -2,6 +2,7 @@ import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { colors, kinds, strokes, type ReviewTool } from "../../modules/annotation/reviewModel";
 import { STAMP_TEMPLATES } from "../../modules/annotation/stamps";
 import { propertyKeys, REVIEW_FONT_SIZES, REVIEW_STAMP_CHOICES } from "../../modules/annotation/reviewProperties";
+import { commandControlProps } from "../../shared/app/commands";
 import { X } from "../layout/MatrixIcons";
 import { markIcons, Pointer, Erase, Notes, Save, Undo, Redo, Trash, Copy, ReviewPen, PageGrid } from "./ReviewIcons";
 import { useCurrentReview } from "./useReview";
@@ -24,10 +25,11 @@ function Palette({ chosen, onChange, ink = false, label = "批注颜色" }: {
 
 export type DocumentWorkflow = "ocr" | "images" | "forms";
 
-export function ReviewModes({ workflow, onWorkflow, blocked = false }: {
+export function ReviewModes({ workflow, onWorkflow, blocked = false, hasDocument = false }: {
   workflow?: DocumentWorkflow | null;
   onWorkflow?: (mode: DocumentWorkflow) => void;
   blocked?: boolean;
+  hasDocument?: boolean;
 } = {}) {
   const r = useCurrentReview();
   const [toolsOpen, setToolsOpen] = useState(false);
@@ -49,7 +51,7 @@ export function ReviewModes({ workflow, onWorkflow, blocked = false }: {
       data-dirty={r.boardDirty} onClick={r.openBoard} disabled={!!workflow || blocked}><PageGrid size={15}/><span>整理</span></button>
     {onWorkflow && <div className="workflow-launcher" ref={toolsRef}>
       <button type="button" className="compact-button" aria-label="更多文档工具" title="扫描识别、图片导出、填写签名" aria-expanded={toolsOpen}
-        aria-pressed={!!workflow} onClick={() => setToolsOpen(v => !v)}><PageGrid size={16}/><span>工具</span></button>
+        aria-pressed={!!workflow} {...commandControlProps("document-tools", { hasDocument, canOpenTools: !!onWorkflow })} onClick={() => setToolsOpen(v => !v)}><PageGrid size={16}/><span>工具</span></button>
       {toolsOpen && <div className="workflow-launcher__menu" role="group" aria-label="更多文档工具">
         {[["ocr","扫描与 OCR","识别文字 · 清理扫描件"],["images","导出为图片","PNG / JPEG"],["forms","填写与签名","表单 · 签名"]].map(([id,label,hint]) =>
           <button key={id} type="button" aria-pressed={workflow === id} onClick={() => { setToolsOpen(false); onWorkflow(id as DocumentWorkflow); }}>

@@ -1334,6 +1334,104 @@ describe.skipIf(!RUN_SURFACE_GATE)("单文档阅读路径 · 构建产物", () =
     }
   }, 120_000);
 
+  test("ISS-UX-21 目录控件绑定实际读者状态、触发与原有快捷键守卫", async () => {
+    const page = await browser!.newPage({ viewport: { width: 1280, height: 840 } });
+    try {
+      await page.goto(previewUrl);
+      const control = (id: string) => page.locator(`[data-command-id="${id}"]`);
+      const toolbar = page.getByTestId("app-toolbar");
+      const current = (num: number) => page.waitForFunction((n) =>
+        document.querySelector<HTMLInputElement>('input[aria-label="页码"]')?.value === String(n), num);
+      const zoom = (percent: string) => page.waitForFunction((value) =>
+        document.querySelector(".zoom-control")?.textContent === value, percent);
+      const docControls = ["view-summary", "view-add-bookmark", "go-back", "go-forward", "go-previous-page",
+        "go-page-number", "go-next-page", "view-zoom-preset", "view-zoom-in", "view-zoom-out",
+        "view-fit-page", "view-actual-size", "view-mode-select", "view-rotate-counterclockwise",
+        "view-rotate-clockwise"];
+      for (const id of docControls) {
+        const item = toolbar.locator(`[data-command-id="${id}"]`);
+        expect(await item.count(), id).toBe(1);
+        expect(await item.isDisabled(), id).toBe(true);
+      }
+      expect(await control("document-tools").count()).toBe(0);
+      const bytes = await createReadingSample();
+      await page.getByTestId("welcome-file-input").setInputFiles({ name: "catalog-fixture.pdf", mimeType: "application/pdf", buffer: bytes });
+      await page.locator(".pdf-page-link").waitFor();
+      await current(1);
+      expect(await control("go-previous-page").isDisabled()).toBe(true);
+      expect(await control("go-back").isDisabled()).toBe(true);
+      expect(await control("go-forward").isDisabled()).toBe(true);
+      for (const id of docControls.filter(id => !["go-previous-page", "go-back", "go-forward"].includes(id))) {
+        expect(await control(id).isEnabled(), id).toBe(true);
+      }
+      await control("view-mode-select").selectOption("single");
+      await page.waitForFunction(() => document.querySelector(".reader__viewport")?.getAttribute("data-view-mode") === "single");
+      await control("go-next-page").click();
+      await current(2);
+      await control("go-previous-page").click();
+      await current(1);
+      await control("go-page-number").fill("3");
+      await control("go-page-number").press("Enter");
+      await current(3);
+      expect(await control("go-next-page").isDisabled()).toBe(true);
+      expect(await control("go-back").isEnabled()).toBe(true);
+      await control("go-back").click();
+      await current(1);
+      expect(await control("go-forward").isEnabled()).toBe(true);
+      await control("go-forward").click();
+      await current(3);
+      await control("view-add-bookmark").click();
+      await page.getByRole("button", { name: "移除当前页书签" }).waitFor();
+      await control("view-add-bookmark").click();
+      await page.getByRole("button", { name: "添加当前页书签" }).waitFor();
+      await control("view-summary").click();
+      await page.getByTestId("reader-navigation-panel").waitFor();
+      await control("view-summary").click();
+      await page.getByTestId("reader-navigation-panel").waitFor({ state: "hidden" });
+      await control("view-zoom-preset").selectOption("1");
+      await zoom("100%");
+      await control("view-zoom-in").click();
+      await zoom("110%");
+      await control("view-zoom-out").click();
+      await zoom("100%");
+      await control("view-zoom-preset").selectOption("4");
+      await zoom("400%");
+      expect(await control("view-zoom-in").isDisabled()).toBe(true);
+      await control("view-zoom-preset").selectOption("fit-page");
+      expect(await control("view-fit-page").isEnabled()).toBe(true);
+      await page.waitForFunction(() => document.querySelector(".zoom-control")?.textContent !== "400%");
+      await control("view-zoom-preset").selectOption("1");
+      await zoom("100%");
+      await control("view-rotate-clockwise").click();
+      await page.locator('.pdf-page[data-page-number="3"][data-rotation="90"]').waitFor();
+      await control("view-rotate-counterclockwise").click();
+      await page.locator('.pdf-page[data-page-number="3"][data-rotation="0"]').waitFor();
+      await control("document-tools").click();
+      await page.getByRole("button", { name: "扫描与 OCR", exact: false }).waitFor();
+      await page.keyboard.press("Escape");
+      await page.getByRole("button", { name: "扫描与 OCR", exact: false }).waitFor({ state: "hidden" });
+      await page.getByRole("button", { name: "设置", exact: true }).click();
+      await page.getByRole("dialog").waitFor();
+      await page.keyboard.press("Control+Equal");
+      await page.keyboard.press("Alt+ArrowLeft");
+      await page.keyboard.press("Escape");
+      await page.getByRole("dialog").waitFor({ state: "hidden" });
+      await zoom("100%");
+      await current(3);
+      const titlebar = page.getByTestId("document-titlebar");
+      const addTab = titlebar.locator('[data-command-id="file-new-workspace"]');
+      expect(await addTab.isEnabled()).toBe(true);
+      await addTab.click();
+      await page.getByTestId("welcome-dropzone").waitFor();
+      await titlebar.getByRole("tab", { name: "catalog-fixture.pdf" }).click();
+      await current(3);
+      const close = titlebar.getByRole("button", { name: "关闭当前 PDF" });
+      expect(await close.getAttribute("data-command-id")).toBe("file-close-tab");
+      await close.click();
+      await page.getByTestId("welcome-dropzone").waitFor();
+    } finally { await page.close(); }
+  }, 120_000);
+
   test("目录与内部链接可返回，旋转缩放后仍对齐，书签重开可用且不串卷", async () => {
     const bytes = await createReadingSample();
     const page = await browser!.newPage({ viewport: { width: 960, height: 680 }, deviceScaleFactor: 2 });

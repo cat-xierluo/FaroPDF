@@ -1,6 +1,8 @@
 import { describe, expect, test } from "vitest";
 import {
   APP_COMMANDS,
+  ACTIVE_NATIVE_MENU_COMMAND_IDS,
+  commandControlProps,
   APP_TOOL_LAUNCHER_SECTIONS,
   getCommandById,
   getCommandsByLayer,
@@ -190,7 +192,6 @@ describe("app command catalog", () => {
     expect(nativeIds).toEqual(expect.arrayContaining<AppCommandId>([
       "file-open",
       "file-save-as",
-      "view-summary",
       "view-pages",
       "view-settings",
       "export-watermark-text",
@@ -232,8 +233,9 @@ describe("app command catalog", () => {
       const command = getCommandById(id);
       expect(command, `command ${id} must be registered in APP_COMMANDS`).toBeDefined();
       expect(command?.group, `${id} must be in view group`).toBe("view");
-      expect(command?.layer, `${id} must be tertiary`).toBe("tertiary");
-      expect(command?.entryPoints, `${id} must be native-menu only`).toEqual(["native-menu"]);
+      const migrated = [...readyZoomIds, "view-add-bookmark"].includes(id);
+      expect(command?.layer).toBe(migrated ? "primary" : "tertiary");
+      expect(command?.entryPoints).toEqual([migrated ? "toolbar" : "native-menu"]);
       expect(command?.requiresDocument, `${id} requiresDocument`).toBe(true);
     }
 
@@ -246,10 +248,12 @@ describe("app command catalog", () => {
       expect(getCommandById(id)?.availability, `${id} must fail closed`).toBe("planned");
     }
 
-    // native-menu 视图命令必须包含全部 10 个新 id（与 lib.rs 视图 SubmenuBuilder 对齐）。
+    // ISS-UX-21：迁移项只登记实际工具栏；其余历史菜单地图不变。
     const nativeIds = getNativeMenuCommands().map((command) => command.id);
     for (const id of allNewIds) {
-      expect(nativeIds, `native-menu must expose ${id}`).toContain(id);
+      const migrated = [...readyZoomIds, "view-add-bookmark"].includes(id);
+      if (migrated) expect(nativeIds).not.toContain(id);
+      else expect(nativeIds).toContain(id);
     }
   });
 
@@ -259,22 +263,41 @@ describe("app command catalog", () => {
       expect(getCommandById(id)?.layer).toBe("primary");
       expect(getCommandById(id)?.entryPoints).toEqual(expect.arrayContaining(["toolbar"]));
     }
-    // 新增 10 个命令都是 tertiary 层（不进 toolbar）。
-    for (const id of [
-      "view-zoom-in",
-      "view-zoom-out",
-      "view-actual-size",
-      "view-fit-page",
-      "view-zoom-tool",
-      "view-thumbnails-single",
-      "view-thumbnails-double",
-      "view-go-current-page",
-      "view-reload",
-      "view-add-bookmark",
-    ] as AppCommandId[]) {
+    // 历史占位仍留在功能地图；真正阅读操作只在工具栏。
+    for (const id of ["view-zoom-tool", "view-thumbnails-single", "view-thumbnails-double", "view-go-current-page", "view-reload"] as const) {
       expect(getCommandById(id)?.layer).toBe("tertiary");
       expect(getCommandById(id)?.entryPoints).not.toContain("toolbar");
     }
+  });
+
+  test("ISS-UX-21 全部旧直接接线控件与实际大小都有目录谓词，旧原生桥不新增命令", () => {
+    const ids = [
+      "view-summary", "view-add-bookmark", "go-back", "go-forward", "go-previous-page",
+      "go-page-number", "go-next-page", "view-zoom-preset", "view-zoom-out", "view-zoom-in",
+      "view-fit-page", "view-actual-size", "view-mode-select", "view-rotate-counterclockwise",
+      "view-rotate-clockwise", "document-tools", "file-new-workspace", "file-close-tab",
+    ] as const;
+    const enabled = { hasDocument: true, currentPage: 2, pageCount: 3, zoom: 1,
+      canBookmark: true, canGoBack: true, canGoForward: true, canOpenTools: true, canAddTab: true, canCloseTab: true };
+    for (const id of ids) {
+      expect(getCommandById(id)?.enabled).toBeTypeOf("function");
+      expect(getCommandById(id)?.enableLabel).toBeTruthy();
+      expect(commandControlProps(id, enabled)).toEqual({ "data-command-id": id, disabled: false });
+      expect(commandControlProps(id, { hasDocument: false }).disabled).toBe(true);
+      if (id !== "file-new-workspace") expect(ACTIVE_NATIVE_MENU_COMMAND_IDS).not.toContain(id);
+    }
+    expect(commandControlProps("go-previous-page", {...enabled, currentPage: 1}).disabled).toBe(true);
+    expect(commandControlProps("go-next-page", {...enabled, currentPage: 3}).disabled).toBe(true);
+    expect(commandControlProps("view-zoom-out", {...enabled, zoom: .25}).disabled).toBe(true);
+    expect(commandControlProps("view-zoom-in", {...enabled, zoom: 4}).disabled).toBe(true);
+    for (const id of ["file-new-workspace", "file-close-tab"] as const) {
+      expect(commandControlProps(id, {...enabled, hasDocument: false}).disabled).toBe(false);
+      expect(commandControlProps(id, {...enabled, busy: true}).disabled).toBe(true);
+    }
+    expect(commandControlProps("go-back", {...enabled, canGoBack: false}).disabled).toBe(true);
+    expect(commandControlProps("go-forward", {...enabled, canGoForward: false}).disabled).toBe(true);
+    expect(commandControlProps("view-add-bookmark", {...enabled, canBookmark: false}).disabled).toBe(true);
+    expect(commandControlProps("document-tools", {...enabled, canOpenTools: false}).disabled).toBe(true);
   });
 
   test("exposes a tool launcher grouped by workflow", () => {
