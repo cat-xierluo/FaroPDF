@@ -7,12 +7,12 @@ import {
   type AppUpdateStatus,
 } from "../../../shared/update";
 import type { SectionProps } from "./types";
-import { AuthorCard } from "../../../components/settings/AuthorCard";
+import { copyFeedback, feedbackIssueUrl, feedbackMarkdown, openFeedbackDraft, saveFeedback } from "./aboutFeedback";
+import "./AboutSection.css";
 
 // Vite 在构建时把 PNG 资源处理为 URL 字符串；该文件位于 src-tauri 目录，
 // 但 vite/client 类型声明覆盖了所有图片导入。
 import appIconUrl from "../../../../src-tauri/icons/128x128.png";
-import wechatQrUrl from "../../../assets/wechat-qrcode.png";
 
 export interface AboutSectionProps extends SectionProps {
   onOpenReleaseLog?: () => void;
@@ -59,6 +59,11 @@ export function AboutSection({ settings, onChange, updateClient, onOpenReleaseLo
   const [available, setAvailable] = useState<AvailableState | null>(null);
   const [progress, setProgress] = useState<AppUpdateProgress | null>(null);
   const [isWorking, setIsWorking] = useState(false);
+  const [feedback, setFeedback] = useState("");
+  const [feedbackBusy, setFeedbackBusy] = useState(false);
+  const [feedbackMessage, setFeedbackMessage] = useState("");
+  const [feedbackCopied, setFeedbackCopied] = useState(false);
+  const feedbackPending = useRef(false);
 
   // 组件内默认 client 用 useMemo 缓存；测试可通过 props 注入 mock 覆盖。
   const client = useMemo<AppUpdateClient>(
@@ -188,122 +193,110 @@ export function AboutSection({ settings, onChange, updateClient, onOpenReleaseLo
     }
   }
 
+  async function handleFeedback(action: "issue" | "save") {
+    if (!feedback.trim() || feedbackPending.current) return;
+    feedbackPending.current = true;
+    setFeedbackBusy(true);
+    setFeedbackMessage("");
+    setFeedbackCopied(false);
+    const markdown = feedbackMarkdown(feedback, metadata.version);
+    try {
+      if (action === "issue") {
+        try {
+          await copyFeedback(markdown);
+        } catch {
+          if (mountedRef.current) setFeedbackMessage("复制失败，您可以另存为 Markdown 或手动复制文本。未请求打开 GitHub。");
+          return;
+        }
+        // Do not open a new window after the user has left this section.
+        if (!mountedRef.current) return;
+        setFeedbackCopied(true);
+        try {
+          await openFeedbackDraft(metadata.version);
+          if (mountedRef.current) setFeedbackMessage("反馈已复制，已请求打开 GitHub 草稿。请粘贴、核对后自行提交。");
+        } catch {
+          if (mountedRef.current) setFeedbackMessage("反馈已复制；无法打开 GitHub 草稿，请点击下方链接或另存为 Markdown。");
+        }
+      } else {
+        const result = await saveFeedback(markdown);
+        if (mountedRef.current) setFeedbackMessage(result === "saved" ? "Markdown 已另存。" : result === "download" ? "已请求下载 Markdown，请检查浏览器下载记录。" : "已取消另存，反馈仍保留。");
+      }
+    } catch {
+      if (mountedRef.current) setFeedbackMessage("另存失败，反馈仍保留，请重试或手动复制文本。");
+    } finally {
+      feedbackPending.current = false;
+      if (mountedRef.current) setFeedbackBusy(false);
+    }
+  }
+
   const showInstallButton = status === "available" && available !== null;
   const showFallbackLink = status === "fallback";
   const checkButtonDisabled = isWorking || status === "checking" || status === "downloading";
   const progressText = renderProgress(progress);
 
   return (
-    <section className="settings-section" aria-label="关于">
+    <section className="settings-section about-section" aria-label="关于">
       <h2 className="settings-section__title">关于</h2>
-      <p className="settings-section__hint">应用元数据、版本与作者信息。</p>
+      <div className="about-product" data-testid="about-app">
+        <img alt="FaroPDF 应用图标" className="about-product__icon" height={54} src={appIconUrl} width={54} />
+        <div className="about-product__identity">
+          <h3>{metadata.name}</h3>
+          <p className="settings-section__hint">{metadata.description?.trim() || "独立 PDF 阅读器，用于日常阅读、批注、OCR 与页面整理。"}</p>
+        </div>
+      </div>
 
-      <div className="settings-about-card" data-testid="about-app">
-        <img
-          alt="FaroPDF 应用图标"
-          className="settings-about-card__icon"
-          height={64}
-          src={appIconUrl}
-          width={64}
-        />
-        <div className="settings-about-card__body">
-          <h3 className="settings-about-card__name">{metadata.name}</h3>
-          {metadata.description ? (
-            <p className="settings-about-card__tagline">{metadata.description}</p>
-          ) : null}
-          <dl className="settings-about-card__meta">
-            <div>
-              <dt>版本</dt>
-              <dd>
-                <code>{metadata.version}</code>
-              </dd>
+      <div className="about-info-panel" data-testid="about-info-panel" aria-label="应用版本与更新">
+        <div className="about-info-row">
+          <span className="about-info-label">版本</span>
+          <code className="about-version">{metadata.version}</code>
+        </div>
+        <div className="about-info-row about-info-row--update">
+          <span className="about-info-label">更新</span>
+          <div className="about-update-content">
+            <div className="about-update-status" role="status" aria-live="polite">
+              <span data-status={status}>{STATUS_LABELS[status]}</span>
+              {statusDetail && <small>{statusDetail}</small>}
+              {progressText && <small>{progressText}</small>}
             </div>
-            <div>
-              <dt>更新状态</dt>
-              <dd>
-                <span data-status={status}>{STATUS_LABELS[status]}</span>
-                {statusDetail ? (
-                  <small className="settings-about-card__status-detail" role="status">
-                    {statusDetail}
-                  </small>
-                ) : null}
-                {progressText ? (
-                  <small className="settings-about-card__status-detail" role="status">
-                    {progressText}
-                  </small>
-                ) : null}
-              </dd>
-            </div>
-          </dl>
-          <label
-            className="settings-row settings-about-card__auto-toggle"
-            data-testid="about-auto-update-toggle"
-            htmlFor="auto-update-check"
-          >
-            <input
-              checked={settings.autoUpdateCheck}
-              id="auto-update-check"
-              onChange={(event) => handleAutoUpdateToggle(event.currentTarget.checked)}
-              type="checkbox"
-            />
-            <span>自动检查更新</span>
-            <small className="settings-about-card__auto-toggle-hint">
-              关闭后仅在手动点击「检查更新」时触发；切换实时保存。
-            </small>
-          </label>
-          <div className="settings-about-card__links">
-            {metadata.homepage ? (
-              <a href={metadata.homepage} rel="noreferrer" target="_blank">
-                官网
-              </a>
-            ) : null}
-            {metadata.repositoryUrl ? (
-              <a href={metadata.repositoryUrl} rel="noreferrer" target="_blank">
-                GitHub 仓库
-              </a>
-            ) : null}
-            <button
-              className="settings-action-button"
-              data-testid="about-check-update"
-              disabled={checkButtonDisabled}
-              onClick={handleCheckUpdate}
-              type="button"
-            >
-              {status === "checking" ? "正在检查更新…" : "检查更新"}
-            </button>
-            {onOpenReleaseLog && <button className="settings-action-button" type="button" onClick={onOpenReleaseLog}>索拉里斯星·值班记录</button>}
-            {showInstallButton ? (
-              <button
-                className="settings-action-button"
-                data-testid="about-install-update"
-                disabled={isWorking}
-                onClick={handleInstallUpdate}
-                type="button"
-              >
-                下载并安装
+            <div className="about-update-actions">
+              <label className="about-auto-toggle" data-testid="about-auto-update-toggle" htmlFor="auto-update-check">
+                <input checked={settings.autoUpdateCheck} id="auto-update-check" onChange={(event) => handleAutoUpdateToggle(event.currentTarget.checked)} type="checkbox" />
+                <span>自动检查更新</span>
+              </label>
+              <button className="settings-action-button about-check-primary" data-testid="about-check-update" disabled={checkButtonDisabled} onClick={handleCheckUpdate} type="button">
+                {status === "checking" ? "正在检查更新…" : "检查更新"}
               </button>
-            ) : null}
-            {showFallbackLink ? (
-              <a
-                data-testid="about-fallback-releases-link"
-                href="https://github.com/cat-xierluo/FaroPDF/releases"
-                rel="noreferrer"
-                target="_blank"
-              >
-                去 GitHub Releases 手动下载
-              </a>
-            ) : null}
+              {showInstallButton && <button className="settings-action-button" data-testid="about-install-update" disabled={isWorking} onClick={handleInstallUpdate} type="button">下载并安装</button>}
+            </div>
+            {showFallbackLink && <a className="about-link" data-testid="about-fallback-releases-link" href="https://github.com/cat-xierluo/FaroPDF/releases" rel="noreferrer" target="_blank">去 GitHub Releases 手动下载</a>}
+            <small className="about-update-hint">开启后进入关于页时自动检查；关闭后仅手动检查，切换实时保存。</small>
           </div>
         </div>
       </div>
 
-      <AuthorCard
-        authorName={metadata.authorName ?? ""}
-        githubUrl={metadata.repositoryUrl ?? "https://github.com/cat-xierluo"}
-        wechatQrSrc={wechatQrUrl}
-        wechatQrAlt="微信公众号二维码"
-        scanInstruction="微信扫码关注公众号，获取版本更新与法律材料整理小工具。"
-      />
+      <nav className="about-links" data-testid="about-links" aria-label="产品链接">
+        {metadata.homepage && <a className="about-link" href={metadata.homepage} rel="noreferrer" target="_blank">官网</a>}
+        {metadata.repositoryUrl && <a className="about-link" href={metadata.repositoryUrl} rel="noreferrer" target="_blank">GitHub 仓库</a>}
+        {onOpenReleaseLog && <button className="about-link" type="button" onClick={onOpenReleaseLog}>索拉里斯星·值班记录</button>}
+      </nav>
+
+      <section className="about-feedback" data-testid="about-feedback" aria-labelledby="about-feedback-title">
+        <h3 id="about-feedback-title">使用反馈</h3>
+        <p id="about-feedback-hint">请勿填写案件材料、个人信息或密钥。只复制或另存您输入的文本及应用版本；GitHub 草稿不自动提交。</p>
+        <textarea aria-label="反馈内容" aria-describedby="about-feedback-hint" placeholder="描述遇到的问题、复现步骤或改进建议…" rows={3} maxLength={10000} value={feedback} disabled={feedbackBusy} onChange={(event) => { setFeedback(event.currentTarget.value); setFeedbackMessage(""); setFeedbackCopied(false); }} />
+        <div className="about-feedback-actions">
+          <button className="settings-action-button" type="button" disabled={feedbackBusy || !feedback.trim()} onClick={() => void handleFeedback("issue")}>复制并打开 issue</button>
+          <button className="settings-action-button" type="button" disabled={feedbackBusy || !feedback.trim()} onClick={() => void handleFeedback("save")}>另存为 Markdown</button>
+        </div>
+        {feedbackMessage && <p className="about-feedback-message" role="status">{feedbackMessage}</p>}
+        {feedbackCopied && <a className="about-link" href={feedbackIssueUrl(metadata.version)} rel="noreferrer" target="_blank">手动打开 GitHub 草稿</a>}
+      </section>
+
+      <footer className="about-footer" data-testid="about-author">
+        <span>作者：{metadata.authorName || "作者信息未配置"}</span>
+        <a className="about-link" href="https://github.com/cat-xierluo" rel="noreferrer" target="_blank">GitHub</a>
+        <a className="about-link" href="https://github.com/cat-xierluo/FaroPDF/blob/main/src/assets/wechat-qrcode.png" rel="noreferrer" target="_blank">微信公众号</a>
+      </footer>
     </section>
   );
 }
