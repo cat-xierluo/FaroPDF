@@ -8419,6 +8419,8 @@ v0.4.0 经 PR #104 以 squash 合入 main（merge `32f3a975`），合并后核�
 - **残余风险**：rapidocr 的传递依赖（opencv、numpy 等）仍由 pip 解析，`--require-hashes` 需要全树分平台哈希锁，未在本决策内落地，记为 NOT_VERIFIED / 后续工作。
 - **补充验证（2027-01-02）**：真实首次安装全流程已在隐藏 WKWebView 审计宿主（`main eded097`，macOS arm64，Python 3.14.7 干净 venv）走通：应用内 pip 精确锁定安装 22 个包（314 MB）、三份模型按清单字节数下载并通过 SHA-256 校验、终态快照带回环境后面板自动解锁。Windows、Intel Mac 与 Python 3.10 及以下分档仍为 NOT_VERIFIED。
 
+- **ISS-UX-19 CI 候选（2027-01-02，NOT_RUN）**：依据 [GitHub 官方 runner 标签](https://docs.github.com/en/actions/how-tos/write-workflows/choose-where-workflows-run/choose-the-runner-for-a-job) 和 [setup-python 官方说明](https://github.com/actions/setup-python)，将 Windows x64、macOS 15 Intel/arm64 与 Python 3.9、3.10、3.11、3.14 明确交叉为 12 格，不排除失败项。CI 从同一 Rust `PIP_PACKAGES` 解析安装参数，校验解释器架构、当前标记对应的直接版本及从新临时 target 实际导入；公共 PyPI wheel-only，官方清单下载经原 fetch_models.py 验证 SHA-256/字节数，不加载模型或执行 OCR。解释器成功安装后即使依赖失败仍尝试模型源，job 仍失败。现有运行时参数、模型清单、传递依赖策略不改；这不是 `--require-hashes` 全树验证（ISS-UX-23）。
+- **已知元数据缺口**：当前 [onnxruntime 1.23.2 官方 PyPI 发行文件](https://pypi.org/project/onnxruntime/1.23.2/#files) 中 Intel macOS CPython wheel 最多至 3.13（3.10–3.13）；现有 Intel 3.14 分档选中该版本，预期 wheel-only 安装失败。依据公开元数据而非实际 CI 结果，其他分档实际 wheel 和传递依赖/导入/模型网络仍须运行后确定。不得将这格标为跳过或已验证，不改当前版本锁；当前 12 格全部 NOT_RUN，待 Draft CI 和明确分档决策回填实际结果，原 NOT_VERIFIED 不关闭。
 - **ISS-UX-20 云端候选补充（#135）**：原生多选限定三份固定 ONNX 清单文件，完整校验后同文件系统暂存、逐文件 no-clobber 提交，普通失败回退本次新增；外部文件、现有目标和选中源文件不改。用户目录可能非空，跨三份文件的进程崩溃原子性与非合作写者竞态未关闭；不把合成文件测试等同真实安装。自定义镜像只保存无凭据、无查询和片段的 HTTPS 地址前缀，设置与宿主读回一致后显示完整三份模型解析出的初始 URL，当前缺失字节只是估计；官方与自定义镜像均须由点击确认的完整、逐项一致回执绑定实际下载，避免文件状态变化触发未展示请求，不自动联网、不更改 pip 依赖。选中文件的路径不持久化，避免不必要的本地文件信息留存。隐藏 WKWebView、真实模型和镜像下载 NOT_VERIFIED。
 
 ## DEC-229 v0.4.1 发版决策（2027-01-02）

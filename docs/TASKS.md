@@ -121,7 +121,7 @@ FaroPDF 特定的额外约束（不在 skill 里、必须保留）：
 | ISS-UX-15 | DONE | OCR 内置化：内置双层 PDF 与纠偏能力，默认仅 RapidOCR |
 | ISS-UX-16 | REVIEW | 首次 OCR 的模块下载：引导、进度、校验与离线安装；干净 venv 完整安装链路已隐窗验证 |
 | ISS-UX-18 | TODO（#133） | 应用内真实升级链路验证：发现新版本 → 下载 → 验签 → 替换 → 重启（含失败恢复） |
-| ISS-UX-19 | TODO（#134） | 首次 OCR 模块安装在 Windows / Intel macOS / Python ≤ 3.10 的分档验证与 CI 覆盖 |
+| ISS-UX-19 | CI 候选（#134；矩阵 NOT_RUN） | 首次 OCR 模块安装在 Windows / Intel macOS / Python ≤ 3.10 的分档验证与 CI 覆盖 |
 | ISS-UX-20 | TODO（#135；云端候选 PR #145） | OCR 离线模型导入与镜像已形成候选，真机及完整批次崩溃原子性未验收 |
 | ISS-UX-21 | REVIEW 候选（#136，#143 已合并，原生隐窗待验证） | 把直接接线的工具栏控件纳入命令目录，补齐命令树 |
 | ISS-UX-22 | TODO（#137） | 联网 OCR 真实 provider 调用验证（PaddleOCR / MinerU，含失败路径） |
@@ -940,13 +940,15 @@ FaroPDF 特定的额外约束（不在 skill 里、必须保留）：
 
 ### ISS-UX-19　首次 OCR 模块安装的分平台验证与 CI 覆盖　[P2]
 
-- **状态**：TODO（GitHub #134；2027-01-02 登记；可云端领取）
+- **状态**：CI 候选已实现（GitHub #134；2027-01-02）；三平台 × 四解释器共 12 组合实际 CI 全部 NOT_RUN，未达到验收，不关闭任务。
 - **背景**：#126 把 pip 直接依赖精确锁定并按 Python 版本与 Intel macOS 分档，但只在 macOS arm64 + Python 3.14.7 实测过（DEC-228）。Windows、Intel macOS、Python 3.10 及以下分档均为 NOT_VERIFIED；现有 Rust CI 只跑 ubuntu-24.04。
 - **目标**：让首次安装链路在受支持的平台/解释器组合上可重复验证，分档选择有机械证据。
 - **实施要求**：
   - 新增 CI workflow（`ocr-setup-matrix.yml`），矩阵至少含 windows-latest、macos-15-intel、macos-15（arm64），Python 3.9/3.10/3.11/3.14 各取代表组合；用 `ocr_setup.rs` 同一份 `PIP_PACKAGES` 列表（从源码解析或导出，禁止在 workflow 里复制粘贴版本号）执行 `pip install --target` 到临时目录，并校验 `rapidocr`、`onnxruntime`、`pymupdf`、`pillow` 可导入且版本与锁定一致。
   - 用 `scripts/ocr/fetch_models.py` 下载三份模型并校验 SHA-256，证明模型源在各平台可达。
   - 任一分档无 wheel 或安装失败时 CI 红灯，并在 PR 里调整分档（不在 CI 里静默跳过）。
+- **候选实现**：新增 `.github/workflows/ocr-setup-matrix.yml`，仅相关 OCR 源/CI 脚本变化的 main push/PR 触发；12 组合全部保留，失败不停止其他组合。CI 辅助脚本解析 Rust 原数组并用同一 pip 环境标记计算目标版本；公共 PyPI wheel-only 临时安装，独立解释器不借用全局 site-packages，验证目标目录导入及实际版本，再单独下载官方清单三份模型并复核大小和 SHA-256。wheel-only 是 CI 对缺 wheel 锁定的附加约束，不改变运行时安装策略。
+- **已知待核缺口**：PyPI [onnxruntime 1.23.2 官方发行文件](https://pypi.org/project/onnxruntime/1.23.2/#files) 的 Intel macOS wheel 不含 CPython 3.14；现有 Rust 分档会选该版本，预期这一组合因缺 wheel 红灯（尚非实际 CI 结果）。不得静默排除或自动更新锁定版本；需明确分档决策后才能验收。其余组合能否安装、导入及下载尚未实际验证。
 - **验收**：矩阵全绿；`PIP_PACKAGES` 与 workflow 用例同源（修改一处另一处自动跟随，由测试锁定）；把实际跑过的组合写回 DEC-228。
 - **非目标**：不跑真实 OCR 识别；不改运行时 Python 包。
 
