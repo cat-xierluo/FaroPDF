@@ -112,7 +112,7 @@ const HISTORY_LIMIT = 50;
 
 export function createInitialReaderState({
   defaultZoom = 1,
-  defaultZoomMode = "fit-page",
+  defaultZoomMode = "fit-width",
   defaultViewMode = "continuous",
 }: ReaderStateDefaults = {}): ReaderState {
   return {

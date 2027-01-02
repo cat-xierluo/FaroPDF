@@ -273,7 +273,39 @@ registerPreviewCleanup(() => ({ browser, previewProc }));
 
 describe("ISS-RDR-02 mixed-geometry（production preview + chromium）", () => {
 
-  test("ISS-UX-25 default fit-page stays continuous, single wheel turns pages, and zoom never hijacks layout", async () => {
+  test("ISS-UX-25 A4 portrait default remains readable and pointer down does not move the text layer", async () => {
+    const context = await browser!.newContext({ viewport: { width: 1280, height: 820 } });
+    try {
+      const page = await context.newPage();
+      await page.route("**/*", route => route.request().url().startsWith(previewUrl) ? route.continue() : route.abort());
+      await page.goto(previewUrl, { waitUntil: "domcontentloaded" });
+      await page.getByTestId("welcome-file-input").setInputFiles(resolve(PROJECT_ROOT, "tests/fixtures/rdr/text-then-scan.pdf"));
+      const view = page.locator(".reader__viewport");
+      const span = view.locator('.pdf-page[data-page-number="1"] .pdf-text-layer span').filter({ hasText: /\S/ }).first();
+      await span.waitFor({ state: "visible" });
+      await span.scrollIntoViewIfNeeded();
+      const target = await span.boundingBox();
+      expect(target).not.toBeNull();
+      await page.mouse.move(target!.x + target!.width / 2, target!.y + target!.height / 2);
+      const before = await span.boundingBox();
+      expect(before).not.toBeNull();
+      expect(before!.height, "readable A4 text-layer span in CSS pixels").toBeGreaterThanOrEqual(14);
+      expect(await view.getAttribute("data-view-mode")).toBe("continuous");
+      expect(await view.getAttribute("data-zoom-mode")).toBe("fit-width");
+      await page.mouse.down();
+      try {
+        // Observe real committed layout ticks after pointer down (no mocked geometry).
+        await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+        const after = await span.boundingBox();
+        expect(after).not.toBeNull();
+        for (const k of ["x", "y", "width", "height"] as const) {
+          expect(Math.abs(after![k] - before![k]), `pointer-down span ${k} displacement`).toBeLessThanOrEqual(2);
+        }
+      } finally { await page.mouse.up(); }
+    } finally { await context.close(); }
+  }, 90_000);
+
+  test("ISS-UX-25 default fit-width stays continuous, single wheel turns pages, and zoom never hijacks layout", async () => {
     const context = await browser!.newContext({ viewport: { width: 960, height: 720 } });
     try {
       const pdf = await PDFDocument.create();
@@ -293,26 +325,32 @@ describe("ISS-RDR-02 mixed-geometry（production preview + chromium）", () => {
         return viewport?.getAttribute("data-view-mode") === layout && viewport?.getAttribute("data-zoom-mode") === zoomMode;
       }, { layout, zoomMode });
       const waitPage = (n: number) => page.waitForFunction(n => document.querySelector<HTMLInputElement>('input[aria-label="页码"]')?.value === String(n), n);
-      await waitLayout("continuous", "fit-page");
+      await waitLayout("continuous", "fit-width");
       await waitPage(1);
-      // Every actual paper should fit the available viewport; the document still has
-      // multiple pages of scroll range, and the landscape page retains its own ratio.
+      // Fresh fit-width preserves actual portrait height and landscape ratio,
+      // filling the available width rather than compressing all pages vertically.
       await page.waitForFunction(() => {
         const scroller = document.querySelector(".reader");
         const pages = [...document.querySelectorAll(".reader__viewport .pdf-page .page-container")];
         const second = pages[1]?.getBoundingClientRect();
         return scroller && pages.length >= 3 && second && second.width > second.height &&
-          pages.every(paper => paper.getBoundingClientRect().height <= scroller.clientHeight) &&
-          scroller.scrollHeight > scroller.clientHeight;
+          pages.every(paper => paper.getBoundingClientRect().width <= scroller.clientWidth + 2) &&
+          pages[0].getBoundingClientRect().height > scroller.clientHeight && scroller.scrollHeight > scroller.clientHeight;
       });
       const rect = await page.locator(".reader").boundingBox();
       expect(rect).not.toBeNull();
       await page.mouse.move(rect!.x + rect!.width / 2, rect!.y + rect!.height / 2);
       // Use the actual wheel pipeline and observe page-centre transitions.
       for (const n of [2, 3]) {
-        await page.mouse.wheel(0, 520);
+        const target = await view.locator(`.pdf-page[data-page-number="${n}"] .page-container`).boundingBox();
+        expect(target).not.toBeNull();
+        await page.mouse.wheel(0, Math.ceil(target!.y + target!.height / 2 - rect!.y - rect!.height / 2));
         await waitPage(n);
       }
+      // Keep the fit-page preset and real single-page edge wheel regression.
+      await preset.selectOption("fit-page");
+      await waitLayout("continuous", "fit-page");
+      await waitPage(3);
       await mode.selectOption("single");
       await waitLayout("single", "fit-page");
       await waitPage(3);
@@ -396,10 +434,10 @@ describe("ISS-RDR-02 mixed-geometry（production preview + chromium）", () => {
           const first = view?.querySelector('.pdf-page[data-page-number="1"] .page-container')?.getBoundingClientRect();
           const second = view?.querySelector('.pdf-page[data-page-number="2"] .page-container')?.getBoundingClientRect();
           return view?.getAttribute("data-view-mode") === "continuous" &&
-            view.getAttribute("data-zoom-mode") === "fit-page" && scroller &&
+            view.getAttribute("data-zoom-mode") === "fit-width" && scroller &&
             first && first.height > first.width && second && second.width > second.height &&
-            first.height <= scroller.clientHeight && second.height <= scroller.clientHeight &&
-            scroller.scrollHeight > scroller.clientHeight;
+            first.width <= scroller.clientWidth + 2 && second.width <= scroller.clientWidth + 2 &&
+            first.height > scroller.clientHeight && scroller.scrollHeight > scroller.clientHeight;
         });
       };
       const waitPage = (page: Page, n: number) => page.waitForFunction(n => {
@@ -414,7 +452,9 @@ describe("ISS-RDR-02 mixed-geometry（production preview + chromium）", () => {
       const rectangle = await page.locator(".reader").boundingBox();
       expect(rectangle).not.toBeNull();
       await page.mouse.move(rectangle!.x + rectangle!.width / 2, rectangle!.y + rectangle!.height / 2);
-      await page.mouse.wheel(0, 520);
+      const second = await page.locator('.pdf-page[data-page-number="2"] .page-container').boundingBox();
+      expect(second).not.toBeNull();
+      await page.mouse.wheel(0, Math.ceil(second!.y + second!.height / 2 - rectangle!.y - rectangle!.height / 2));
       await waitPage(page, 2);
       expect(await page.getByRole("button", { name: "下一页", exact: true }).isDisabled()).toBe(true);
 
@@ -425,7 +465,7 @@ describe("ISS-RDR-02 mixed-geometry（production preview + chromium）", () => {
         const key = Object.keys(localStorage).find(key => key.startsWith("faropdf:reader-session:"));
         if (!key) throw new Error("short synthetic document has no saved position");
         const saved = JSON.parse(localStorage.getItem(key)!);
-        if (saved.currentPage !== 2 || saved.viewMode !== "continuous" || saved.zoomMode !== "fit-page" ||
+        if (saved.currentPage !== 2 || saved.viewMode !== "continuous" || saved.zoomMode !== "fit-width" ||
             !saved.point || typeof saved.point.x !== "number" || typeof saved.point.y !== "number") {
           throw new Error("short synthetic document's current position was not saved");
         }
@@ -448,7 +488,7 @@ describe("ISS-RDR-02 mixed-geometry（production preview + chromium）", () => {
       await resumed.getByRole("combobox", { name: "视图模式" }).selectOption("single");
       await resumed.waitForFunction(() => {
         const view = document.querySelector(".reader__viewport");
-        return view?.getAttribute("data-view-mode") === "single" && view.getAttribute("data-zoom-mode") === "fit-page" &&
+        return view?.getAttribute("data-view-mode") === "single" && view.getAttribute("data-zoom-mode") === "fit-width" &&
           view.querySelectorAll(".pdf-page").length === 1 && !!view.querySelector('.pdf-page[data-page-number="2"]');
       });
       await waitPage(resumed, 2);
@@ -457,7 +497,7 @@ describe("ISS-RDR-02 mixed-geometry（production preview + chromium）", () => {
     }
   }, 90_000);
 
-  test("ISS-UX-25 one page has no phantom second page under fresh fit-page defaults", async () => {
+  test("ISS-UX-25 one page has no phantom second page under fresh fit-width defaults", async () => {
     const context = await browser!.newContext({ viewport: { width: 960, height: 720 } });
     try {
       const pdf = await PDFDocument.create();
@@ -472,8 +512,8 @@ describe("ISS-RDR-02 mixed-geometry（production preview + chromium）", () => {
         const paper = view?.querySelector('.pdf-page[data-page-number="1"] .page-container')?.getBoundingClientRect();
         const scroller = document.querySelector(".reader");
         return view?.getAttribute("data-view-mode") === "continuous" &&
-          view.getAttribute("data-zoom-mode") === "fit-page" && field?.value === "1" && field.max === "1" &&
-          view.querySelectorAll(".pdf-page").length === 1 && paper && scroller && paper.height <= scroller.clientHeight &&
+          view.getAttribute("data-zoom-mode") === "fit-width" && field?.value === "1" && field.max === "1" &&
+          view.querySelectorAll(".pdf-page").length === 1 && paper && scroller && paper.height > scroller.clientHeight && paper.width <= scroller.clientWidth + 2 &&
           !view.querySelector('.pdf-page[data-page-number="2"]') &&
           document.querySelector<HTMLButtonElement>('button[aria-label="上一页"]')?.disabled &&
           document.querySelector<HTMLButtonElement>('button[aria-label="下一页"]')?.disabled;
@@ -482,11 +522,14 @@ describe("ISS-RDR-02 mixed-geometry（production preview + chromium）", () => {
       const rectangle = await page.locator(".reader").boundingBox();
       expect(rectangle).not.toBeNull();
       await page.mouse.move(rectangle!.x + rectangle!.width / 2, rectangle!.y + rectangle!.height / 2);
-      for (const delta of [520, -520]) {
-        await page.mouse.wheel(0, delta);
-        await delay(250);
-        await assertOnePage();
-      }
+      const initialTop = await page.locator(".reader").evaluate(node => node.scrollTop);
+      await page.mouse.wheel(0, 520);
+      await page.waitForFunction(top => (document.querySelector(".reader")?.scrollTop ?? 0) > top + 1, initialTop);
+      await assertOnePage();
+      const lowerTop = await page.locator(".reader").evaluate(node => node.scrollTop);
+      await page.mouse.wheel(0, -520);
+      await page.waitForFunction(top => (document.querySelector(".reader")?.scrollTop ?? 0) < top - 1, lowerTop);
+      await assertOnePage();
     } finally {
       await context.close();
     }

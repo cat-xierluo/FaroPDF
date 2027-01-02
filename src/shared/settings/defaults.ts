@@ -79,7 +79,7 @@ function createDefaultOcrProviders(): OcrProviderConfig[] {
 export function createDefaultAppSettings(): AppSettings {
   return {
     defaultZoom: 1,
-    defaultZoomMode: "fit-page",
+    defaultZoomMode: "fit-width",
     defaultViewMode: "continuous",
     defaultSavePolicy: "always-export-copy",
     themePreference: "light",
@@ -159,17 +159,20 @@ export function normalizeAppSettings(input: unknown): AppSettings {
     return defaults;
   }
 
+  const legacyFitPage = !isZoomMode(input.defaultZoomMode) && input.fitPageOnOpen === true && input.defaultViewMode !== "double";
   return {
     defaultSaveDirectory:
       typeof input.defaultSaveDirectory === "string" ? input.defaultSaveDirectory : defaults.defaultSaveDirectory,
     defaultZoom: isValidDefaultZoom(input.defaultZoom) ? input.defaultZoom : defaults.defaultZoom,
-    // Legacy fit-width was a layout alias. Legacy numeric zoom/fitPageOnOpen
-    // preserves its original meaning; a newly created configuration fits the page.
+    // Legacy fit-width was a layout alias. The old automatic fit-page flag
+    // moves to continuous + readable fit-width; only an explicit old manual
+    // fitPageOnOpen=false with a valid multiplier becomes custom. New explicit
+    // zoom/layout modes (including optional fit-page) are preserved.
     defaultZoomMode: input.defaultViewMode === "fit-width" ? "fit-width"
       : isZoomMode(input.defaultZoomMode) ? input.defaultZoomMode
-      : typeof input.fitPageOnOpen === "boolean" ? (input.fitPageOnOpen && input.defaultViewMode !== "double" ? "fit-page" : "custom")
-      : isValidDefaultZoom(input.defaultZoom) ? "custom" : defaults.defaultZoomMode,
-    defaultViewMode: isPdfViewMode(input.defaultViewMode) ? input.defaultViewMode : defaults.defaultViewMode,
+      : input.fitPageOnOpen === false && isValidDefaultZoom(input.defaultZoom) ? "custom" : defaults.defaultZoomMode,
+    defaultViewMode: legacyFitPage || input.defaultViewMode === "fit-width" ? defaults.defaultViewMode
+      : isPdfViewMode(input.defaultViewMode) ? input.defaultViewMode : defaults.defaultViewMode,
     defaultSavePolicy: isDefaultSavePolicy(input.defaultSavePolicy)
       ? input.defaultSavePolicy
       : defaults.defaultSavePolicy,

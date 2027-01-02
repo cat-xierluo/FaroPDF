@@ -26,8 +26,8 @@ export function ReaderSection({ settings, onChange }: ReaderSectionProps) {
         <span>默认缩放模式</span>
         <select id="default-zoom-mode" value={settings.defaultZoomMode}
           onChange={event => onChange({ ...settings, defaultZoomMode: event.currentTarget.value as ZoomMode })}>
-          <option value="fit-page">适合整页</option>
           <option value="fit-width">适合宽度</option>
+          <option value="fit-page">适合整页</option>
           <option value="custom">固定缩放</option>
         </select>
       </label>

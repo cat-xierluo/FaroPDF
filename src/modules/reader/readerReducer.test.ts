@@ -32,8 +32,17 @@ function makeSession(overrides: Partial<ReaderSession> = {}): ReaderSession {
 
 describe("readerReducer", () => {
 
+  test("fresh reader fallback opens continuous fit-width without settings hydration", () => {
+    const initial = createInitialReaderState();
+    expect(initial.defaults).toMatchObject({ viewMode: "continuous", zoomMode: "fit-width" });
+    const loaded = readerReducer(initial, {
+      type: "reader/loadSucceeded", payload: { documentId: "document-1", metadata: loadedMetadata },
+    });
+    expect(loaded.document).toMatchObject({ viewMode: "continuous", zoomMode: "fit-width" });
+  });
+
   test("automatic measured scale remains when reselecting same mode or layout", () => {
-    let loaded = readerReducer(createInitialReaderState(), {
+    let loaded = readerReducer(createInitialReaderState({ defaultZoomMode: "fit-page" }), {
       type: "reader/loadSucceeded", payload: { documentId: "document-1", metadata: loadedMetadata },
     });
     loaded = readerReducer(loaded, { type: "reader/zoomMeasured", payload: { kind: "fit-page", zoom: 0.85, generation: loaded.loadGeneration } });
