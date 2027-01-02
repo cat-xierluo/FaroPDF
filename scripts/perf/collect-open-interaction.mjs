@@ -5,6 +5,7 @@ import { chromium } from 'playwright';
 import { PDFDocument, StandardFonts, rgb } from 'pdf-lib';
 import { spawn, execFile } from 'node:child_process';
 import { promisify } from 'node:util';
+import { setTimeout } from 'node:timers';
 import { mkdir, mkdtemp, readFile, writeFile, rm, lstat, realpath } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import { dirname, join, resolve } from 'node:path';
