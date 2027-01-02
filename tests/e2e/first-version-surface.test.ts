@@ -707,11 +707,36 @@ describe.skipIf(!RUN_SURFACE_GATE)("单文档阅读路径 · 构建产物", () =
       expect(Math.abs(welcome!.y + welcome!.height / 2 - 416)).toBeLessThan(24);
       await page.getByTestId("welcome-file-input").setInputFiles(REFERENCE_PDF);
       await page.locator(".pdf-text-layer span").first().waitFor();
+      // Fresh opening uses the approved continuous fit-width default. Keep
+      // the old whole-page geometry assertions as an explicit fit-page check.
+      const viewport = page.locator(".reader__viewport");
+      const scroller = page.locator("main.reader");
+      const preset = page.getByRole("combobox", { name: "缩放预设" });
+      expect(await viewport.getAttribute("data-view-mode")).toBe("continuous");
+      expect(await viewport.getAttribute("data-zoom-mode")).toBe("fit-width");
+      await page.waitForFunction(() => {
+        const view = document.querySelector("main.reader");
+        const paper = view?.querySelector('.pdf-page[data-page-number="1"] .page-container')?.getBoundingClientRect();
+        return view && paper && paper.width > view.clientWidth * .85 && paper.width <= view.clientWidth + 2 &&
+          paper.height > view.clientHeight && view.scrollHeight > view.clientHeight;
+      });
+      expect(await scroller.evaluate(node => node.scrollTop)).toBeLessThanOrEqual(2);
+      expect(await page.locator('input[aria-label="页码"]').inputValue()).toBe("1");
+      await preset.selectOption("fit-page");
+      await page.waitForFunction(() => {
+        const view = document.querySelector(".reader__viewport");
+        const reader = document.querySelector("main.reader")?.getBoundingClientRect();
+        const sheet = view?.querySelector('.pdf-page[data-page-number="1"]')?.getBoundingClientRect();
+        return view?.getAttribute("data-zoom-mode") === "fit-page" && reader && sheet &&
+          sheet.top > reader.top && sheet.bottom < reader.bottom && sheet.height > reader.height * .9;
+      });
       const rect = await page.locator(".pdf-page").first().boundingBox();
       const reader = await page.locator(".reader").boundingBox();
       expect(rect!.y).toBeGreaterThan(reader!.y);
       expect(rect!.y + rect!.height).toBeLessThan(reader!.y + reader!.height);
       expect(rect!.height).toBeGreaterThan(reader!.height * 0.9);
+      await preset.selectOption("fit-width");
+      await page.waitForFunction(() => document.querySelector(".reader__viewport")?.getAttribute("data-zoom-mode") === "fit-width");
       expect(await page.getByTestId("document-titlebar").getByTestId("status-bar-file").textContent()).toBe("reference.pdf");
       const atPage = (num: number) => page.waitForFunction((target) =>
         document.querySelector<HTMLInputElement>('input[aria-label="页码"]')?.value === String(target), num);

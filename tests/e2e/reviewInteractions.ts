@@ -413,8 +413,28 @@ export async function exerciseVolatile(page: Page) {
   await click(page, "批注");
   const tools = page.locator(".review-bar"), properties = page.getByRole("complementary", { name: "批注属性" });
   await click(tools, "文本框");
-  const paper = (await page.locator(".page-container").first().boundingBox())!;
-  await page.mouse.click(paper.x + paper.width * .5, paper.y + paper.height * .6);
+  const paper = page.locator(".page-container").first();
+  // The same physical paper point (.5, .6) may be below the viewport in
+  // fit-width. Navigate the reader, not the PDF scale or the annotation point.
+  await paper.evaluate(node => {
+    const reader = node.closest<HTMLElement>("main.reader")!;
+    const sheet = node.getBoundingClientRect(), view = reader.getBoundingClientRect();
+    reader.scrollLeft += sheet.x + sheet.width * .5 - (view.x + reader.clientWidth / 2);
+    reader.scrollTop += sheet.y + sheet.height * .6 - (view.y + reader.clientHeight / 2);
+  });
+  await paint(page);
+  const point = await paper.evaluate(node => {
+    const reader = node.closest<HTMLElement>("main.reader")!;
+    const sheet = node.getBoundingClientRect(), view = reader.getBoundingClientRect();
+    const x = sheet.x + sheet.width * .5, y = sheet.y + sheet.height * .6;
+    const hit = document.elementFromPoint(x, y);
+    return { x, y, visible: x >= view.left && x < view.left + reader.clientWidth &&
+      y >= view.top && y < view.top + reader.clientHeight,
+      reviewHit: !!hit && node.contains(hit) && !!hit.closest(".review-layer") };
+  });
+  expect(point.visible).toBe(true);
+  expect(point.reviewHit).toBe(true);
+  await page.mouse.click(point.x, point.y);
   const text = "未保存的批注原文。\n".repeat(75).trim();
   await page.getByLabel("批注内容").fill(text);
   await properties.getByRole("alert").waitFor();
