@@ -10,6 +10,7 @@ import type {
   AppUpdateProgress,
 } from "../../../shared/update";
 import { AboutSection } from "./AboutSection";
+import * as feedbackActions from "./aboutFeedback";
 
 function createMockUpdateClient(overrides?: {
   capability?: AppUpdateCapability;
@@ -77,18 +78,22 @@ describe("AboutSection", () => {
     expect(screen.getByTestId("about-author")).toHaveTextContent(/maoking|GitHub/);
   });
 
-  test("author card includes a WeChat QR image with descriptive alt text", () => {
+  test("author footer has an explicit public QR link rather than a persistent image", () => {
     render(<AboutSection settings={createDefaultAppSettings()} onChange={() => undefined} />);
     const author = screen.getByTestId("about-author");
-    const qrImage = author.querySelector("img");
-    expect(qrImage).not.toBeNull();
-    expect(qrImage?.getAttribute("alt")).toMatch(/微信|WeChat/);
-    expect(qrImage?.getAttribute("src")).toMatch(/wechat-qrcode/);
+    expect(author.querySelector("img")).toBeNull();
+    expect(screen.getByRole("link", { name: "微信公众号" })).toHaveAttribute("href", "https://github.com/cat-xierluo/FaroPDF/blob/main/src/assets/wechat-qrcode.png");
+    expect(screen.getByRole("link", { name: "GitHub" })).toHaveAttribute("href", "https://github.com/cat-xierluo");
   });
 
-  test("author card surfaces the scan instruction text", () => {
-    render(<AboutSection settings={createDefaultAppSettings()} onChange={() => undefined} />);
-    expect(screen.getByTestId("about-author")).toHaveTextContent(/微信扫码|关注/);
+  test("product, update info, secondary links, feedback and footer are independent in document order", () => {
+    render(<AboutSection settings={{ ...createDefaultAppSettings(), autoUpdateCheck: false }} onChange={() => undefined} onOpenReleaseLog={vi.fn()} />);
+    const blocks = ["about-app", "about-info-panel", "about-links", "about-feedback", "about-author"].map(id => screen.getByTestId(id));
+    expect(blocks.every((block, index) => !index || !!(blocks[index - 1]!.compareDocumentPosition(block) & Node.DOCUMENT_POSITION_FOLLOWING))).toBe(true);
+    expect(screen.getByTestId("about-info-panel")).toContainElement(screen.getByTestId("about-check-update"));
+    expect(screen.getByTestId("about-auto-update-toggle").closest(".about-info-panel")).toBe(blocks[1]);
+    expect(screen.getByRole("button", { name: "索拉里斯星·值班记录" })).toHaveClass("about-link");
+    expect(screen.getByAltText("FaroPDF 应用图标")).toHaveAttribute("width", "54");
   });
 
   test("does not render the legacy placeholder footnote about future iterations", () => {
@@ -469,4 +474,84 @@ describe("AboutSection", () => {
     const checkButton = screen.getByTestId("about-check-update");
     expect(checkButton).not.toBeDisabled();
   });
+  test("checking state stays disabled until existing service resolves; no new download retry inferred", async () => {
+    const user = userEvent.setup();
+    const client = createMockUpdateClient();
+    let finish!: (outcome: AppUpdateCheckOutcome) => void;
+    client.checkForAppUpdate.mockImplementationOnce(() => new Promise<AppUpdateCheckOutcome>(resolve => { finish = resolve; }));
+    render(<AboutSection settings={{ ...createDefaultAppSettings(), autoUpdateCheck: false }} onChange={() => undefined} updateClient={client} />);
+    await user.click(screen.getByTestId("about-check-update"));
+    expect(screen.getByTestId("about-check-update")).toBeDisabled();
+    expect(screen.getByTestId("about-info-panel").querySelector('[data-status="checking"]')).toBeInTheDocument();
+    finish({ kind: "error", message: "synthetic check failure" });
+    await screen.findByText("synthetic check failure");
+    expect(screen.getByTestId("about-check-update")).toBeEnabled();
+    expect(screen.queryByRole("button", { name: "重试下载" })).not.toBeInTheDocument();
+    expect(client.downloadAndInstallUpdate).not.toHaveBeenCalled();
+  });
+
+  test("feedback explicitly copies then requests a generic draft; never opens on edit", async () => {
+    const user = userEvent.setup();
+    const copy = vi.spyOn(feedbackActions, "copyFeedback").mockResolvedValue(undefined);
+    const open = vi.spyOn(feedbackActions, "openFeedbackDraft").mockResolvedValue(undefined);
+    const save = vi.spyOn(feedbackActions, "saveFeedback").mockResolvedValue("saved");
+    const client = createMockUpdateClient();
+    render(<AboutSection settings={{ ...createDefaultAppSettings(), autoUpdateCheck: false }} onChange={() => undefined} updateClient={client} />);
+    const input = screen.getByRole("textbox", { name: "反馈内容" });
+    const copyButton = screen.getByRole("button", { name: "复制并打开 issue" });
+    expect(copyButton).toBeDisabled();
+    await user.type(input, "合成反馈: A&B");
+    expect(copy).not.toHaveBeenCalled(); expect(open).not.toHaveBeenCalled(); expect(save).not.toHaveBeenCalled();
+    await user.click(copyButton);
+    await screen.findByText(/反馈已复制，已请求打开 GitHub 草稿/);
+    expect(copy).toHaveBeenCalledWith(expect.stringContaining("合成反馈: A&B"));
+    expect(open).toHaveBeenCalledTimes(1);
+    expect(open.mock.calls[0]).toEqual([expect.stringMatching(/^0\./)]);
+    expect(copy.mock.invocationCallOrder[0]).toBeLessThan(open.mock.invocationCallOrder[0]!);
+    expect(screen.getByRole("link", { name: "手动打开 GitHub 草稿" })).toHaveAttribute("href", expect.stringContaining("github.com/cat-xierluo/FaroPDF/issues/new?"));
+    expect(input).toHaveValue("合成反馈: A&B");
+    expect(client.checkForAppUpdate).not.toHaveBeenCalled();
+    expect(client.downloadAndInstallUpdate).not.toHaveBeenCalled();
+  });
+
+  test("clipboard failure never opens external site; export is explicit and retention is truthful", async () => {
+    const user = userEvent.setup();
+    const copy = vi.spyOn(feedbackActions, "copyFeedback").mockRejectedValue(new Error("synthetic denied"));
+    const open = vi.spyOn(feedbackActions, "openFeedbackDraft").mockResolvedValue(undefined);
+    const save = vi.spyOn(feedbackActions, "saveFeedback").mockResolvedValueOnce("cancelled").mockResolvedValueOnce("download");
+    render(<AboutSection settings={{ ...createDefaultAppSettings(), autoUpdateCheck: false }} onChange={() => undefined} />);
+    const input = screen.getByRole("textbox", { name: "反馈内容" });
+    await user.type(input, "合成反馈");
+    await user.click(screen.getByRole("button", { name: "复制并打开 issue" }));
+    await screen.findByText(/复制失败/);
+    expect(copy).toHaveBeenCalledTimes(1); expect(open).not.toHaveBeenCalled();
+    await user.click(screen.getByRole("button", { name: "另存为 Markdown" }));
+    await screen.findByText(/已取消另存/);
+    expect(input).toHaveValue("合成反馈");
+    await user.click(screen.getByRole("button", { name: "另存为 Markdown" }));
+    await screen.findByText(/已请求下载 Markdown/);
+    expect(save).toHaveBeenCalledTimes(2);
+    expect(save.mock.calls[0]?.[0]).toContain("合成反馈");
+    expect(open).not.toHaveBeenCalled(); expect(input).toHaveValue("合成反馈");
+  });
+
+  test("opening failure retains copied draft and leaving during copy does not open", async () => {
+    const user = userEvent.setup();
+    const copy = vi.spyOn(feedbackActions, "copyFeedback").mockResolvedValueOnce(undefined);
+    const open = vi.spyOn(feedbackActions, "openFeedbackDraft").mockRejectedValue(new Error("synthetic blocked"));
+    const view = render(<AboutSection settings={{ ...createDefaultAppSettings(), autoUpdateCheck: false }} onChange={() => undefined} />);
+    await user.type(screen.getByRole("textbox", { name: "反馈内容" }), "合成反馈");
+    await user.click(screen.getByRole("button", { name: "复制并打开 issue" }));
+    await screen.findByText(/反馈已复制；无法打开/);
+    expect(screen.getByRole("link", { name: "手动打开 GitHub 草稿" })).toBeInTheDocument();
+    let finish!: () => void;
+    copy.mockImplementationOnce(() => new Promise<void>(resolve => { finish = resolve; }));
+    await user.click(screen.getByRole("button", { name: "复制并打开 issue" }));
+    expect(screen.getByRole("textbox", { name: "反馈内容" })).toBeDisabled();
+    view.unmount();
+    finish();
+    await Promise.resolve();
+    expect(open).toHaveBeenCalledTimes(1);
+  });
+
 });
