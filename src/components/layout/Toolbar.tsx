@@ -24,6 +24,7 @@ import { commandControlProps, type AppCommandId } from "../../shared/app/command
 import type { AppModeId, RightPanelId, UtilityPanelId } from "./types";
 import "./Toolbar.css";
 import { macTitleRegion } from "./DocumentTitlebar";
+import { PageGrid } from "../review/ReviewIcons";
 
 interface ToolbarProps {
   /** 冻结模块仍会直接挂载 Toolbar 做单元测试；生产 reading shell 永远传 read。 */
@@ -43,6 +44,13 @@ interface ToolbarProps {
   pageField?: RefObject<HTMLInputElement | null>;
   /** 生产 ReadingShell 将页码/翻页移至状态栏；冻结 AppShell 保留旧控件。 */
   pageNavigationInStatus?: boolean;
+  /** 仅生产 ReadingShell 接线：整理与阅读布局沿既有状态和守卫。 */
+  readingNavigation?: {
+    disabled: boolean;
+    organizing: boolean;
+    canOrganize: boolean;
+    onOrganize: () => void;
+  };
   searchField?: RefObject<HTMLInputElement | null>;
   searchOpen?: boolean;
   documentTools?: React.ReactNode;
@@ -74,6 +82,7 @@ export function Toolbar(props: ToolbarProps) {
     search,
     utilityPanel,
     onOpenFile,
+    readingNavigation,
   } = props;
   const localFile = useRef<HTMLInputElement>(null);
   const localSearch = useRef<HTMLInputElement>(null);
@@ -119,6 +128,7 @@ export function Toolbar(props: ToolbarProps) {
   }
 
   function toggleNavigation() {
+    if (readingNavigation?.disabled) return;
     onUtilityPanelChange(utilityPanel === "summary" ? "none" : "summary");
   }
 
@@ -150,6 +160,30 @@ export function Toolbar(props: ToolbarProps) {
       {!document && props.onNewWorkspace && <button type="button" className="tool-button toolbar__new-workspace" {...control("file-new-workspace")} onClick={props.onNewWorkspace}
         title="新建空白工作区 (⌘T / Ctrl+T)" aria-label="新建工作区">＋ 新建</button>}
       <div className="toolbar__section toolbar__section--navigation" data-section="navigation" role="group" aria-label="页面导航">
+        {readingNavigation ? <div className="toolbar__navigation-entries" role="group" aria-label="布局、整理与综合侧栏">
+          <select aria-label="视图模式" title="阅读布局（独立于缩放）"
+            className="toolbar__view" {...control("view-mode-select")}
+            disabled={control("view-mode-select").disabled || readingNavigation.disabled}
+            value={viewMode}
+            onChange={event => {
+              const mode = event.currentTarget.value;
+              if (!readingNavigation.disabled && !control("view-mode-select").disabled &&
+                (mode === "continuous" || mode === "single" || mode === "double")) reader.setViewMode(mode);
+            }}>
+            {viewModes.filter(option => option.id !== "fit-width").map(option =>
+              <option key={option.id} value={option.id}>{option.label}</option>)}
+          </select>
+          <button type="button" className="compact-button" aria-label="页面整理" title="页面整理（⌘⇧P）"
+            {...commandControlProps("view-pages", { hasDocument: !!document, busy: !readingNavigation.canOrganize })}
+            aria-pressed={readingNavigation.organizing}
+            onClick={() => { if (document && readingNavigation.canOrganize) readingNavigation.onOrganize(); }}>
+            <PageGrid aria-hidden="true" size={16}/>
+          </button>
+          <button type="button" className="compact-button" aria-label="综合侧栏"
+            aria-pressed={utilityPanel === "summary"} title="缩略图、大纲、书签与批注"
+            {...control("view-summary")} disabled={control("view-summary").disabled || readingNavigation.disabled}
+            onClick={toggleNavigation}><PanelLeft aria-hidden="true" size={17}/></button>
+        </div> : <>
         <button
           aria-label="缩略图与大纲"
           aria-pressed={utilityPanel === "summary"}
@@ -161,6 +195,7 @@ export function Toolbar(props: ToolbarProps) {
         >
           <PanelLeft aria-hidden="true" size={17} />
         </button>
+        </>}
         {props.bookmarked !== undefined && (
           <button
             aria-label={props.bookmarked ? "移除当前页书签" : "添加当前页书签"}
@@ -255,9 +290,9 @@ export function Toolbar(props: ToolbarProps) {
             <Plus aria-hidden="true" size={17} />
           </button>
         </div>
-        <select aria-label="视图模式" className="toolbar__view" {...control("view-mode-select")} onChange={(event) => reader.setViewMode(event.target.value as typeof viewMode)} value={viewMode}>
+        {!readingNavigation && <select aria-label="视图模式" className="toolbar__view" {...control("view-mode-select")} onChange={(event) => reader.setViewMode(event.target.value as typeof viewMode)} value={viewMode}>
           {viewModes.map((option) => <option key={option.id} value={option.id}>{option.label}</option>)}
-        </select>
+        </select>}
         <button aria-label="逆时针旋转" className="compact-button" {...control("view-rotate-counterclockwise")} onClick={reader.rotateCounterClockwise} title="逆时针旋转" type="button">
           <RotateCcw aria-hidden="true" size={15} />
         </button>

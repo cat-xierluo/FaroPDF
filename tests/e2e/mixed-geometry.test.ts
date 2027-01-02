@@ -638,7 +638,7 @@ describe("ISS-RDR-02 mixed-geometry（production preview + chromium）", () => {
       const widest = Math.max(...MIXED_SPEC.map(({ width }) => width));
       const fit = (960 - 176 - 216 - 56 - 16) / widest;
       await expectZoom("fit-width", (960 - 56 - 16) / widest);
-      await page.getByRole("button", { name: "缩略图与大纲" }).click();
+      await page.getByRole("button", { name: "综合侧栏" }).click();
       await page.getByTestId("toolbar-search-input").focus();
       expect((await page.getByTestId("reader-navigation-panel").boundingBox())?.width).toBe(176);
       expect((await page.getByRole("complementary", { name: "搜索侧栏" }).boundingBox())?.width).toBe(216);

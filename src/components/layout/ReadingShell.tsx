@@ -206,6 +206,9 @@ function ReadingSession({
 
   const readingBlocked = !active || utilityPanel === "settings" || review.organizing || leaving || review.busy || !!review.pendingDraft || !!workflow;
   const pageNavigationEnabled = !readingBlocked && !workflowBusy && !reader.state.passwordChallenge;
+  const leftNavigationBlocked = !active || utilityPanel === "settings" || review.organizing || leaving ||
+    review.busy || !!review.pendingDraft || workflowBusy || !!reader.state.passwordChallenge;
+  const canOrganize = !leftNavigationBlocked && !workflow;
   useReadingShortcuts({
     reader, search, requestPageJump: () => {
       if (pageNavigationEnabled && document) setPageJumpRequest(value => value + 1);
@@ -303,12 +306,18 @@ function ReadingSession({
         }}/>}
       <Toolbar
         activeMode="read"
-        documentTools={<ReviewModes hasDocument={!!document} workflow={workflow} onWorkflow={chooseWorkflow} blocked={workflowBusy}/>}
+        documentTools={<ReviewModes hasDocument={!!document} workflow={workflow} onWorkflow={chooseWorkflow} blocked={workflowBusy} navigationInToolbar/>}
         onNewWorkspace={tabs ? () => { if (review.guardDraft()) tabs.add(); } : undefined}
         fileField={fileField}
         onChooseFile={chooseFile}
         searchField={searchField}
         pageNavigationInStatus
+        readingNavigation={{
+          disabled: leftNavigationBlocked,
+          organizing: review.organizing,
+          canOrganize,
+          onOrganize: () => { if (canOrganize && review.guardDraft()) review.openBoard(); },
+        }}
         searchOpen={showSearch}
         bookmarked={!!currentBookmark}
         onToggleBookmark={bookmarkDocument ? toggleBookmark : undefined}

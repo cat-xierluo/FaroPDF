@@ -248,7 +248,7 @@ describe.skipIf(!RUN_SURFACE_GATE)(
         const initial = await main.boundingBox();
         expect(initial).not.toBeNull();
 
-        await page.getByRole("button", { name: "缩略图与大纲" }).click();
+        await page.getByRole("button", { name: "综合侧栏" }).click();
         const left = page.getByTestId("reader-navigation-panel");
         await left.waitFor({ state: "visible" });
         const withLeftMain = await main.boundingBox();
@@ -659,7 +659,7 @@ describe.skipIf(!RUN_SURFACE_GATE)("单文档阅读路径 · 构建产物", () =
         return Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", data.buffer)));
       });
 
-      const toggle = button("缩略图与大纲");
+      const toggle = button("综合侧栏");
       await toggle.click();
       await page.getByTestId("reader-navigation-panel").waitFor();
       await page.getByRole("searchbox").focus();
@@ -887,7 +887,7 @@ describe.skipIf(!RUN_SURFACE_GATE)("单文档阅读路径 · 构建产物", () =
       await button("关闭当前 PDF").click();
       await open();
       await check(last);
-      await button("缩略图与大纲").click();
+      await button("综合侧栏").click();
       await check(last);
       await button("关闭阅读导航").click();
       await check(last);
@@ -957,7 +957,7 @@ describe.skipIf(!RUN_SURFACE_GATE)("单文档阅读路径 · 构建产物", () =
       );
       const atPage = (number: number) => waitStatusPage(page, number);
       await atPage(1);
-      await page.getByRole("button", { name: "缩略图与大纲" }).click();
+      await page.getByRole("button", { name: "综合侧栏" }).click();
       const thumbnails = page.locator(".reader-navigation__thumbnails");
       await thumbnails.evaluate(el => { el.scrollTop = el.scrollHeight; });
       await thumbnails.locator('[data-page="300"]').click();
@@ -1076,7 +1076,7 @@ describe.skipIf(!RUN_SURFACE_GATE)("单文档阅读路径 · 构建产物", () =
       await page.locator(".pdf-text-layer span").first().waitFor();
       expect(await page.getByTestId("document-titlebar").getByTestId("status-bar-file").textContent()).toBe("sample-5.pdf");
       await page.getByTestId("status-bar").getByText("第 1 页", { exact: true }).waitFor();
-      await button("缩略图与大纲").click();
+      await button("综合侧栏").click();
       const thumbnails = page.locator(".reader-navigation__thumbnails");
       await thumbnails.waitFor();
       await settings.click();
@@ -1531,7 +1531,7 @@ describe.skipIf(!RUN_SURFACE_GATE)("单文档阅读路径 · 构建产物", () =
       await button("移除当前页书签").waitFor();
       await button("返回上一处").click();
       await current(1);
-      await button("缩略图与大纲").click();
+      await button("综合侧栏").click();
       await page.getByRole("tab", { name: "大纲" }).click();
       await page.getByRole("button", { name: /Second section/ }).click();
       await current(2);
@@ -1542,14 +1542,14 @@ describe.skipIf(!RUN_SURFACE_GATE)("单文档阅读路径 · 构建产物", () =
       await page.getByTestId("welcome-file-input").setInputFiles(REFERENCE_PDF);
       await current(1);
       await button("添加当前页书签").waitFor();
-      await button("缩略图与大纲").click();
+      await button("综合侧栏").click();
       await page.getByRole("tab", { name: "书签" }).click();
       expect(await button("跳到书签第 3 页").count()).toBe(0);
       await button("关闭当前 PDF").click();
       await openSample();
       await current(3);
       await button("移除当前页书签").waitFor();
-      await button("缩略图与大纲").click();
+      await button("综合侧栏").click();
       await page.getByRole("tab", { name: "书签" }).click();
       await button("删除第 3 页书签").click();
       await button("添加当前页书签").waitFor();

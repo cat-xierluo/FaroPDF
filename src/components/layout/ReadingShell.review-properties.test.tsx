@@ -58,7 +58,7 @@ function setup(pageCount = 1) {
     state: { status: "ready", defaults: { viewMode: "continuous", zoom: 1 }, document: { ...initialDoc, pageCount },
       pageViewports: [{ pageIndex: 0, width: 400, height: 600, scale: 1, rotation: 0 }],
       renderRange: { startPage: 0, endPage: 0, pageNumbers: [1] } },
-    getReviewIdentity: async () => identity, setCurrentPage: vi.fn(),
+    getReviewIdentity: async () => identity, setCurrentPage: vi.fn(), outline: [], renderThumbnail: vi.fn().mockResolvedValue(undefined),
     goToFirstPage: vi.fn(), goToLastPage: vi.fn(), goToPreviousPage: vi.fn(), goToNextPage: vi.fn(),
     setViewMode: vi.fn(), setZoom: vi.fn(), setZoomPreset: vi.fn(), zoomIn: vi.fn(), zoomOut: vi.fn(),
     rotateCounterClockwise: vi.fn(), rotateClockwise: vi.fn(),
@@ -265,5 +265,39 @@ test("实际 ReadingShell 只在状态栏提供跳页，快捷键打开同一个
     await f.user.keyboard("{Control>}l{/Control}");
     expect(within(status).queryByRole("spinbutton")).not.toBeInTheDocument();
     expect(f.reader.setCurrentPage).toHaveBeenCalledTimes(1);
+  } finally { f.unmount(); localStorage.removeItem(f.key); }
+});
+
+test("生产左三入口唯一真实接线：三态布局不改缩放，综合侧栏四分区，整理独立于批注", async () => {
+  const f = setup(5);
+  try {
+    const group = screen.getByRole("group", { name: "布局、整理与综合侧栏" });
+    const layout = within(group).getByRole("combobox", { name: "视图模式" });
+    const organize = within(group).getByRole("button", { name: "页面整理" });
+    const sidebar = within(group).getByRole("button", { name: "综合侧栏" });
+    expect(screen.getAllByRole("combobox", { name: "视图模式" })).toHaveLength(1);
+    expect(screen.getAllByRole("button", { name: "页面整理" })).toHaveLength(1);
+    expect(within(layout).getAllByRole("option").map(option => (option as HTMLOptionElement).value))
+      .toEqual(["continuous", "single", "double"]);
+    await f.user.selectOptions(layout, "double");
+    expect(f.reader.setViewMode).toHaveBeenCalledTimes(1);
+    expect(f.reader.setViewMode).toHaveBeenCalledWith("double");
+    expect(f.reader.setZoomPreset).not.toHaveBeenCalled();
+    expect(f.reader.setZoom).not.toHaveBeenCalled();
+    await f.user.click(sidebar);
+    const panel = screen.getByTestId("reader-navigation-panel");
+    expect(within(panel).getAllByRole("tab").map(tab => tab.textContent)).toEqual(["缩略图", "大纲", "书签", "批注"]);
+    await f.user.click(within(panel).getByRole("tab", { name: "大纲" }));
+    expect(within(panel).getByText("此 PDF 没有内置大纲。")).toBeInTheDocument();
+    await f.user.click(within(panel).getByRole("tab", { name: "书签" }));
+    expect(within(panel).getByRole("button", { name: "添加第 1 页书签" })).toBeEnabled();
+    await f.user.click(within(panel).getByRole("tab", { name: "批注" }));
+    expect(within(panel).getByRole("tab", { name: "批注" })).toHaveAttribute("aria-selected", "true");
+    await f.user.click(sidebar);
+    expect(screen.queryByTestId("reader-navigation-panel")).not.toBeInTheDocument();
+    await f.user.click(organize);
+    expect(organize).toHaveAttribute("aria-pressed", "true");
+    expect(organize).toBeDisabled();
+    expect(screen.queryByRole("toolbar", { name: "批注工具" })).not.toBeInTheDocument();
   } finally { f.unmount(); localStorage.removeItem(f.key); }
 });

@@ -25,11 +25,12 @@ function Palette({ chosen, onChange, ink = false, label = "批注颜色" }: {
 
 export type DocumentWorkflow = "ocr" | "images" | "forms";
 
-export function ReviewModes({ workflow, onWorkflow, blocked = false, hasDocument = false }: {
+export function ReviewModes({ workflow, onWorkflow, blocked = false, hasDocument = false, navigationInToolbar = false }: {
   workflow?: DocumentWorkflow | null;
   onWorkflow?: (mode: DocumentWorkflow) => void;
   blocked?: boolean;
   hasDocument?: boolean;
+  navigationInToolbar?: boolean;
 } = {}) {
   const r = useCurrentReview();
   const [toolsOpen, setToolsOpen] = useState(false);
@@ -47,8 +48,8 @@ export function ReviewModes({ workflow, onWorkflow, blocked = false, hasDocument
       onClick={r.toggle} disabled={!r.journal.ready || !!workflow || blocked}><ReviewPen size={16}/><span>批注</span></button>
     <button type="button" className="compact-button" aria-label="批注汇总" title="批注汇总" aria-pressed={r.summary}
       onClick={r.toggleSummary} disabled={!!workflow || blocked}><Notes size={16}/><span>汇总</span></button>
-    <button type="button" className="compact-button" aria-label="页面整理" title="页面整理（⌘⇧P）"
-      data-dirty={r.boardDirty} onClick={r.openBoard} disabled={!!workflow || blocked}><PageGrid size={15}/><span>整理</span></button>
+    {!navigationInToolbar && <button type="button" className="compact-button" aria-label="页面整理" title="页面整理（⌘⇧P）"
+      data-dirty={r.boardDirty} onClick={r.openBoard} disabled={!!workflow || blocked}><PageGrid size={15}/><span>整理</span></button>}
     {onWorkflow && <div className="workflow-launcher" ref={toolsRef}>
       <button type="button" className="compact-button" aria-label="更多文档工具" title="扫描识别、图片导出、填写签名" aria-expanded={toolsOpen}
         aria-pressed={!!workflow} {...commandControlProps("document-tools", { hasDocument, canOpenTools: !!onWorkflow })} onClick={() => setToolsOpen(v => !v)}><PageGrid size={16}/><span>工具</span></button>

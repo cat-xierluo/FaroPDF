@@ -192,7 +192,6 @@ describe("app command catalog", () => {
     expect(nativeIds).toEqual(expect.arrayContaining<AppCommandId>([
       "file-open",
       "file-save-as",
-      "view-pages",
       "view-settings",
       "export-watermark-text",
       "export-watermark-image",
@@ -208,6 +207,7 @@ describe("app command catalog", () => {
     ]));
     expect(nativeIds).not.toContain("file-new-window");
     expect(nativeIds).not.toContain("view-fullscreen");
+    expect(nativeIds).not.toContain("view-pages");
     expect(getCommandById("help-about")?.feedback).toBeUndefined();
     expect(getCommandById("help-about")?.targetUtilityPanel).toBe("settings");
   });
