@@ -620,6 +620,7 @@ describe("ISS-RDR-02 mixed-geometry（production preview + chromium）", () => {
       const command = (id: string) => page.evaluate((detail) =>
         window.dispatchEvent(new CustomEvent("fixture-menu", { detail })), id);
       const mode = page.getByRole("combobox", { name: "视图模式" });
+      const preset = page.getByRole("combobox", { name: "缩放预设" });
       const expectZoom = async (zoomMode: string, scale: number) => {
         await page.waitForFunction(({ zoomMode, scale, width }) => {
           const label = Math.round(scale * 100) + "%";
@@ -633,7 +634,8 @@ describe("ISS-RDR-02 mixed-geometry（production preview + chromium）", () => {
             canvas && Math.abs(canvas.width / devicePixelRatio - width * scale) < 1 && !!canvas.style.width;
         }, { zoomMode, scale, width: MIXED_SPEC[0].width });
       };
-      await mode.selectOption("fit-width");
+      await mode.selectOption("continuous");
+      await preset.selectOption("fit-width");
       // 最宽页是横向 A4。两侧各 28px 内边距，适宽再留 16px。
       const widest = Math.max(...MIXED_SPEC.map(({ width }) => width));
       const fit = (960 - 176 - 216 - 56 - 16) / widest;
@@ -646,13 +648,13 @@ describe("ISS-RDR-02 mixed-geometry（production preview + chromium）", () => {
       await expectZoom("fit-width", fit);
       await page.getByRole("button", { name: "放大", exact: true }).click();
       await expectZoom("custom", fit + 0.1);
-      await mode.selectOption("fit-width");
+      await preset.selectOption("fit-width");
       await expectZoom("fit-width", fit);
       await command("view-zoom-out"); // 旧原生镜像应拒绝
       await expectZoom("fit-width", fit);
       await page.getByRole("button", { name: "缩小", exact: true }).click();
       await expectZoom("custom", fit - 0.1);
-      await mode.selectOption("fit-width");
+      await preset.selectOption("fit-width");
       await expectZoom("fit-width", fit);
       await page.getByRole("combobox", { name: "缩放预设" }).selectOption("1");
       await expectZoom("custom", 1);
@@ -950,7 +952,13 @@ describe("ISS-RDR-02 mixed-geometry（production preview + chromium）", () => {
       expect(Math.abs(double[1].container.height - expected2.height)).toBeLessThanOrEqual(TOLERANCE_PX);
 
       // fit-width：以全卷最宽页（A4L/A3 841.89pt）为基准；每页宽 = 旋转后页宽 × fitZoom
-      await page.getByRole("combobox", { name: "视图模式" }).selectOption("fit-width");
+      await page.getByRole("combobox", { name: "视图模式" }).selectOption("continuous");
+      await page.getByRole("combobox", { name: "缩放预设" }).selectOption("fit-width");
+      await page.waitForFunction(() => {
+        const viewport = document.querySelector(".reader__viewport");
+        return viewport?.getAttribute("data-view-mode") === "continuous" &&
+          viewport.getAttribute("data-zoom-mode") === "fit-width";
+      });
       await delay(600);
       const fit = await measureAllPages(page);
       expect(fit).toHaveLength(PAGE_COUNT);
