@@ -1,5 +1,5 @@
 import type { OcrProviderConfig, OcrProviderType } from "../ocr/types";
-import { isAllowedOcrEndpoint, isCredentialReference, isMaskedSecret, isSafeApiKeyRef } from "../ocr/providerSecurity";
+import { inferOcrServiceDeployment, isAllowedOcrEndpoint, isCredentialReference, isMaskedSecret, isSafeApiKeyRef } from "../ocr/providerSecurity";
 import type { PdfViewMode } from "../pdf/types";
 import type {
   AppSettings,
@@ -56,6 +56,7 @@ function createDefaultOcrProviders(): OcrProviderConfig[] {
       id: "paddleocr",
       type: "paddleocr",
       displayName: "PaddleOCR",
+      deployment: "cloud",
       endpoint: "",
       apiKeyRef: "",
       enabled: false,
@@ -65,6 +66,7 @@ function createDefaultOcrProviders(): OcrProviderConfig[] {
       id: "mineru",
       type: "mineru",
       displayName: "MinerU",
+      deployment: "cloud",
       endpoint: "https://mineru.net/api/v4",
       apiKeyRef: "",
       enabled: false,
@@ -357,7 +359,7 @@ export function saveOcrProviderConfiguration(
     ...settings,
     ocrProviders: settings.ocrProviders.map(provider => {
       if (provider.id !== providerId || !networkProviderTypes.has(provider.type)) return provider;
-      const next = { ...provider, ...patch };
+      const next = { ...provider, ...patch, deployment: inferOcrServiceDeployment(patch.endpoint, provider.deployment), requiresNetworkConsent: true };
       next.enabled = settings.defaultOcrProviderId === providerId && hasOcrProviderConfiguration(next);
       return next;
     }),
@@ -376,12 +378,19 @@ function normalizeOcrProviders(input: unknown): OcrProviderConfig[] {
       return defaultProvider;
     }
 
+    const endpoint = typeof incoming.endpoint === "string" ? incoming.endpoint : defaultProvider.endpoint;
+    const network = networkProviderTypes.has(defaultProvider.type);
+    const deployment = network ? inferOcrServiceDeployment(endpoint, incoming.deployment) : undefined;
+    const invalidLocalIntent = network && incoming.deployment === "local" && deployment !== "local";
+    const invalidNetworkConsent = network && incoming.requiresNetworkConsent === false;
     return {
       ...defaultProvider,
-      endpoint: typeof incoming.endpoint === "string" ? incoming.endpoint : defaultProvider.endpoint,
+      ...(network ? { deployment } : {}),
+      endpoint,
       apiKeyRef: typeof incoming.apiKeyRef === "string" ? incoming.apiKeyRef : defaultProvider.apiKeyRef,
-      enabled: typeof incoming.enabled === "boolean" ? incoming.enabled : defaultProvider.enabled,
-      requiresNetworkConsent:
+      enabled: !invalidLocalIntent && !invalidNetworkConsent && (typeof incoming.enabled === "boolean" ? incoming.enabled : defaultProvider.enabled),
+      // Deployment metadata never waives existing cloud/loopback upload confirmation.
+      requiresNetworkConsent: network ? true :
         typeof incoming.requiresNetworkConsent === "boolean"
           ? incoming.requiresNetworkConsent
           : defaultProvider.requiresNetworkConsent,

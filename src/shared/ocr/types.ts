@@ -2,6 +2,7 @@ import type { OcrNetworkConsentDecision, OcrPrivacyAuditRecord, OcrPrivacyNotice
 
 export type OcrProviderType = "rapidocr" | "paddleocr" | "mineru";
 export type OcrBackend = OcrProviderType;
+export type OcrServiceDeployment = "cloud" | "local";
 export type OcrJobStatus = "queued" | "running" | "completed" | "failed" | "cancelled";
 export type OcrOutputStrategy = "new-layered-pdf" | "text-sidecar" | "quality-check-only";
 export type OcrJobProgressStage =
@@ -19,6 +20,8 @@ export interface OcrProviderConfig {
   type: OcrProviderType;
   displayName: string;
   endpoint?: string;
+  /** 服务部署意图；此阶段不能赋予免上传确认的执行权限。 */
+  deployment?: OcrServiceDeployment;
   apiKeyRef?: string;
   enabled: boolean;
   requiresNetworkConsent: boolean;

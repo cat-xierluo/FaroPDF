@@ -17,6 +17,8 @@ mod ocr_credentials;
 mod ocr_dispatch;
 mod native_menu;
 mod ocr_process;
+#[cfg(test)]
+mod ocr_probe;
 mod ocr_queue;
 mod ocr_runtime;
 mod ocr_setup;
