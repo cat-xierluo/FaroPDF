@@ -1,0 +1,47 @@
+# Apple Vision OCR：原生合成探针与坐标契约（#146）
+
+此目录是未接入生产的第一阶段证据素材；没有新 provider、设置入口、应用二进制、锁文件、网络访问或真实 PDF。Linux 上仅执行独立坐标测试；下述 Swift 源码当前未经过 macOS SDK 编译和执行，原生 OCR、双层 PDF、应用队列、取消均为 **NOT_VERIFIED**。不得据此开启 Vision 或更改 RapidOCR 默认值。
+
+## 可重复验收
+
+```sh
+node --test scripts/etv/vision-geometry-contract.test.mjs
+```
+
+坐标测试以合成的有效 CropBox、实际位图大小及 PDF→位图仿射变换作为输入，覆盖 0/90/180/270 度、非零或负起点、空白边、文字与置信度原样保留，以及不支持的坐标拒绝；另有 960 组合向量。它们是几何契约的参考实现，并非 Apple/Quartz 实际渲染证据。
+
+在**独立 macOS 测试运行器**上另行执行以下命令；不在用户应用/工作树内安装编译器或运行原始文档。运行器应具备 Apple SDK；此处的工具只用于构建测试二进制，并非未来用户运行依赖。分别记录 Intel、Apple Silicon 的真实输出、操作系统与架构；无运行器时明确 HOLD。运行时只在内存生成两幅固定虚构文字图像，拒绝任意命令行参数，不访问账户、文件输入或外部 URL。
+
+```sh
+set -eu
+probe_dir=$(mktemp -d)
+trap 'rm -rf "$probe_dir"' EXIT
+uname -m
+xcrun --sdk macosx swiftc \
+  scripts/etv/vision-native-probe/Recognition.swift \
+  scripts/etv/vision-native-probe/main.swift \
+  -framework Vision -framework CoreGraphics -framework CoreText \
+  -o "$probe_dir/vision-probe"
+"$probe_dir/vision-probe"
+```
+
+原生 probe 只在英文与简体中文合成文字均完整识别、归一化坐标处于预期区域、无效语言被拒绝时返回 `PASS_IMAGE_ONLY`（退出 0）；系统不支持、识别不符或异常时 HOLD（退出 1）。参数不符合要求退出 2。任何 JSON 仍将 `pdfTextLayer` 与 `appIntegration` 标记为 `NOT_VERIFIED`。此验证不涉及 PDF 文件、进程取消、应用签名和产品可用性。不要把较新系统的语言表推广到较老版本。
+
+## SDK 与原生边界
+
+- Apple [Recognizing Text in Images](https://developer.apple.com/documentation/vision/recognizing-text-in-images)：Vision 文字识别在设备上执行；识别语言受识别级别和 API revision 影响。[VNRecognizeTextRequest](https://developer.apple.com/documentation/vision/vnrecognizetextrequest) 自 macOS 10.15 可用；[实例语言查询](https://developer.apple.com/documentation/vision/vnrecognizetextrequest/supportedrecognitionlanguages%28%29) 自 macOS 12 可用，旧系统用 [级别/revision 查询](https://developer.apple.com/documentation/vision/vnrecognizetextrequest/supportedrecognitionlanguages%28for%3Arevision%3A%29)。这些是 SDK API availability，不是产品已支持的最低系统版本，实际构建目标和运行条件须另验。
+- [Vision](https://developer.apple.com/documentation/vision) 的位图归一化坐标以左下为原点。[文字候选的范围 bounding box](https://developer.apple.com/documentation/vision/vnrecognizedtext/boundingbox%28for%3A%29) 在准确模式可能是词/行片段而非逐字精确框；不能臆造逐字位置。此探针用 observation 矩形，倾斜文字的准确四角、阅读顺序及文字基线必须另验。
+- [CGPDFPageGetDrawingTransform](https://developer.apple.com/documentation/coregraphics/cgpdfpage/getdrawingtransform%28_%3Arect%3Arotate%3Apreserveaspectratio%3A%29) 及 [Quartz PDF 指南](https://developer.apple.com/library/archive/documentation/GraphicsImaging/Conceptual/drawingwithquartz2d/dq_pdf/dq_pdf.html) 描述盒子到目标矩形的仿射变换。实际实现须取生效的 CropBox 与 MediaBox 交集、现有 `/Rotate`、位图真实大小及已应用的完整 CTM；渲染后的像素方向须与 Vision `.up` 一致。不能仅用 PDF 页宽/页高或再次应用旋转。参考契约按位图 BL/BR/TR/TL 顺序逆变换四点，保留阅读方向，拒绝非法、裁切、镜像或未知角度；用于识别的图像不可作为输出 PDF 页面替换物。
+- [VNRequest.cancel](https://developer.apple.com/documentation/vision/vnrequest/cancel%28%29) 提供请求取消接口，不代表本探针证明取消时限。实际应用仍需可终止的进程/任务边界、晚到结果丢弃及无覆盖发布。
+
+## 接入所需的独立边界（当前未实现）
+
+当前 `src-tauri/src/ocr_dispatch.rs` 仅有 RapidOCR（Python）和联网 provider；`src-tauri/src/lib.rs` 的 `start_ocr_job` 当前无条件尝试解析 Python runtime，`run_ocr_job` 通过队列锁决定取消与 `OcrStagedResult::publish`（`persist_noclobber`）的先后。`src-tauri/src/ocr_text_extract.rs` 调用本机 `pdftotext` 做质量提取，工具缺失时当前只报告抽查不可用。Vision 本身不依赖 Python 或模型安装，但这是完整无额外运行依赖的另一个真实验收缺口。
+
+建议第一版使用**随应用构建、签名并打包的 macOS 专用 Swift/Objective-C helper**，调用系统 Vision/CoreGraphics，仅返回逐页文字、置信度、真实归一化框和实际渲染变换，由 Rust（已有 `lopdf`）负责输出。编译时才需 SDK；用户运行只调用固定应用包内二进制，不找 PATH、不执行 runtime `swift`/`xcodebuild`、不下载模型，不使用 shell 或第三方端点。签名/公证、应用包路径、子进程取消、协议长度/页数/像素/内存上限、私有临时文件清理均须在接入时验证。其他平台以目标条件编译明确不可用，不链接系统 Vision；此阶段没有更改 Cargo 或 Tauri 配置。
+
+新 provider 必须有独立 ID 和显式选择，能力查询以实际系统/级别/revision/语言为准；低版本或不支持语言时拒绝开始，既不进入 RapidOCR 模块安装，也不回退或上传。保存/加载旧设置、现有云端逐次同意、凭证逻辑及默认 `rapidocr` 均不变。识别页范围在派发前以真实页数验证，并只处理选中页；含既有可提取文字的页明确跳过，不叠加重复层；表单、注释、加密、数字签名、复杂字体映射或其他未支持的情形不得静默降级。
+
+PDF 输出应在原文档对象结构中仅为目标页新增独立不可见文字内容流（渲染模式 3），为其选择不冲突的页面资源名，保持原有内容流、资源、页面顺序/盒子/旋转和非目标页；继承资源必须正确复制/解析。以嵌入授权字形的 Unicode CID 字体、字形宽度和 ToUnicode 映射处理中文、英文、标点和补充平面字符；不能把 UTF-8 直接放进 `Tj` 当作可检索字形，不能用白色文字掩盖页面。合成 PDF 必须通过 PDF.js 与另一独立提取器的实际选择/搜索与读回，比较文字顺序、页码、边界、原始页面视觉，并明确字体授权/嵌入限制。不能先做新页面位图或破坏原内容，只新增文字层。
+
+未来接入须复用现有 staged PDF/no-clobber 和取消原子边界，并增加实际页数/选择范围/Unicode 内容校验，不将解析成功或 OCR 识别成功作为发布充分条件。质量提取须评估可随应用运行的原生/已有 PDF 提取路径，不能以 probe 成功替代真实 PDF 验证；无 `pdftotext` 的场景必须如实显示，不依赖其安装来成功识别。原生验收至少需中英扫描、旋转与非零 CropBox、既有文本/仅部分范围、损坏输入、取消时旧输出与源文件哈希不变、并发目标已存在拒绝、无网络与无 Python/ONNX 环境、Intel/Apple Silicon 以及低版本不可用提示。仅真实验收后才考虑开放实际 provider 或调整默认值。
