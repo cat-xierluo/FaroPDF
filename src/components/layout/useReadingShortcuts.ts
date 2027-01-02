@@ -6,7 +6,7 @@ interface ReadingShortcuts {
   reader: ReaderController;
   search: TextSearchController;
   searchField: RefObject<HTMLInputElement | null>;
-  pageField: RefObject<HTMLInputElement | null>;
+  requestPageJump: () => void;
   settingsOpen: boolean;
   searchOpen: boolean;
   showSearch: () => void;
@@ -17,7 +17,7 @@ interface ReadingShortcuts {
 
 /** 只给生产阅读器接线。输入法、设置弹窗和文本编辑保留自己的键盘语义。 */
 export function useReadingShortcuts(options: ReadingShortcuts) {
-  const { reader, search, settingsOpen, searchOpen, searchField, pageField, showSearch, closeSearch, openFile, toggleBookmark } = options;
+  const { reader, search, settingsOpen, searchOpen, searchField, requestPageJump, showSearch, closeSearch, openFile, toggleBookmark } = options;
   const documentId = reader.state.document?.documentId;
   const pending = useRef<{ documentId: string; query: string; backward: boolean } | null>(null);
 
@@ -73,10 +73,13 @@ export function useReadingShortcuts(options: ReadingShortcuts) {
       }
       if (mod && !event.shiftKey && !event.altKey && (key === "f" || key === "l")) {
         event.preventDefault();
-        if (key === "f") showSearch();
-        const field = key === "f" ? searchField.current : pageField.current;
-        field?.focus();
-        field?.select();
+        if (key === "f") {
+          showSearch();
+          searchField.current?.focus();
+          searchField.current?.select();
+        } else {
+          requestPageJump();
+        }
         return;
       }
       if (editing && !inSearch) return;
@@ -122,5 +125,5 @@ export function useReadingShortcuts(options: ReadingShortcuts) {
     }
     document.addEventListener("keydown", handle);
     return () => document.removeEventListener("keydown", handle);
-  }, [documentId, searchOpen, settingsOpen, reader, search, searchField, pageField, showSearch, closeSearch, openFile, toggleBookmark]);
+  }, [documentId, searchOpen, settingsOpen, reader, search, searchField, requestPageJump, showSearch, closeSearch, openFile, toggleBookmark]);
 }

@@ -1,5 +1,6 @@
 import { describe, expect, test, vi } from "vitest";
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { StatusBar } from "./StatusBar";
 import type { ReaderState } from "../../modules/reader/readerState";
 
@@ -137,5 +138,92 @@ describe("StatusBar OCR 模式状态栏（ISS-NEW-G 2026-06-22 收口）", () =>
     );
     expect(screen.getByTestId("status-bar-language-en")).toHaveAttribute("aria-pressed", "true");
     expect(screen.getByTestId("status-bar-ocr-status")).toHaveTextContent(/Running/);
+  });
+});
+
+describe("生产状态栏页码入口", () => {
+  function readerAt(page: number, documentId = "page-fixture") {
+    return makeReaderState({ document: {
+      documentId, name: "合成.pdf", currentPage: page, pageCount: 5, viewMode: "continuous",
+      zoom: 1, zoomMode: "fit-width", textLayerStatus: "available", dirty: false,
+    } as ReaderState["document"] });
+  }
+
+  test("仅展开时渲染同一个页码输入，提交/取消及组外失焦不重复跳转", async () => {
+    const user = userEvent.setup();
+    const navigation = { enabled: true, request: 0, onPage: vi.fn(), onPrevious: vi.fn(), onNext: vi.fn() };
+    render(<><button>其他焦点</button><StatusBar readerState={readerAt(2)} pageNavigation={navigation}/></>);
+    const trigger = screen.getByRole("button", { name: "跳转页码" });
+    expect(trigger).toHaveTextContent("页码：2 / 5");
+    expect(screen.queryByRole("spinbutton", { name: "页码" })).not.toBeInTheDocument();
+    await user.click(trigger);
+    const input = screen.getByRole("spinbutton", { name: "页码" });
+    expect(input).toHaveFocus();
+    expect(trigger).toHaveAttribute("aria-expanded", "true");
+    await user.clear(input);
+    await user.type(input, "9{Enter}");
+    expect(navigation.onPage.mock.calls).toEqual([[5]]);
+    expect(trigger).toHaveFocus();
+    expect(screen.queryByRole("spinbutton")).not.toBeInTheDocument();
+    await user.click(trigger);
+    await user.clear(screen.getByRole("spinbutton"));
+    await user.type(screen.getByRole("spinbutton"), "4{Escape}");
+    expect(navigation.onPage).toHaveBeenCalledTimes(1);
+    expect(trigger).toHaveFocus();
+    await user.click(trigger);
+    await user.clear(screen.getByRole("spinbutton"));
+    await user.type(screen.getByRole("spinbutton"), "3");
+    await user.click(screen.getByRole("button", { name: "其他焦点" }));
+    expect(navigation.onPage.mock.calls).toEqual([[5], [3]]);
+    expect(trigger).toHaveAttribute("aria-expanded", "false");
+    await user.click(trigger);
+    await user.clear(screen.getByRole("spinbutton"));
+    await user.type(screen.getByRole("spinbutton"), "2.5{Enter}");
+    expect(navigation.onPage).toHaveBeenCalledTimes(2);
+  });
+
+  test("同组翻页不先兑现输入稿；首末页谓词保留，失焦不重复", async () => {
+    const user = userEvent.setup();
+    const navigation = { enabled: true, request: 0, onPage: vi.fn(), onPrevious: vi.fn(), onNext: vi.fn() };
+    const f = render(<StatusBar readerState={readerAt(1)} pageNavigation={navigation}/>);
+    await user.click(screen.getByRole("button", { name: "跳转页码" }));
+    const group = screen.getByRole("group", { name: "页码导航" });
+    expect(within(group).getByRole("button", { name: "上一页" })).toBeDisabled();
+    await user.clear(screen.getByRole("spinbutton"));
+    await user.type(screen.getByRole("spinbutton"), "4");
+    await user.click(within(group).getByRole("button", { name: "下一页" }));
+    expect(navigation.onNext).toHaveBeenCalledTimes(1);
+    expect(navigation.onPage).not.toHaveBeenCalled();
+    expect(group).toBeInTheDocument();
+    f.rerender(<StatusBar readerState={readerAt(5)} pageNavigation={navigation}/>);
+    expect(within(group).getByRole("button", { name: "下一页" })).toBeDisabled();
+    expect(screen.getByRole("spinbutton")).toHaveValue(5);
+    await user.click(within(group).getByRole("button", { name: "上一页" }));
+    expect(navigation.onPrevious).toHaveBeenCalledTimes(1);
+    expect(navigation.onPage).not.toHaveBeenCalled();
+  });
+
+  test("快捷键请求仅当前文档消费，阻塞或换文档丢弃未提交稿", async () => {
+    const user = userEvent.setup();
+    const navigation = { enabled: true, request: 0, onPage: vi.fn(), onPrevious: vi.fn(), onNext: vi.fn() };
+    const f = render(<StatusBar readerState={readerAt(2)} pageNavigation={navigation}/>);
+    f.rerender(<StatusBar readerState={readerAt(2)} pageNavigation={{ ...navigation, request: 1 }}/>);
+    expect(screen.getByRole("spinbutton")).toHaveFocus();
+    await user.clear(screen.getByRole("spinbutton"));
+    await user.type(screen.getByRole("spinbutton"), "4");
+    f.rerender(<StatusBar readerState={readerAt(2)} pageNavigation={{ ...navigation, request: 1, enabled: false }}/>);
+    expect(screen.queryByRole("spinbutton")).not.toBeInTheDocument();
+    expect(navigation.onPage).not.toHaveBeenCalled();
+    expect(screen.getByRole("button", { name: "跳转页码" })).toBeDisabled();
+    f.rerender(<StatusBar readerState={readerAt(2)} pageNavigation={{ ...navigation, request: 2, enabled: false }}/>);
+    f.rerender(<StatusBar readerState={readerAt(2)} pageNavigation={{ ...navigation, request: 2 }}/>);
+    expect(screen.queryByRole("spinbutton")).not.toBeInTheDocument();
+    f.rerender(<StatusBar readerState={readerAt(2)} pageNavigation={{ ...navigation, request: 3 }}/>);
+    expect(screen.getByRole("spinbutton")).toHaveFocus();
+    await user.clear(screen.getByRole("spinbutton"));
+    await user.type(screen.getByRole("spinbutton"), "5");
+    f.rerender(<StatusBar readerState={readerAt(1, "another-doc")} pageNavigation={{ ...navigation, request: 3 }}/>);
+    expect(screen.queryByRole("spinbutton")).not.toBeInTheDocument();
+    expect(navigation.onPage).not.toHaveBeenCalled();
   });
 });

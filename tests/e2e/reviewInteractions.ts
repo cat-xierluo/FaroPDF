@@ -1,3 +1,4 @@
+import { jumpStatusPage, waitStatusPage } from "./statusPage";
 import { readFile } from "node:fs/promises";
 import { PDFDocument } from "pdf-lib";
 import type { Locator, Page } from "playwright";
@@ -197,12 +198,10 @@ export async function exerciseReview(page: Page) {
   await page.getByLabel("筛选颜色").selectOption("#89DD9C");
   await page.getByLabel("搜索批注").fill("回查");
   expect(await entries.count()).toBe(1);
-  const field = page.locator('input[aria-label="页码"]');
-  await field.fill("3");
-  await field.press("Enter");
-  await page.waitForFunction(() => document.querySelector<HTMLInputElement>('input[aria-label="页码"]')?.value === "3");
+  await jumpStatusPage(page, 3);
+  await waitStatusPage(page, 3);
   await entries.click();
-  await page.waitForFunction(() => document.querySelector<HTMLInputElement>('input[aria-label="页码"]')?.value === "1");
+  await waitStatusPage(page, 1);
   expect(urls.some(url => /writer-engine|PageBoard|\.otf$/.test(url))).toBe(false);
   await click(summary, "导出汇总");
   const md = (await download(page, summary, "Markdown 汇总")).toString("utf8");

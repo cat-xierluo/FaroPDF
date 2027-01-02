@@ -41,6 +41,8 @@ interface ToolbarProps {
   onToggleBookmark?: () => void;
   fileField?: RefObject<HTMLInputElement | null>;
   pageField?: RefObject<HTMLInputElement | null>;
+  /** 生产 ReadingShell 将页码/翻页移至状态栏；冻结 AppShell 保留旧控件。 */
+  pageNavigationInStatus?: boolean;
   searchField?: RefObject<HTMLInputElement | null>;
   searchOpen?: boolean;
   documentTools?: React.ReactNode;
@@ -184,6 +186,7 @@ export function Toolbar(props: ToolbarProps) {
             <ArrowRight aria-hidden="true" size={16} />
           </button>
         </div>
+        {!props.pageNavigationInStatus && <>
         <button aria-label="上一页" className="compact-button" {...control("go-previous-page")} onClick={reader.goToPreviousPage} title="上一页" type="button">
           <ChevronLeft aria-hidden="true" size={15} />
         </button>
@@ -217,6 +220,7 @@ export function Toolbar(props: ToolbarProps) {
         <button aria-label="下一页" className="compact-button" {...control("go-next-page")} onClick={reader.goToNextPage} title="下一页" type="button">
           <ChevronRight aria-hidden="true" size={15} />
         </button>
+        </>}
       </div>
 
       <div className="toolbar__section toolbar__section--reading" data-section="reading" role="group" aria-label="阅读视图">

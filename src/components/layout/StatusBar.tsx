@@ -1,10 +1,21 @@
-import { useEffect } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { useI18n, setCurrentLanguage } from "../../shared/i18n/useI18n";
 import { formatZoom } from "../../modules/reader/readerLabels";
 import { displayedZoom, type ReaderState } from "../../modules/reader/readerState";
 import type { AppLanguage, PageNumberIndicator } from "../../shared/settings/types";
 import type { OcrJobStatus } from "../../shared/ocr/types";
 import type { AppModeId } from "./types";
+import { commandControlProps } from "../../shared/app/commands";
+import { ChevronLeft, ChevronRight } from "./MatrixIcons";
+
+interface StatusPageNavigation {
+  enabled: boolean;
+  /** 由当前 ReadingSession 的跳页快捷键产生；同一请求只消费一次。 */
+  request: number;
+  onPage: (page: number) => void;
+  onPrevious: () => void;
+  onNext: () => void;
+}
 
 export interface StatusBarOcrState {
   /** 当前阅读器光标所在页码（0-based 或 1-based，由调用方决定）；null 表示无文档。 */
@@ -17,6 +28,7 @@ interface StatusBarProps {
   fileInToolbar?: boolean;
   pageNumberIndicator?: PageNumberIndicator;
   readerState: ReaderState;
+  pageNavigation?: StatusPageNavigation;
   /** ISS-NEW-G：当前界面语言（来自 appSettings.language）。 */
   language?: AppLanguage;
   /** ISS-NEW-G：用户点击语言 toggle 时回调（外部持久化到 appSettings）。 */
@@ -44,6 +56,7 @@ export function StatusBar({
   fileInToolbar = false,
   pageNumberIndicator,
   readerState,
+  pageNavigation,
   language = "zh-CN",
   onLanguageChange,
   showLanguageControls = true,
@@ -100,7 +113,10 @@ export function StatusBar({
     <footer className="status-bar" data-testid="status-bar">
       {!fileInToolbar ? <span className="status-bar__file" data-testid="status-bar-file" title={fileName}>{fileName}</span> : null}
       {document && <>
-        <span>{dict.statusBar.pageNumber(document.currentPage, document.pageCount, pageNumberIndicator)}</span>
+        {pageNavigation ? <StatusPageControl key={document.documentId}
+          navigation={pageNavigation} current={document.currentPage} count={document.pageCount}
+          label={dict.statusBar.pageNumber(document.currentPage, document.pageCount, pageNumberIndicator)}
+          language={language}/> : <span>{dict.statusBar.pageNumber(document.currentPage, document.pageCount, pageNumberIndicator)}</span>}
         <span>{dict.statusBar.zoom(formatZoom(zoom))}</span>
         <span>{dict.statusBar.viewMode}{dict.reader.viewModeOptions[viewMode]}</span>
         <span>{dict.statusBar.textLayer}{dict.reader.textLayerStatusOptions[textLayerStatus]}</span>
@@ -109,4 +125,114 @@ export function StatusBar({
       {showLanguageControls && languageToggle}
     </footer>
   );
+}
+
+/** 状态栏唯一页码入口。输入稿只属于本次文档；收起时不会再次兑现旧回调。 */
+function StatusPageControl({ navigation, current, count, label, language }: {
+  navigation: StatusPageNavigation; current: number; count: number; label: string; language: AppLanguage;
+}) {
+  const [expanded, setExpanded] = useState(false);
+  const [draft, setDraft] = useState<string | null>(null);
+  const expandedRef = useRef(false);
+  const draftRef = useRef<string | null>(null);
+  const seenRequest = useRef(navigation.request);
+  const input = useRef<HTMLInputElement>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const popupId = useId();
+  const controlState = { hasDocument: navigation.enabled, currentPage: current, pageCount: count };
+  const jump = commandControlProps("go-page-number", controlState);
+  const previous = commandControlProps("go-previous-page", controlState);
+  const next = commandControlProps("go-next-page", controlState);
+  const zh = language === "zh-CN";
+
+  function clearDraft() {
+    draftRef.current = null;
+    setDraft(null);
+  }
+  function open() {
+    if (jump.disabled) return;
+    expandedRef.current = true;
+    setExpanded(true);
+    input.current?.focus();
+    input.current?.select();
+  }
+  function close(commit: boolean, restoreFocus = false) {
+    if (!expandedRef.current) return;
+    expandedRef.current = false;
+    const value = draftRef.current;
+    clearDraft();
+    setExpanded(false);
+    if (commit && !jump.disabled && value !== null && value.trim()) {
+      const parsed = Number(value);
+      if (Number.isInteger(parsed)) {
+        const target = Math.min(Math.max(parsed, 1), count);
+        if (target !== current) navigation.onPage(target);
+      }
+    }
+    if (restoreFocus) trigger.current?.focus();
+  }
+
+  useLayoutEffect(() => {
+    if (seenRequest.current === navigation.request) return;
+    seenRequest.current = navigation.request;
+    if (!navigation.enabled) return;
+    expandedRef.current = true;
+    setExpanded(true);
+    input.current?.focus();
+    input.current?.select();
+  }, [navigation.request, navigation.enabled]);
+
+  useLayoutEffect(() => {
+    if (!navigation.enabled && expandedRef.current) {
+      expandedRef.current = false;
+      draftRef.current = null;
+      setDraft(null);
+      setExpanded(false);
+    }
+  }, [navigation.enabled]);
+
+  useLayoutEffect(() => {
+    if (expanded && navigation.enabled) {
+      input.current?.focus();
+      input.current?.select();
+    }
+  }, [expanded, navigation.enabled]);
+
+  return <div className="status-page-control" data-testid="status-page-control"
+    onBlur={event => {
+      if (!event.currentTarget.contains(event.relatedTarget as Node | null)) close(true);
+    }}
+    onKeyDown={event => {
+      if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return;
+      if (expanded && (event.key === "Escape" || (event.key === "Enter" && event.target === input.current))) {
+        event.preventDefault();
+        event.stopPropagation();
+        close(event.key === "Enter", true);
+      }
+    }}>
+    <button ref={trigger} type="button" className="status-page-control__trigger"
+      {...jump} aria-expanded={expanded} aria-controls={expanded ? popupId : undefined}
+      aria-label={zh ? "跳转页码" : "Go to page"} aria-keyshortcuts="Meta+L Control+L"
+      title={zh ? "跳转页码 (⌘L / Ctrl+L)" : "Go to page (⌘L / Ctrl+L)"}
+      onPointerDown={event => { if (expandedRef.current) event.preventDefault(); }}
+      onClick={() => expandedRef.current ? close(true, true) : open()}>{label}</button>
+    {expanded && navigation.enabled && <div role="group" aria-label={zh ? "页码导航" : "Page navigation"}
+      className="status-page-control__popup" id={popupId}>
+      <button type="button" {...previous} aria-label={zh ? "上一页" : "Previous page"}
+        onPointerDown={event => event.preventDefault()}
+        onClick={() => { if (!previous.disabled) { clearDraft(); navigation.onPrevious(); } }}>
+        <ChevronLeft aria-hidden="true" size={15}/>
+      </button>
+      <input ref={input} type="number" inputMode="numeric" min={1} max={count}
+        aria-label={zh ? "页码" : "Page number"} value={draft ?? String(current)}
+        onFocus={event => event.currentTarget.select()}
+        onChange={event => { draftRef.current = event.target.value; setDraft(event.target.value); }}/>
+      <span>/ {count}</span>
+      <button type="button" {...next} aria-label={zh ? "下一页" : "Next page"}
+        onPointerDown={event => event.preventDefault()}
+        onClick={() => { if (!next.disabled) { clearDraft(); navigation.onNext(); } }}>
+        <ChevronRight aria-hidden="true" size={15}/>
+      </button>
+    </div>}
+  </div>;
 }

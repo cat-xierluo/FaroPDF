@@ -4,6 +4,7 @@
  * ISS-DOC-02 按真实文件贯穿打开、阅读、搜索、选文、旋转、切换和关闭。
  * 原文档在后台保留。关闭新增标签后核对原文档，再关闭最后一份回欢迎页。
  */
+import { readStatusPage } from "./statusPage";
 import { existsSync } from "node:fs";
 import { spawn, type ChildProcess } from "node:child_process";
 import { createServer } from "node:net";
@@ -408,7 +409,7 @@ async function assertHorizontalRightEdgeReachable(page: Page): Promise<void> {
 async function currentTab(page: Page) {
   return {
     name: (await page.getByTestId("status-bar-file").innerText()).trim(),
-    number: await page.locator('input[aria-label="页码"]').inputValue(),
+    number: await readStatusPage(page),
     query: await page.getByTestId("toolbar-search-input").inputValue(),
   };
 }
