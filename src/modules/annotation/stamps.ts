@@ -123,7 +123,7 @@ export interface RenderStampOptions {
  */
 export function renderStampSvg(name: PdfStampName, options: RenderStampOptions): string {
   const template = STAMP_TEMPLATES[name];
-  const color = options.color || template.defaultColor;
+  const color = escapeXml(options.color || template.defaultColor);
   const label = options.label?.trim() || template.defaultLabel;
 
   switch (template.shape) {
@@ -265,6 +265,6 @@ export function renderStampPreview(name: PdfStampName, options: RenderStampPrevi
         `<text x="200" y="62" font-family="sans-serif" font-size="${fontSize - 4}" font-weight="700" fill="${safeColor}" text-anchor="middle" letter-spacing="3" transform="rotate(-6 200 50)">${safeLabel}</text>`,
       ].join("");
     default:
-      return renderRectangleStamp(label, color);
+      return renderRectangleStamp(label, safeColor);
   }
 }
