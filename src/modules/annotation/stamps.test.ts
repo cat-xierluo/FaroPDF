@@ -122,3 +122,81 @@ describe("annotation stamp template preview (ISS-026 stage 4)", () => {
     }
   });
 });
+
+describe("annotation stamp color XML serialization", () => {
+  const options = { width: 200, height: 50 };
+  const sampleColor = "rgb(12, 34, 56)";
+  const literalColor = "Sample \" & < > '";
+  const encodedColor = "Sample &quot; &amp; &lt; &gt; &apos;";
+
+  function parseSvg(inner: string): Element {
+    const document = new DOMParser().parseFromString(
+      `<svg xmlns="http://www.w3.org/2000/svg">${inner}</svg>`,
+      "image/svg+xml",
+    );
+    expect(document.querySelector("parsererror")).toBeNull();
+    expect(document.documentElement.localName).toBe("svg");
+    return document.documentElement;
+  }
+
+  function structure(root: Element, fromColor: string, toColor: string) {
+    return Array.from(root.querySelectorAll("*"), (element) => ({
+      name: element.localName,
+      attributes: Array.from(element.attributes, ({ name, value }) => [
+        name,
+        (name === "stroke" || name === "fill") && value === fromColor ? toColor : value,
+      ]),
+      text: element.textContent,
+    }));
+  }
+
+  test.each(STAMP_TEMPLATE_LIST)("保留 $id 的正图和预览结构及颜色字面值", (template) => {
+    const renders = [
+      (color: string) => renderStampSvg(template.id, { ...options, color }),
+      (color: string) => renderStampPreview(template.id, { color }),
+    ];
+    for (const render of renders) {
+      const inner = render(literalColor);
+      const root = parseSvg(inner);
+      const baseline = parseSvg(render(sampleColor));
+      const expectedColorCount = Array.from(baseline.querySelectorAll("[stroke], [fill]"))
+        .flatMap((element) => [element.getAttribute("stroke"), element.getAttribute("fill")])
+        .filter((value) => value === sampleColor).length;
+      expect(expectedColorCount).toBeGreaterThan(0);
+      expect(inner.split(encodedColor)).toHaveLength(expectedColorCount + 1);
+      expect(structure(root, literalColor, literalColor)).toEqual(structure(baseline, sampleColor, literalColor));
+    }
+  });
+
+  test.each(STAMP_TEMPLATE_LIST)("保持 $id 合法颜色和默认颜色行为", (template) => {
+    for (const color of ["#abc", "#123456", "navy", sampleColor]) {
+      for (const inner of [
+        renderStampSvg(template.id, { ...options, color }),
+        renderStampPreview(template.id, { color }),
+      ]) {
+        expect(inner).toContain(`"${color}"`);
+        expect(inner).not.toContain(template.defaultColor);
+        parseSvg(inner);
+      }
+    }
+    expect(renderStampSvg(template.id, { ...options, color: "" })).toBe(renderStampSvg(template.id, options));
+    expect(renderStampPreview(template.id, { color: "" })).toBe(renderStampPreview(template.id));
+  });
+
+  test("未知形状的预览回退使用相同的颜色编码与矩形几何", () => {
+    const template = STAMP_TEMPLATES.reviewed;
+    const originalShape = template.shape;
+    const label = template.defaultLabel;
+    const expected = renderStampSvg("reviewed", { ...options, label, color: literalColor });
+    try {
+      // 模拟未来未被当前 switch 识别的模板形状，始终恢复原始模板。
+      template.shape = "future-shape" as typeof originalShape;
+      const inner = renderStampPreview("reviewed", { color: literalColor });
+      expect(inner).toBe(expected);
+      expect(inner).toContain(encodedColor);
+      parseSvg(inner);
+    } finally {
+      template.shape = originalShape;
+    }
+  });
+});
