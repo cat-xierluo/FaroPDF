@@ -41,7 +41,7 @@ jobs:
           fi
           cd recovery
           printf '%s\n' 'c398540ac7c46e4831f0012e96eea6e0d9b94557000e2554a44deb21f3d02574  FaroPDF_aarch64.app.tar.gz' '104bd89e10470c3228db1596f032137d7c22aba8815d8a9c7a86d025cfd88ddb  FaroPDF_0.3.0_aarch64.dmg' '1a364a2b724e35d9880cf28cf5272178f32a6a74f16bcc0ee97d60bf9e07bc1f  FaroPDF_x64.app.tar.gz' '2714607fbc55c7b1d7eb29709ec83a4163be0cfe9823cb7413d51e3d5ed1ede7  FaroPDF_x64.app.tar.gz.sig' 'ccf12fcd250041121c7e3228c00a260f2852bdc93c1ef2aa91e232e413165ace  FaroPDF_0.3.0_x64-setup.exe' '66dba425bca5ec84553d2022b563a53805334fa0c89c1503510885587dca47f7  FaroPDF_0.3.0_x64-setup.exe.sig' | sha256sum -c -
-      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         with:
           version: 10
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
