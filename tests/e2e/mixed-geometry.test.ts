@@ -19,6 +19,8 @@ import { resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { chromium, type Browser, type BrowserContext, type Page } from "playwright";
 import { beforeAll, describe, expect, test } from "vitest";
+import { PDFDocument } from "pdf-lib";
+import { createMixedChineseSample } from "./readingSample";
 import { registerPreviewCleanup } from "./previewCleanup";
 
 const PROJECT_ROOT = process.cwd();
@@ -271,6 +273,306 @@ beforeAll(async () => {
 registerPreviewCleanup(() => ({ browser, previewProc }));
 
 describe("ISS-RDR-02 mixed-geometry（production preview + chromium）", () => {
+
+  test("ISS-UX-25 fresh fit-width opens at the top of page one, not a provisional zoom anchor", async () => {
+    const context = await browser!.newContext({ viewport: { width: 1280, height: 840 }, deviceScaleFactor: 2 });
+    try {
+      const page = await context.newPage();
+      await page.route("**/*", route => route.request().url().startsWith(previewUrl) ? route.continue() : route.abort());
+      await page.goto(previewUrl, { waitUntil: "domcontentloaded" });
+      await page.getByTestId("welcome-file-input").setInputFiles({
+        name: "fresh-fit-width.pdf", mimeType: "application/pdf", buffer: await createMixedChineseSample(),
+      });
+      const span = page.locator('.pdf-page[data-page-number="1"] .pdf-text-layer:not([data-layout-pending]) span')
+        .filter({ hasText: "全文检索目录" }).first();
+      await span.waitFor();
+      await page.waitForFunction(() => {
+        const view = document.querySelector(".reader__viewport");
+        const paper = view?.querySelector('.pdf-page[data-page-number="1"] .page-container')?.getBoundingClientRect();
+        const reader = document.querySelector(".reader");
+        return view?.getAttribute("data-zoom-mode") === "fit-width" && view.getAttribute("data-view-mode") === "continuous" &&
+          paper && reader && paper.height > reader.clientHeight && paper.width > 1000;
+      });
+      await page.evaluate(async () => {
+        await document.fonts.ready;
+        for (let i = 0; i < 3; i++) await new Promise(requestAnimationFrame);
+      });
+      // This is a fresh open: deliberately no scrollIntoView, wheel or navigation.
+      const geometry = await span.evaluate(el => {
+        const reader = el.closest(".reader")!;
+        const text = el.getBoundingClientRect(), viewport = reader.getBoundingClientRect();
+        return { top: reader.scrollTop, textTop: text.top, textBottom: text.bottom,
+          viewTop: viewport.top, viewBottom: viewport.bottom };
+      });
+      expect(await page.locator('input[aria-label="页码"]').inputValue()).toBe("1");
+      expect(geometry.top, "fresh open scrollTop before user navigation").toBeLessThanOrEqual(2);
+      expect(geometry.textTop).toBeGreaterThanOrEqual(geometry.viewTop);
+      expect(geometry.textBottom).toBeLessThanOrEqual(geometry.viewBottom);
+    } finally { await context.close(); }
+  }, 90_000);
+
+  test("ISS-UX-25 A4 portrait default remains readable and pointer down does not move the text layer", async () => {
+    const context = await browser!.newContext({ viewport: { width: 1280, height: 820 } });
+    try {
+      const page = await context.newPage();
+      await page.route("**/*", route => route.request().url().startsWith(previewUrl) ? route.continue() : route.abort());
+      await page.goto(previewUrl, { waitUntil: "domcontentloaded" });
+      await page.getByTestId("welcome-file-input").setInputFiles(resolve(PROJECT_ROOT, "tests/fixtures/rdr/text-then-scan.pdf"));
+      const view = page.locator(".reader__viewport");
+      const span = view.locator('.pdf-page[data-page-number="1"] .pdf-text-layer span').filter({ hasText: /\S/ }).first();
+      await span.waitFor({ state: "visible" });
+      await span.scrollIntoViewIfNeeded();
+      const target = await span.boundingBox();
+      expect(target).not.toBeNull();
+      await page.mouse.move(target!.x + target!.width / 2, target!.y + target!.height / 2);
+      const before = await span.boundingBox();
+      expect(before).not.toBeNull();
+      expect(before!.height, "readable A4 text-layer span in CSS pixels").toBeGreaterThanOrEqual(14);
+      expect(await view.getAttribute("data-view-mode")).toBe("continuous");
+      expect(await view.getAttribute("data-zoom-mode")).toBe("fit-width");
+      await page.mouse.down();
+      try {
+        // Observe real committed layout ticks after pointer down (no mocked geometry).
+        await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+        const after = await span.boundingBox();
+        expect(after).not.toBeNull();
+        for (const k of ["x", "y", "width", "height"] as const) {
+          expect(Math.abs(after![k] - before![k]), `pointer-down span ${k} displacement`).toBeLessThanOrEqual(2);
+        }
+      } finally { await page.mouse.up(); }
+    } finally { await context.close(); }
+  }, 90_000);
+
+  test("ISS-UX-25 default fit-width stays continuous, single wheel turns pages, and zoom never hijacks layout", async () => {
+    const context = await browser!.newContext({ viewport: { width: 960, height: 720 } });
+    try {
+      const pdf = await PDFDocument.create();
+      for (const [index, size] of [[595, 842], [842, 595], [612, 792]].entries()) {
+        pdf.addPage(size as [number, number]).drawText(`SYNTHETIC PAGE ${index + 1}`, { x: 35, y: 60 });
+      }
+      const buffer = Buffer.from(await pdf.save());
+      const page = await context.newPage();
+      await page.goto(previewUrl, { waitUntil: "domcontentloaded" });
+      await page.getByTestId("welcome-file-input").setInputFiles({ name: "zoom-modes-fixture.pdf", mimeType: "application/pdf", buffer });
+      const view = page.locator(".reader__viewport");
+      const mode = page.getByRole("combobox", { name: "视图模式" });
+      const preset = page.getByRole("combobox", { name: "缩放预设" });
+      const currentPage = page.getByRole("spinbutton", { name: "页码" });
+      const waitLayout = (layout: string, zoomMode: string) => page.waitForFunction(({ layout, zoomMode }) => {
+        const viewport = document.querySelector(".reader__viewport");
+        return viewport?.getAttribute("data-view-mode") === layout && viewport?.getAttribute("data-zoom-mode") === zoomMode;
+      }, { layout, zoomMode });
+      const waitPage = (n: number) => page.waitForFunction(n => document.querySelector<HTMLInputElement>('input[aria-label="页码"]')?.value === String(n), n);
+      await waitLayout("continuous", "fit-width");
+      await waitPage(1);
+      // Fresh fit-width preserves actual portrait height and landscape ratio,
+      // filling the available width rather than compressing all pages vertically.
+      await page.waitForFunction(() => {
+        const scroller = document.querySelector(".reader");
+        const pages = [...document.querySelectorAll(".reader__viewport .pdf-page .page-container")];
+        const second = pages[1]?.getBoundingClientRect();
+        return scroller && pages.length >= 3 && second && second.width > second.height &&
+          pages.every(paper => paper.getBoundingClientRect().width <= scroller.clientWidth + 2) &&
+          pages[0].getBoundingClientRect().height > scroller.clientHeight && scroller.scrollHeight > scroller.clientHeight;
+      });
+      const rect = await page.locator(".reader").boundingBox();
+      expect(rect).not.toBeNull();
+      await page.mouse.move(rect!.x + rect!.width / 2, rect!.y + rect!.height / 2);
+      // Use the actual wheel pipeline and observe page-centre transitions.
+      for (const n of [2, 3]) {
+        const target = await view.locator(`.pdf-page[data-page-number="${n}"] .page-container`).boundingBox();
+        expect(target).not.toBeNull();
+        await page.mouse.wheel(0, Math.ceil(target!.y + target!.height / 2 - rect!.y - rect!.height / 2));
+        await waitPage(n);
+      }
+      // Keep the fit-page preset and real single-page edge wheel regression.
+      await preset.selectOption("fit-page");
+      await waitLayout("continuous", "fit-page");
+      await waitPage(3);
+      await mode.selectOption("single");
+      await waitLayout("single", "fit-page");
+      await waitPage(3);
+      expect(await view.locator(".pdf-page").count()).toBe(1);
+      await page.mouse.move(rect!.x + rect!.width / 2, rect!.y + rect!.height / 2);
+      await page.mouse.wheel(0, -200);
+      await waitPage(2);
+      expect(await view.locator(".pdf-page").count()).toBe(1);
+      // Zoom-mode × layout matrix through real controls, not reducer calls.
+      for (const layout of ["continuous", "single", "double"]) {
+        await mode.selectOption(layout);
+        for (const [selection, zoomMode] of [["fit-width", "fit-width"], ["fit-page", "fit-page"], ["1", "custom"]]) {
+          await preset.selectOption(selection);
+          await waitLayout(layout, zoomMode);
+          expect(await mode.inputValue()).toBe(layout);
+        }
+      }
+      await mode.selectOption("continuous");
+      await preset.selectOption("fit-page");
+      await waitLayout("continuous", "fit-page");
+      await waitPage(2);
+      await page.mouse.move(rect!.x + rect!.width / 2, rect!.y + rect!.height / 2);
+      await page.mouse.wheel(0, 520);
+      await waitPage(3);
+      expect(await currentPage.inputValue()).toBe("3");
+
+      // A historic fit-width session saved the layout alias and last manual
+      // numeric zoom, not a measured viewport scale. Restore the same file
+      // through the real persisted-session entry and compare paper geometry.
+      await preset.selectOption("fit-width");
+      await waitLayout("continuous", "fit-width");
+      await waitPage(3);
+      const thirdPaper = page.locator('.pdf-page[data-page-number="3"] .page-container');
+      await thirdPaper.waitFor();
+      const before = await thirdPaper.boundingBox();
+      expect(before).not.toBeNull();
+      await page.close();
+      const migrated = await context.newPage();
+      await migrated.goto(previewUrl, { waitUntil: "domcontentloaded" });
+      await migrated.evaluate(() => {
+        const sessions = Object.keys(localStorage).filter(key => key.startsWith("faropdf:reader-session:"));
+        if (sessions.length !== 1) throw new Error("expected one synthetic reader session");
+        const prior = JSON.parse(localStorage.getItem(sessions[0])!);
+        if (prior.currentPage !== 3 || prior.zoomMode !== "fit-width") throw new Error("synthetic session was not persisted");
+        prior.viewMode = "fit-width";
+        delete prior.zoomMode;
+        localStorage.setItem(sessions[0], JSON.stringify(prior));
+      });
+      await migrated.getByTestId("welcome-file-input").setInputFiles({ name: "zoom-modes-fixture.pdf", mimeType: "application/pdf", buffer });
+      await migrated.waitForFunction(({ width, height }) => {
+        const viewport = document.querySelector(".reader__viewport");
+        const third = document.querySelector('.pdf-page[data-page-number="3"] .page-container')?.getBoundingClientRect();
+        return viewport?.getAttribute("data-view-mode") === "continuous" &&
+          viewport.getAttribute("data-zoom-mode") === "fit-width" &&
+          document.querySelector<HTMLInputElement>('input[aria-label="页码"]')?.value === "3" &&
+          third && Math.abs(third.width - width) <= 2 && Math.abs(third.height - height) <= 2;
+      }, { width: before!.width, height: before!.height });
+      const saved = await migrated.evaluate(() => {
+        const key = Object.keys(localStorage).find(key => key.startsWith("faropdf:reader-session:"))!;
+        return JSON.parse(localStorage.getItem(key)!);
+      });
+      expect(saved).toMatchObject({ currentPage: 3, viewMode: "continuous", zoomMode: "fit-width" });
+    } finally {
+      await context.close();
+    }
+  }, 90_000);
+
+  test("ISS-UX-25 two mixed pages scroll from page one to page two and resume without arrows", async () => {
+    const context = await browser!.newContext({ viewport: { width: 960, height: 720 } });
+    try {
+      const pdf = await PDFDocument.create();
+      pdf.addPage([595, 842]).drawText("SYNTHETIC SHORT PORTRAIT", { x: 35, y: 60 });
+      pdf.addPage([842, 595]).drawText("SYNTHETIC SHORT LANDSCAPE", { x: 35, y: 60 });
+      const file = { name: "two-page-zoom-fixture.pdf", mimeType: "application/pdf", buffer: Buffer.from(await pdf.save()) };
+      const open = async (page: Page) => {
+        await page.goto(previewUrl, { waitUntil: "domcontentloaded" });
+        await page.getByTestId("welcome-file-input").setInputFiles(file);
+        await page.waitForFunction(() => {
+          const view = document.querySelector(".reader__viewport");
+          const scroller = document.querySelector(".reader");
+          const first = view?.querySelector('.pdf-page[data-page-number="1"] .page-container')?.getBoundingClientRect();
+          const second = view?.querySelector('.pdf-page[data-page-number="2"] .page-container')?.getBoundingClientRect();
+          return view?.getAttribute("data-view-mode") === "continuous" &&
+            view.getAttribute("data-zoom-mode") === "fit-width" && scroller &&
+            first && first.height > first.width && second && second.width > second.height &&
+            first.width <= scroller.clientWidth + 2 && second.width <= scroller.clientWidth + 2 &&
+            first.height > scroller.clientHeight && scroller.scrollHeight > scroller.clientHeight;
+        });
+      };
+      const waitPage = (page: Page, n: number) => page.waitForFunction(n => {
+        const field = document.querySelector<HTMLInputElement>('input[aria-label="页码"]');
+        return field?.value === String(n) && field.max === "2";
+      }, n);
+      const page = await context.newPage();
+      await open(page);
+      await waitPage(page, 1);
+      expect(await page.getByRole("button", { name: "上一页", exact: true }).isDisabled()).toBe(true);
+      expect(await page.getByRole("button", { name: "下一页", exact: true }).isEnabled()).toBe(true);
+      const rectangle = await page.locator(".reader").boundingBox();
+      expect(rectangle).not.toBeNull();
+      await page.mouse.move(rectangle!.x + rectangle!.width / 2, rectangle!.y + rectangle!.height / 2);
+      const second = await page.locator('.pdf-page[data-page-number="2"] .page-container').boundingBox();
+      expect(second).not.toBeNull();
+      await page.mouse.wheel(0, Math.ceil(second!.y + second!.height / 2 - rectangle!.y - rectangle!.height / 2));
+      await waitPage(page, 2);
+      expect(await page.getByRole("button", { name: "下一页", exact: true }).isDisabled()).toBe(true);
+
+      // Persist actual scroll position, not a page number injected by the fixture.
+      // Read back the existing browser session only after its debounce completes.
+      await delay(250);
+      const position = await page.evaluate(() => {
+        const key = Object.keys(localStorage).find(key => key.startsWith("faropdf:reader-session:"));
+        if (!key) throw new Error("short synthetic document has no saved position");
+        const saved = JSON.parse(localStorage.getItem(key)!);
+        if (saved.currentPage !== 2 || saved.viewMode !== "continuous" || saved.zoomMode !== "fit-width" ||
+            !saved.point || typeof saved.point.x !== "number" || typeof saved.point.y !== "number") {
+          throw new Error("short synthetic document's current position was not saved");
+        }
+        return saved.point as { x: number; y: number };
+      });
+      await page.close();
+      const resumed = await context.newPage();
+      await open(resumed);
+      await waitPage(resumed, 2);
+      await resumed.waitForFunction(point => {
+        const area = document.querySelector<HTMLElement>(".reader");
+        const paper = area?.querySelector('.pdf-page[data-page-number="2"]')?.getBoundingClientRect();
+        if (!area || !paper) return false;
+        const view = area.getBoundingClientRect();
+        // Same viewport/geometry, so the saved reading point resolves to the
+        // same centre of the visible paper; allow only CSS pixel rounding.
+        return Math.abs(paper.left + point.x * paper.width - view.left - area.clientWidth / 2) <= 2 &&
+          Math.abs(paper.top + point.y * paper.height - view.top - area.clientHeight / 2) <= 2;
+      }, position);
+      await resumed.getByRole("combobox", { name: "视图模式" }).selectOption("single");
+      await resumed.waitForFunction(() => {
+        const view = document.querySelector(".reader__viewport");
+        return view?.getAttribute("data-view-mode") === "single" && view.getAttribute("data-zoom-mode") === "fit-width" &&
+          view.querySelectorAll(".pdf-page").length === 1 && !!view.querySelector('.pdf-page[data-page-number="2"]');
+      });
+      await waitPage(resumed, 2);
+    } finally {
+      await context.close();
+    }
+  }, 90_000);
+
+  test("ISS-UX-25 one page has no phantom second page under fresh fit-width defaults", async () => {
+    const context = await browser!.newContext({ viewport: { width: 960, height: 720 } });
+    try {
+      const pdf = await PDFDocument.create();
+      pdf.addPage([595, 842]).drawText("SYNTHETIC ONE PAGE", { x: 35, y: 60 });
+      const page = await context.newPage();
+      const file = { name: "one-page-zoom-fixture.pdf", mimeType: "application/pdf", buffer: Buffer.from(await pdf.save()) };
+      await page.goto(previewUrl, { waitUntil: "domcontentloaded" });
+      await page.getByTestId("welcome-file-input").setInputFiles(file);
+      const assertOnePage = () => page.waitForFunction(() => {
+        const view = document.querySelector(".reader__viewport");
+        const field = document.querySelector<HTMLInputElement>('input[aria-label="页码"]');
+        const paper = view?.querySelector('.pdf-page[data-page-number="1"] .page-container')?.getBoundingClientRect();
+        const scroller = document.querySelector(".reader");
+        return view?.getAttribute("data-view-mode") === "continuous" &&
+          view.getAttribute("data-zoom-mode") === "fit-width" && field?.value === "1" && field.max === "1" &&
+          view.querySelectorAll(".pdf-page").length === 1 && paper && scroller && paper.height > scroller.clientHeight && paper.width <= scroller.clientWidth + 2 &&
+          !view.querySelector('.pdf-page[data-page-number="2"]') &&
+          document.querySelector<HTMLButtonElement>('button[aria-label="上一页"]')?.disabled &&
+          document.querySelector<HTMLButtonElement>('button[aria-label="下一页"]')?.disabled;
+      });
+      await assertOnePage();
+      const rectangle = await page.locator(".reader").boundingBox();
+      expect(rectangle).not.toBeNull();
+      await page.mouse.move(rectangle!.x + rectangle!.width / 2, rectangle!.y + rectangle!.height / 2);
+      const initialTop = await page.locator(".reader").evaluate(node => node.scrollTop);
+      await page.mouse.wheel(0, 520);
+      await page.waitForFunction(top => (document.querySelector(".reader")?.scrollTop ?? 0) > top + 1, initialTop);
+      await assertOnePage();
+      const lowerTop = await page.locator(".reader").evaluate(node => node.scrollTop);
+      await page.mouse.wheel(0, -520);
+      await page.waitForFunction(top => (document.querySelector(".reader")?.scrollTop ?? 0) < top - 1, lowerTop);
+      await assertOnePage();
+    } finally {
+      await context.close();
+    }
+  }, 90_000);
+
   test("适宽随双栏变化，工具栏和快捷键统一缩放，原生保留前往命令", async () => {
     const context = await browser!.newContext({ viewport: { width: 960, height: 640 }, deviceScaleFactor: 2 });
     try {
@@ -305,17 +607,18 @@ describe("ISS-RDR-02 mixed-geometry（production preview + chromium）", () => {
       const command = (id: string) => page.evaluate((detail) =>
         window.dispatchEvent(new CustomEvent("fixture-menu", { detail })), id);
       const mode = page.getByRole("combobox", { name: "视图模式" });
-      const expectZoom = async (view: string, scale: number) => {
-        await page.waitForFunction(({ view, scale, width }) => {
+      const expectZoom = async (zoomMode: string, scale: number) => {
+        await page.waitForFunction(({ zoomMode, scale, width }) => {
           const label = Math.round(scale * 100) + "%";
           const paper = document.querySelector('.pdf-page[data-page-number="1"] .page-container');
           const canvas = paper?.querySelector("canvas");
-          return document.querySelector(".reader__viewport")?.getAttribute("data-view-mode") === view &&
+          return document.querySelector(".reader__viewport")?.getAttribute("data-view-mode") === "continuous" &&
+            document.querySelector(".reader__viewport")?.getAttribute("data-zoom-mode") === zoomMode &&
             document.querySelector(".zoom-control")?.textContent === label &&
             document.querySelector('[data-testid="status-bar"]')?.textContent?.includes(label) &&
             paper && Math.abs(paper.getBoundingClientRect().width - width * scale) < 1 &&
             canvas && Math.abs(canvas.width / devicePixelRatio - width * scale) < 1 && !!canvas.style.width;
-        }, { view, scale, width: MIXED_SPEC[0].width });
+        }, { zoomMode, scale, width: MIXED_SPEC[0].width });
       };
       await mode.selectOption("fit-width");
       // 最宽页是横向 A4。两侧各 28px 内边距，适宽再留 16px。
@@ -329,22 +632,23 @@ describe("ISS-RDR-02 mixed-geometry（production preview + chromium）", () => {
       expect((await page.locator(".reading-workspace__main").boundingBox())?.width).toBe(568);
       await expectZoom("fit-width", fit);
       await page.getByRole("button", { name: "放大", exact: true }).click();
-      await expectZoom("continuous", fit + 0.1);
+      await expectZoom("custom", fit + 0.1);
       await mode.selectOption("fit-width");
       await expectZoom("fit-width", fit);
       await command("view-zoom-out"); // 旧原生镜像应拒绝
       await expectZoom("fit-width", fit);
       await page.getByRole("button", { name: "缩小", exact: true }).click();
-      await expectZoom("continuous", fit - 0.1);
+      await expectZoom("custom", fit - 0.1);
       await mode.selectOption("fit-width");
       await expectZoom("fit-width", fit);
       await page.getByRole("combobox", { name: "缩放预设" }).selectOption("1");
-      await expectZoom("continuous", 1);
+      await expectZoom("custom", 1);
 
       await command("go-last-page");
       await page.waitForFunction((count) => document.querySelector<HTMLInputElement>('input[aria-label="页码"]')?.value === String(count), PAGE_COUNT);
       await command("go-first-page");
       await page.waitForFunction(() => document.querySelector<HTMLInputElement>('input[aria-label="页码"]')?.value === "1");
+      await mode.selectOption("single");
       for (const landscape of [false, true]) {
         if (landscape) await page.getByRole("button", { name: "顺时针旋转" }).click();
         await page.getByRole("combobox", { name: "缩放预设" }).selectOption("fit-page");

@@ -9,15 +9,25 @@ import {
 } from "./defaults";
 
 describe("default app settings", () => {
-  test("新安装首屏适配，旧固定倍率和显式偏好可往返", () => {
-    expect(normalizeAppSettings(null).fitPageOnOpen).toBe(true);
-    expect(normalizeAppSettings({}).fitPageOnOpen).toBe(true);
-    for (const defaultZoom of [1, 1.25, 2]) {
-      const old = normalizeAppSettings({ defaultZoom });
-      expect(old).toMatchObject({ defaultZoom, fitPageOnOpen: false });
-      expect(normalizeAppSettings(sanitizeAppSettingsForStorage({ ...old, fitPageOnOpen: true })))
-        .toMatchObject({ defaultZoom, fitPageOnOpen: true });
+  test("新安装连续适宽，旧自动适页安全迁移，明确固定倍率和现代偏好可往返", () => {
+    for (const input of [null, {}]) {
+      expect(normalizeAppSettings(input)).toMatchObject({ defaultViewMode: "continuous", defaultZoomMode: "fit-width" });
     }
+    expect(normalizeAppSettings({ defaultViewMode: "fit-width", fitPageOnOpen: true, defaultZoom: 1.5 })).toMatchObject({ defaultViewMode: "continuous", defaultZoomMode: "fit-width", defaultZoom: 1.5 });
+    for (const defaultViewMode of [undefined, "continuous", "single"]) {
+      expect(normalizeAppSettings({ fitPageOnOpen: true, defaultViewMode, defaultZoom: 1.5 })).toMatchObject({ defaultViewMode: "continuous", defaultZoomMode: "fit-width" });
+    }
+    expect(normalizeAppSettings({ fitPageOnOpen: true, defaultViewMode: "double", defaultZoom: 1.5 })).toMatchObject({ defaultViewMode: "double", defaultZoomMode: "fit-width" });
+    expect(normalizeAppSettings({ fitPageOnOpen: false, defaultZoom: -1 })).toMatchObject({ defaultZoomMode: "fit-width", defaultZoom: 1 });
+    for (const defaultZoom of [1, 1.25, 2]) {
+      const old = normalizeAppSettings({ fitPageOnOpen: false, defaultZoom });
+      expect(old).toMatchObject({ defaultZoom, defaultZoomMode: "custom" });
+      expect(normalizeAppSettings({ defaultZoom })).toMatchObject({ defaultZoom, defaultZoomMode: "fit-width" });
+      expect(normalizeAppSettings(sanitizeAppSettingsForStorage({ ...old, defaultZoomMode: "fit-page" })))
+        .toMatchObject({ defaultZoom, defaultZoomMode: "fit-page" });
+    }
+    expect(normalizeAppSettings({ fitPageOnOpen: true, defaultViewMode: "single", defaultZoomMode: "fit-page" }))
+      .toMatchObject({ defaultViewMode: "single", defaultZoomMode: "fit-page" });
   });
 
   test("keeps OCR providers disabled unless the user configures them", () => {

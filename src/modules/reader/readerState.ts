@@ -7,6 +7,7 @@ import type {
   ReaderPoint,
   ReaderSession,
   TextLayerStatus,
+  ZoomMode,
 } from "../../shared/pdf/types";
 import { summarizePageTextLayerStates, type PageTextLayerState } from "../../shared/pdf/text";
 import type { ReaderVisit } from "./readingPositions";
@@ -18,10 +19,8 @@ export type ReaderStatus = "idle" | "loading" | "ready" | "error";
 export interface ReaderState {
   status: ReaderStatus;
   document: PdfDocumentState | null;
-  /** 随阅读区变化的适宽倍率，不覆盖文档中可恢复的手动倍率。 */
-  fitWidthZoom?: number;
-  /** 打开时完整显示首页或手动适合整页。只在布局落定后消费一次。 */
-  fitPagePending?: boolean;
+  /** 实测自动缩放倍率，不覆盖可恢复的手动倍率。 */
+  fitZoom?: number;
   /**
    * ISS-RDR-04：当前 load generation（单调递增，随每次 open/submitPassword/close 递增）。
    * DocumentSession 合同字段——旧 generation 的加载回调必须被丢弃（useReaderController
@@ -75,7 +74,7 @@ export interface ReaderState {
   defaults: {
     zoom: number;
     viewMode: PdfViewMode;
-    fitPageOnOpen?: boolean;
+    zoomMode: ZoomMode;
   };
 }
 
@@ -84,14 +83,15 @@ export type ReaderAction =
   | { type: "reader/loadSucceeded"; payload: { documentId: string; metadata: ReaderLoadedMetadata } }
   | { type: "reader/loadFailed"; payload: { errorMessage: string } }
   | { type: "reader/setLoadingStage"; payload: { stage: "reading" | "parsing" } }
-  | { type: "reader/setDefaults"; payload: { zoom?: number; viewMode?: PdfViewMode; fitPageOnOpen?: boolean } }
+  | { type: "reader/setDefaults"; payload: { zoom?: number; viewMode?: PdfViewMode; zoomMode?: ZoomMode } }
   | { type: "reader/passwordPrompt"; payload: { reason: number } }
   | { type: "reader/passwordCancel" }
   | { type: "reader/sessionClosed" }
   | { type: "reader/setCurrentPage"; payload: { currentPage: number; skipHistoryPush?: boolean; from?: ReaderPoint; target?: ReaderVisit; withinPage?: boolean } }
   | { type: "reader/setZoom"; payload: { zoom: number } | { delta: number } }
   | { type: "reader/zoomMeasured"; payload: { kind: "fit-page" | "fit-width"; zoom: number; generation?: number } }
-  | { type: "reader/setViewMode"; payload: { viewMode: PdfViewMode; fitPage?: boolean } }
+  | { type: "reader/setViewMode"; payload: { viewMode: PdfViewMode } }
+  | { type: "reader/setZoomMode"; payload: { zoomMode: ZoomMode; zoom?: number } }
   | { type: "reader/setRotation"; payload: { rotation: PageRotation } }
   | { type: "reader/rotate"; payload: { direction: "clockwise" | "counter-clockwise" } }
   | { type: "reader/applySession"; payload: { session: ReaderSession } }
@@ -104,7 +104,7 @@ export type ReaderAction =
 
 export interface ReaderStateDefaults {
   defaultZoom?: number;
-  fitPageOnOpen?: boolean;
+  defaultZoomMode?: ZoomMode;
   defaultViewMode?: PdfViewMode;
 }
 
@@ -112,7 +112,7 @@ const HISTORY_LIMIT = 50;
 
 export function createInitialReaderState({
   defaultZoom = 1,
-  fitPageOnOpen = false,
+  defaultZoomMode = "fit-width",
   defaultViewMode = "continuous",
 }: ReaderStateDefaults = {}): ReaderState {
   return {
@@ -130,7 +130,7 @@ export function createInitialReaderState({
     history: [],
     defaults: {
       zoom: defaultZoom,
-      fitPageOnOpen,
+      zoomMode: defaultZoomMode,
       viewMode: defaultViewMode,
     },
   };
@@ -144,7 +144,7 @@ function clampPage(currentPage: number, pageCount: number) {
 export function displayedZoom(state: ReaderState): number {
   const doc = state.document;
   if (!doc) return state.defaults.zoom;
-  return doc.viewMode === "fit-width" ? state.fitWidthZoom ?? doc.zoom : doc.zoom;
+  return doc.zoomMode !== "custom" ? state.fitZoom ?? doc.zoom : doc.zoom;
 }
 
 function rotateBy(currentRotation: PageRotation, direction: "clockwise" | "counter-clockwise"): PageRotation {
@@ -166,8 +166,7 @@ export function readerReducer(state: ReaderState, action: ReaderAction): ReaderS
     case "reader/loadStarted":
       return {
         ...state,
-        fitWidthZoom: undefined,
-        fitPagePending: false,
+        fitZoom: undefined,
         status: "loading",
         errorMessage: undefined,
         passwordChallenge: undefined,
@@ -194,6 +193,7 @@ export function readerReducer(state: ReaderState, action: ReaderAction): ReaderS
         currentPage: 1,
         zoom: state.defaults.zoom,
         viewMode: state.defaults.viewMode,
+        zoomMode: state.defaults.zoomMode,
         rotation: 0,
         dirty: false,
         textLayerStatus: metadata.textLayerStatus,
@@ -208,7 +208,7 @@ export function readerReducer(state: ReaderState, action: ReaderAction): ReaderS
         ...state,
         status: "ready",
         document,
-        fitPagePending: !!state.defaults.fitPageOnOpen && (document.viewMode === "single" || document.viewMode === "continuous"),
+        fitZoom: undefined,
         loadingFileName: undefined,
         loadingStage: undefined,
         pageViewports: [metadata.initialViewport],
@@ -252,7 +252,7 @@ export function readerReducer(state: ReaderState, action: ReaderAction): ReaderS
         ...state,
         defaults: {
           zoom: action.payload.zoom ?? state.defaults.zoom,
-          fitPageOnOpen: action.payload.fitPageOnOpen ?? state.defaults.fitPageOnOpen,
+          zoomMode: action.payload.zoomMode ?? state.defaults.zoomMode,
           viewMode: action.payload.viewMode ?? state.defaults.viewMode,
         },
         renderRange: state.document
@@ -291,8 +291,7 @@ export function readerReducer(state: ReaderState, action: ReaderAction): ReaderS
         ...state,
         status: "idle",
         document: null,
-        fitWidthZoom: undefined,
-        fitPagePending: false,
+        fitZoom: undefined,
         loadingFileName: undefined,
         loadingStage: undefined,
         pageViewports: [],
@@ -340,12 +339,8 @@ export function readerReducer(state: ReaderState, action: ReaderAction): ReaderS
     case "reader/zoomMeasured": {
       const { generation, kind, zoom } = action.payload;
       if (!state.document || generation !== state.loadGeneration || !Number.isFinite(zoom) || zoom <= 0) return state;
-      if (kind === "fit-width") {
-        if (state.document.viewMode !== "fit-width" || state.fitWidthZoom === zoom) return state;
-        return { ...state, fitWidthZoom: zoom };
-      }
-      if (!state.fitPagePending || !["single", "continuous"].includes(state.document.viewMode)) return state;
-      return { ...state, document: { ...state.document, zoom: clampZoom(zoom) }, fitPagePending: false };
+      if (state.document.zoomMode !== kind || state.fitZoom === clampZoom(zoom)) return state;
+      return { ...state, fitZoom: clampZoom(zoom) };
     }
     case "reader/setZoom": {
       if (!state.document) {
@@ -356,14 +351,13 @@ export function readerReducer(state: ReaderState, action: ReaderAction): ReaderS
       const document: PdfDocumentState = {
         ...state.document,
         zoom: clampZoom(zoom),
-        // 适宽使用连续滚动。显式缩放应保留滚动方式，并退出自动适宽。
-        viewMode: state.document.viewMode === "fit-width" ? "continuous" : state.document.viewMode,
+        zoomMode: "custom",
       };
 
-      return { ...state, document, fitWidthZoom: undefined, fitPagePending: false, renderRange: updateRenderRange(document) };
+      return { ...state, document, fitZoom: undefined, renderRange: updateRenderRange(document) };
     }
     case "reader/setViewMode": {
-      if (!state.document) {
+      if (!state.document || state.document.viewMode === action.payload.viewMode) {
         return state;
       }
 
@@ -374,9 +368,15 @@ export function readerReducer(state: ReaderState, action: ReaderAction): ReaderS
 
       return {
         ...state, document, renderRange: updateRenderRange(document),
-        fitWidthZoom: document.viewMode === "fit-width" ? state.fitWidthZoom : undefined,
-        fitPagePending: document.viewMode === "single" && action.payload.fitPage === true,
+        fitZoom: undefined,
       };
+    }
+    case "reader/setZoomMode": {
+      if (!state.document) return state;
+      const { zoomMode, zoom } = action.payload;
+      const nextZoom = clampZoom(zoom ?? state.document.zoom);
+      if (state.document.zoomMode === zoomMode && state.document.zoom === nextZoom) return state;
+      return { ...state, document: { ...state.document, zoomMode, zoom: nextZoom }, fitZoom: undefined };
     }
     case "reader/setRotation": {
       if (!state.document) {
@@ -413,11 +413,12 @@ export function readerReducer(state: ReaderState, action: ReaderAction): ReaderS
         currentPage: clampPage(session.currentPage, state.document.pageCount),
         zoom: clampZoom(session.zoom),
         viewMode: session.viewMode,
+        zoomMode: session.zoomMode,
         rotation: session.rotation,
       };
 
       return {
-        ...state, document, renderRange: updateRenderRange(document), fitWidthZoom: undefined, fitPagePending: false,
+        ...state, document, renderRange: updateRenderRange(document), fitZoom: undefined,
         positionRequest: session.point && session.currentPage === document.currentPage
           ? { page: document.currentPage, point: session.point }
           : undefined,

@@ -174,7 +174,7 @@ describe("readerReducer ISS-RDR-04（loadStarted / sessionClosed）", () => {
     expect(closed.passwordChallenge).toBeUndefined();
     expect(closed.loadingFileName).toBeUndefined();
     // defaults 保留（下次打开仍用默认 zoom/viewMode）
-    expect(closed.defaults).toEqual({ zoom: 1.5, viewMode: "double", fitPageOnOpen: false });
+    expect(closed.defaults).toEqual({ zoom: 1.5, viewMode: "double", zoomMode: "fit-width" });
   });
 
   test("sessionClosed 也清密码 challenge 与 loading 态（加密 PDF 打开中关闭）", () => {
