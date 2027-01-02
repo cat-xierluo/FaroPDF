@@ -8,12 +8,13 @@ import {
   isOcrProviderCredentialReference,
   isOcrRuntimeReportForSettings,
   ocrRuntimeConfigKey,
+  normalizeOcrModelDownloadPrefix,
   saveOcrProviderConfiguration,
   selectOcrProvider,
 } from "../../../shared/settings/defaults";
 import type { AppSettings } from "../../../shared/settings/types";
 import { createSettingsService } from "../../../shared/settings/service";
-import { createTauriOcrSetupController, type OcrEnvironment } from "../../ocr/service/ocrSetup";
+import { createTauriOcrSetupController, OCR_MODELS_IMPORTED_EVENT, type OcrEnvironment } from "../../ocr/service/ocrSetup";
 import type { SectionProps } from "./types";
 
 interface OcrProviderSectionProps extends SectionProps {
@@ -30,6 +31,10 @@ export function OcrProviderSection({ settings, onChange }: OcrProviderSectionPro
   const savingKeyGuard = useRef(false);
   const [modelDir, setModelDir] = useState<string | undefined>();
   const [pythonPath, setPythonPath] = useState<string | undefined>();
+  const [mirror, setMirror] = useState<string | undefined>();
+  const [localMessage, setLocalMessage] = useState("");
+  const [importing, setImporting] = useState(false);
+  const importGuard = useRef(false);
   const [localReport, setLocalReport] = useState<{ key: string; environment: OcrEnvironment; attempt: number } | null>(null);
   const [localAttempt, setLocalAttempt] = useState(0);
   const desktop = typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
@@ -124,13 +129,47 @@ export function OcrProviderSection({ settings, onChange }: OcrProviderSectionPro
   }
 
   function saveLocalConfiguration() {
+    const prefix = (mirror ?? latest.current.ocrModelDownloadPrefix ?? "").trim();
+    if (prefix && !normalizeOcrModelDownloadPrefix(prefix)) {
+      setLocalMessage("请填写无凭据、查询或片段的 HTTPS 模型下载地址前缀。");
+      return;
+    }
     publish({
       ...latest.current,
       ocrModelDir: (modelDir ?? latest.current.ocrModelDir ?? "").trim() || undefined,
       ocrPythonPath: (pythonPath ?? latest.current.ocrPythonPath ?? "").trim() || undefined,
+      ocrModelDownloadPrefix: prefix || undefined,
     });
     setModelDir(undefined);
     setPythonPath(undefined);
+    setMirror(undefined);
+    setLocalMessage("高级配置已提交保存。");
+  }
+
+  async function importLocalModels() {
+    if (!desktop || importGuard.current || modelDir !== undefined || pythonPath !== undefined || mirror !== undefined) return;
+    importGuard.current = true;
+    setImporting(true);
+    setLocalMessage("");
+    const key = ocrRuntimeConfigKey(latest.current);
+    try {
+      const persisted = await createSettingsService().readSettings();
+      if (ocrRuntimeConfigKey(persisted) !== key || ocrRuntimeConfigKey(latest.current) !== key) {
+        throw new Error("高级配置尚未确认落盘，请重新检查。");
+      }
+      const imported = await createTauriOcrSetupController().importModels();
+      if (typeof imported !== "boolean") throw new Error("模型导入回执无效。");
+      setLocalMessage(imported ? "模型已导入，请核实本机环境；运行库仍需单独安装。" : "已取消模型导入。");
+      if (imported) {
+        setLocalAttempt(attempt => attempt + 1);
+        window.dispatchEvent(new Event(OCR_MODELS_IMPORTED_EVENT));
+      }
+    } catch (error) {
+      setLocalMessage(typeof error === "string" ? error : error instanceof Error ? error.message : "模型导入失败。");
+    } finally {
+      importGuard.current = false;
+      setImporting(false);
+    }
   }
 
   function providerDescription(item: OcrProviderConfig) {
@@ -179,7 +218,17 @@ export function OcrProviderSection({ settings, onChange }: OcrProviderSectionPro
               value={pythonPath ?? settings.ocrPythonPath ?? ""}
               onChange={event => setPythonPath(event.currentTarget.value)} />
           </label>
-          <button type="button" className="settings-action-button" onClick={saveLocalConfiguration}>保存高级配置</button>
+          <label className="settings-field" htmlFor="ocr-model-mirror">
+            <span>模型下载地址前缀</span>
+            <input id="ocr-model-mirror" type="url" autoComplete="off" placeholder="留空：官方 ModelScope 地址"
+              value={mirror ?? settings.ocrModelDownloadPrefix ?? ""}
+              onChange={event => setMirror(event.currentTarget.value)} />
+          </label>
+          <p className="settings-section__hint">仅 HTTPS 文件目录地址；安装时将显示每个模型的完整请求地址。不会自动下载。</p>
+          <button type="button" className="settings-action-button" disabled={importing} onClick={saveLocalConfiguration}>保存高级配置</button>
+          <button type="button" className="settings-action-button" disabled={!desktop || importing || modelDir !== undefined || pythonPath !== undefined || mirror !== undefined} onClick={() => void importLocalModels()}>从本地文件安装</button>
+          <p className="settings-section__hint">保存高级配置后，可从本机选择全部三份 ONNX 模型。不会覆盖已有模型或安装 Python 运行库。</p>
+          {localMessage && <p role="status">{localMessage}</p>}
         </details>
       </section>}
 

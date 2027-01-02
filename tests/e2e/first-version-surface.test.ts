@@ -987,14 +987,16 @@ describe.skipIf(!RUN_SURFACE_GATE)("单文档阅读路径 · 构建产物", () =
     }
   }, 90_000);
 
-  test("设置隐藏未接入项，可重开第五条记录、切换页码和清理列表，不丢失旧设置", async () => {
+  test("设置不含最近文件，欢迎页可重开第五条、移除和清空，不丢失旧设置", async () => {
     const page = await browser!.newPage();
     try {
+      const sample = await PDFDocument.create();
+      sample.addPage([595, 842]).drawText("SYNTHETIC RECENT FILE", { x: 40, y: 740 });
       await page.addInitScript((bytes) => {
-        const recentFiles = Array.from({ length: 5 }, (_, index) => ({
+        const recentFiles = Array.from({ length: 6 }, (_, index) => ({
           name: "sample-" + (index + 1) + ".pdf",
           path: "/fixtures/sample-" + (index + 1) + ".pdf",
-          lastOpenedAt: "2026-06-0" + (5 - index) + "T02:00:00.000Z",
+          lastOpenedAt: "2026-06-0" + (6 - index) + "T02:00:00.000Z",
         }));
         let saved: unknown = { recentFiles, documentAuthor: "Reader", defaultSavePolicy: "ask-each-time" };
         Object.assign(window, {
@@ -1013,24 +1015,33 @@ describe.skipIf(!RUN_SURFACE_GATE)("单文档阅读路径 · 构建产物", () =
           __TAURI_EVENT_PLUGIN_INTERNALS__: { unregisterListener() {} },
           savedSettings: () => saved,
         });
-      }, Array.from(await readFile(REFERENCE_PDF)));
+      }, Array.from(await sample.save()));
       await page.goto(previewUrl);
-      await page.getByTestId("welcome-recent-tile").nth(3).waitFor();
-      expect(await page.getByTestId("welcome-recent-tile").count()).toBe(4);
+      const recent = page.getByTestId("welcome-recent-tile");
+      await recent.nth(4).waitFor();
+      expect(await recent.count()).toBe(5);
+      expect(await recent.nth(4).getAttribute("data-recent-path")).toBe("/fixtures/sample-5.pdf");
+      expect(await recent.filter({ hasText: "sample-6.pdf" }).count()).toBe(0);
+      const recentRemove = page.getByTestId("welcome-recent-remove");
+      await recentRemove.nth(1).click();
+      await recent.filter({ hasText: "sample-6.pdf" }).waitFor();
+      expect(await recent.count()).toBe(5);
+      expect(await recent.filter({ hasText: "sample-2.pdf" }).count()).toBe(0);
       const button = (name: string) => page.getByRole("button", { name, exact: true });
       const settings = button("设置");
       const dialog = page.getByRole("dialog");
       await settings.click();
-      const recent = dialog.locator(".settings-recent__open");
-      await recent.nth(4).waitFor();
+      expect(await dialog.locator(".settings-recent").count()).toBe(0);
+      expect(await dialog.getByText(/最近文件|最近记录|sample-5\.pdf/).count()).toBe(0);
       expect(await dialog.locator("#default-save-policy, #default-save-directory, #default-document-author, #default-pdf-viewer, #pdf-open-mode").count()).toBe(0);
       await page.keyboard.press("Shift+Tab");
-      expect(await dialog.locator(".settings-recent__remove").last().evaluate(el => el === document.activeElement)).toBe(true);
+      expect(await dialog.locator("#page-number-indicator").evaluate(el => el === document.activeElement)).toBe(true);
       await page.keyboard.press("Tab");
       expect(await button("关闭设置").evaluate(el => el === document.activeElement)).toBe(true);
       await dialog.locator("#page-number-indicator").selectOption("page-prefix");
-      await recent.filter({ hasText: "sample-5.pdf" }).click();
+      await button("关闭设置").click();
       await dialog.waitFor({ state: "detached" });
+      await recent.filter({ hasText: "sample-5.pdf" }).click();
       await page.locator(".pdf-text-layer span").first().waitFor();
       expect(await page.getByTestId("document-titlebar").getByTestId("status-bar-file").textContent()).toBe("sample-5.pdf");
       await page.getByTestId("status-bar").getByText("第 1 页", { exact: true }).waitFor();
@@ -1039,15 +1050,17 @@ describe.skipIf(!RUN_SURFACE_GATE)("单文档阅读路径 · 构建产物", () =
       await thumbnails.waitFor();
       await settings.click();
       await dialog.locator("#page-number-indicator").selectOption("current-only");
-      await dialog.locator(".settings-recent__remove").last().click();
-      expect(await recent.count()).toBe(4);
-      await dialog.locator(".settings-recent__clear").click();
-      expect(await recent.count()).toBe(0);
+      expect(await dialog.locator(".settings-recent").count()).toBe(0);
       await page.keyboard.press("Escape");
       await dialog.waitFor({ state: "detached" });
       await thumbnails.waitFor();
       await page.getByTestId("status-bar").getByText("1", { exact: true }).waitFor();
       expect(await settings.evaluate(el => el === document.activeElement)).toBe(true);
+      await button("关闭当前 PDF").click();
+      await recent.first().waitFor();
+      await page.getByTestId("welcome-clear-recent").click();
+      await recent.first().waitFor({ state: "detached" });
+      expect(await page.getByTestId("welcome-dropzone").isVisible()).toBe(true);
       await page.waitForFunction(() => {
         const get = (window as Window & { savedSettings: () => { recentFiles: unknown[] } }).savedSettings;
         return get().recentFiles.length === 0;
@@ -1154,7 +1167,7 @@ describe.skipIf(!RUN_SURFACE_GATE)("单文档阅读路径 · 构建产物", () =
       for (const section of ["常规", "阅读", "OCR 服务", "快捷键", "关于"]) {
         await dialog.getByRole("tab", { name: section, exact: true }).click();
         await dialog.getByRole("tabpanel", { name: section }).locator(".settings-section").waitFor();
-        if (section === "常规") await dialog.locator(".settings-recent__open").waitFor();
+        if (section === "常规") expect(await dialog.locator(".settings-recent").count()).toBe(0);
         if (section === "OCR 服务") {
           await dialog.getByRole("radio", { name: "PaddleOCR" }).check();
           await dialog.getByRole("button", { name: "保存到钥匙串" }).first().waitFor();
@@ -1199,8 +1212,8 @@ describe.skipIf(!RUN_SURFACE_GATE)("单文档阅读路径 · 构建产物", () =
     }
   }, 120_000);
 
-  // ISS-UX-14: bound the panel, verify selection persistence and capture real screenshots.
-  test.each([{ width: 1280, height: 820 }, { width: 960, height: 640 }])("设置内容自适应尺寸与独立滚动 $width×$height", async (viewport) => {
+  // ISS-UX-26: fixed external dimensions, independent content scroll and actual browser geometry.
+  test.each([{ width: 1280, height: 820 }, { width: 960, height: 640 }])("设置外框尺寸固定与独立滚动 $width×$height", async (viewport) => {
     const page = await browser!.newPage({ viewport });
     try {
       await page.addInitScript(() => {
@@ -1229,7 +1242,7 @@ describe.skipIf(!RUN_SURFACE_GATE)("单文档阅读路径 · 构建产物", () =
       const dialog = page.getByRole("dialog");
       const panel = dialog.getByTestId("settings-panel");
       const directory = await mkdtemp(resolve(tmpdir(), "faropdf-settings-layout-"));
-      const heights: Record<string, number> = {};
+      const fixedBounds = { x: (viewport.width - 744) / 2, y: (viewport.height - 600) / 2, width: 744, height: 600 };
       for (const section of ["常规", "阅读", "OCR 服务", "快捷键", "关于"]) {
         await dialog.getByRole("tab", { name: section, exact: true }).click();
         const content = dialog.getByRole("tabpanel", { name: section });
@@ -1239,8 +1252,14 @@ describe.skipIf(!RUN_SURFACE_GATE)("单文档阅读路径 · 构建产物", () =
         const nav = await panel.getByRole("tablist").boundingBox();
         const body = await content.boundingBox();
         expect(bounds).not.toBeNull(); expect(header).not.toBeNull(); expect(nav).not.toBeNull(); expect(body).not.toBeNull();
-        expect(bounds!.width).toBeGreaterThanOrEqual(720); expect(bounds!.width).toBeLessThanOrEqual(760);
-        expect(bounds!.height).toBeLessThanOrEqual(Math.min(720, viewport.height - 32) + 1);
+        expect(bounds).toEqual(fixedBounds);
+        const rect = await panel.evaluate(el => {
+          const { x, y, width, height } = el.getBoundingClientRect();
+          return { x, y, width, height };
+        });
+        expect(rect).toEqual(fixedBounds);
+        expect(await dialog.locator(".settings-recent").count()).toBe(0);
+        expect(await dialog.getByText("example.pdf", { exact: true }).count()).toBe(0);
         expect(bounds!.x).toBeGreaterThanOrEqual(0); expect(bounds!.y).toBeGreaterThanOrEqual(0);
         expect(bounds!.x + bounds!.width).toBeLessThanOrEqual(viewport.width + 1);
         expect(bounds!.y + bounds!.height).toBeLessThanOrEqual(viewport.height + 1);
@@ -1260,7 +1279,6 @@ describe.skipIf(!RUN_SURFACE_GATE)("单文档阅读路径 · 构建产物", () =
         expect(metrics.title).toBe("16px"); expect(metrics.hint).toBe("12px");
         for (const height of metrics.controls) expect(height).toBeCloseTo(34, 0);
         for (const height of metrics.actions) expect(height).toBeGreaterThanOrEqual(34);
-        heights[section] = bounds!.height;
         if (section === "常规" || section === "OCR 服务") {
           const screenshot = resolve(directory, `settings-${section === "常规" ? "general" : "ocr"}-${viewport.width}x${viewport.height}.png`);
           await panel.screenshot({ path: screenshot, animations: "disabled" });
@@ -1290,6 +1308,7 @@ describe.skipIf(!RUN_SURFACE_GATE)("单文档阅读路径 · 构建产物", () =
               expect(rect!.y + rect!.height).toBeLessThanOrEqual(bodyBounds!.y + bodyBounds!.height + 1);
             }
             expect(await content.evaluate(el => el.scrollTop)).toBe(0);
+            expect(await panel.boundingBox()).toEqual(fixedBounds);
             await expect.poll(async () => page.evaluate(async () => {
               const host = (window as unknown as { __TAURI_INTERNALS__: { invoke: (command: string) => Promise<{defaultOcrProviderId: string; ocrProviders: Array<{id: string; enabled: boolean}>}> } }).__TAURI_INTERNALS__;
               const settings = await host.invoke("read_app_settings");
@@ -1309,14 +1328,14 @@ describe.skipIf(!RUN_SURFACE_GATE)("单文档阅读路径 · 构建产物", () =
           const moved = await content.evaluate(el => el.scrollTop);
           expect(moved).toBeGreaterThan(0);
           expect(await panel.locator(".settings-overlay__header").boundingBox()).toEqual(header);
+          expect(await panel.getByRole("tablist").boundingBox()).toEqual(nav);
+          expect(await panel.boundingBox()).toEqual(fixedBounds);
           await page.keyboard.press("Tab");
           expect(await dialog.getByRole("button", { name: "关闭设置" }).evaluate(el => el === document.activeElement)).toBe(true);
         }
       }
-      // A short section should not be a fixed-height shell like the original 720px panel.
-      expect(heights["阅读"]).toBeLessThan(heights["快捷键"]);
-      // Resize the open portal; the app minimum width is unchanged, so don't depend on the outer toolbar at 720px.
-      await page.setViewportSize({ width: 720, height: 640 });
+      // Resize the open portal; preserve the same 16 px margins in both directions.
+      await page.setViewportSize({ width: 720, height: 500 });
       const compact = dialog.getByTestId("settings-panel");
       await compact.locator(".settings-overlay__topnav").waitFor();
       const compactHeader = await compact.locator(".settings-overlay__header").boundingBox();
@@ -1324,6 +1343,13 @@ describe.skipIf(!RUN_SURFACE_GATE)("单文档阅读路径 · 构建产物", () =
       const compactBody = await compact.getByRole("tabpanel").boundingBox();
       expect(compactHeader!.y + compactHeader!.height).toBeLessThanOrEqual(compactNav!.y + 1);
       expect(compactNav!.y + compactNav!.height).toBeLessThanOrEqual(compactBody!.y + 1);
+      const compactBounds = { x: 16, y: 16, width: 688, height: 468 };
+      expect(await compact.boundingBox()).toEqual(compactBounds);
+      for (const section of ["常规", "阅读", "OCR 服务", "快捷键", "关于"]) {
+        await compact.getByRole("tab", { name: section, exact: true }).click();
+        await compact.getByRole("tabpanel", { name: section }).locator(".settings-section").waitFor();
+        expect(await compact.boundingBox()).toEqual(compactBounds);
+      }
       await page.setViewportSize(viewport);
       await compact.locator(".settings-overlay__nav").waitFor();
       await page.keyboard.press("Escape");
@@ -1332,6 +1358,104 @@ describe.skipIf(!RUN_SURFACE_GATE)("单文档阅读路径 · 构建产物", () =
     } finally {
       await page.close();
     }
+  }, 120_000);
+
+  test("ISS-UX-21 目录控件绑定实际读者状态、触发与原有快捷键守卫", async () => {
+    const page = await browser!.newPage({ viewport: { width: 1280, height: 840 } });
+    try {
+      await page.goto(previewUrl);
+      const control = (id: string) => page.locator(`[data-command-id="${id}"]`);
+      const toolbar = page.getByTestId("app-toolbar");
+      const current = (num: number) => page.waitForFunction((n) =>
+        document.querySelector<HTMLInputElement>('input[aria-label="页码"]')?.value === String(n), num);
+      const zoom = (percent: string) => page.waitForFunction((value) =>
+        document.querySelector(".zoom-control")?.textContent === value, percent);
+      const docControls = ["view-summary", "view-add-bookmark", "go-back", "go-forward", "go-previous-page",
+        "go-page-number", "go-next-page", "view-zoom-preset", "view-zoom-in", "view-zoom-out",
+        "view-fit-page", "view-actual-size", "view-mode-select", "view-rotate-counterclockwise",
+        "view-rotate-clockwise"];
+      for (const id of docControls) {
+        const item = toolbar.locator(`[data-command-id="${id}"]`);
+        expect(await item.count(), id).toBe(1);
+        expect(await item.isDisabled(), id).toBe(true);
+      }
+      expect(await control("document-tools").count()).toBe(0);
+      const bytes = await createReadingSample();
+      await page.getByTestId("welcome-file-input").setInputFiles({ name: "catalog-fixture.pdf", mimeType: "application/pdf", buffer: bytes });
+      await page.locator(".pdf-page-link").waitFor();
+      await current(1);
+      expect(await control("go-previous-page").isDisabled()).toBe(true);
+      expect(await control("go-back").isDisabled()).toBe(true);
+      expect(await control("go-forward").isDisabled()).toBe(true);
+      for (const id of docControls.filter(id => !["go-previous-page", "go-back", "go-forward"].includes(id))) {
+        expect(await control(id).isEnabled(), id).toBe(true);
+      }
+      await control("view-mode-select").selectOption("single");
+      await page.waitForFunction(() => document.querySelector(".reader__viewport")?.getAttribute("data-view-mode") === "single");
+      await control("go-next-page").click();
+      await current(2);
+      await control("go-previous-page").click();
+      await current(1);
+      await control("go-page-number").fill("3");
+      await control("go-page-number").press("Enter");
+      await current(3);
+      expect(await control("go-next-page").isDisabled()).toBe(true);
+      expect(await control("go-back").isEnabled()).toBe(true);
+      await control("go-back").click();
+      await current(1);
+      expect(await control("go-forward").isEnabled()).toBe(true);
+      await control("go-forward").click();
+      await current(3);
+      await control("view-add-bookmark").click();
+      await page.getByRole("button", { name: "移除当前页书签" }).waitFor();
+      await control("view-add-bookmark").click();
+      await page.getByRole("button", { name: "添加当前页书签" }).waitFor();
+      await control("view-summary").click();
+      await page.getByTestId("reader-navigation-panel").waitFor();
+      await control("view-summary").click();
+      await page.getByTestId("reader-navigation-panel").waitFor({ state: "hidden" });
+      await control("view-zoom-preset").selectOption("1");
+      await zoom("100%");
+      await control("view-zoom-in").click();
+      await zoom("110%");
+      await control("view-zoom-out").click();
+      await zoom("100%");
+      await control("view-zoom-preset").selectOption("4");
+      await zoom("400%");
+      expect(await control("view-zoom-in").isDisabled()).toBe(true);
+      await control("view-zoom-preset").selectOption("fit-page");
+      expect(await control("view-fit-page").isEnabled()).toBe(true);
+      await page.waitForFunction(() => document.querySelector(".zoom-control")?.textContent !== "400%");
+      await control("view-zoom-preset").selectOption("1");
+      await zoom("100%");
+      await control("view-rotate-clockwise").click();
+      await page.locator('.pdf-page[data-page-number="3"][data-rotation="90"]').waitFor();
+      await control("view-rotate-counterclockwise").click();
+      await page.locator('.pdf-page[data-page-number="3"][data-rotation="0"]').waitFor();
+      await control("document-tools").click();
+      await page.getByRole("button", { name: "扫描与 OCR", exact: false }).waitFor();
+      await page.keyboard.press("Escape");
+      await page.getByRole("button", { name: "扫描与 OCR", exact: false }).waitFor({ state: "hidden" });
+      await page.getByRole("button", { name: "设置", exact: true }).click();
+      await page.getByRole("dialog").waitFor();
+      await page.keyboard.press("Control+Equal");
+      await page.keyboard.press("Alt+ArrowLeft");
+      await page.keyboard.press("Escape");
+      await page.getByRole("dialog").waitFor({ state: "hidden" });
+      await zoom("100%");
+      await current(3);
+      const titlebar = page.getByTestId("document-titlebar");
+      const addTab = titlebar.locator('[data-command-id="file-new-workspace"]');
+      expect(await addTab.isEnabled()).toBe(true);
+      await addTab.click();
+      await page.getByTestId("welcome-dropzone").waitFor();
+      await titlebar.getByRole("tab", { name: "catalog-fixture.pdf" }).click();
+      await current(3);
+      const close = titlebar.getByRole("button", { name: "关闭当前 PDF" });
+      expect(await close.getAttribute("data-command-id")).toBe("file-close-tab");
+      await close.click();
+      await page.getByTestId("welcome-dropzone").waitFor();
+    } finally { await page.close(); }
   }, 120_000);
 
   test("目录与内部链接可返回，旋转缩放后仍对齐，书签重开可用且不串卷", async () => {

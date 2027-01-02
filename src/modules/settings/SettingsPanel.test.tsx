@@ -85,6 +85,23 @@ describe("SettingsPanel", () => {
     unmount();
   });
 
+  test("all categories retain one panel and never expose recent-file entries", async () => {
+    const user = userEvent.setup();
+    const settings = { ...createDefaultAppSettings(), recentFiles: [{ path: "/fixtures/recent.pdf", name: "unique-recent-fixture.pdf", lastOpenedAt: "2026-06-01" }] };
+    const { unmount } = renderPanel({ settings });
+    const panel = screen.getByTestId("settings-panel");
+    for (const name of ["常规", "阅读", "OCR 服务", "快捷键", "关于"]) {
+      await user.click(screen.getByRole("tab", { name }));
+      expect(screen.getByTestId("settings-panel")).toBe(panel);
+      const category = screen.getByRole("tabpanel", { name });
+      await waitFor(() => expect(category.querySelector(".settings-section")).not.toBeNull());
+      expect(within(category).queryByText("unique-recent-fixture.pdf")).not.toBeInTheDocument();
+      expect(within(category).queryByRole("region", { name: "最近文件" })).not.toBeInTheDocument();
+      expect(category.querySelector(".settings-recent")).toBeNull();
+    }
+    unmount();
+  });
+
   test("close button calls onClose", async () => {
     const user = userEvent.setup();
     const { onClose, unmount } = renderPanel();

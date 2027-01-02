@@ -1,3 +1,4 @@
+import { beginOpenPerf, putOpenPerf } from "./openPerformance";
 import { invoke } from "@tauri-apps/api/core";
 import { open } from "@tauri-apps/plugin-dialog";
 
@@ -13,13 +14,18 @@ interface NativePdfFileResponse {
   path: string;
 }
 
-export async function readPdfFileFromPath(path: string): Promise<NativePdfFile> {
-  const result = await invoke<NativePdfFileResponse>("read_pdf_file_from_path", { path });
-  return {
-    bytes: new Uint8Array(result.bytes),
-    name: result.name,
-    path: result.path,
-  };
+export async function readPdfFileFromPath(path: string, trace = beginOpenPerf("native")): Promise<NativePdfFile> {
+  try {
+    const result = await invoke<NativePdfFileResponse>("read_pdf_file_from_path", { path });
+    trace?.mark("source-return");
+    const file = { bytes: new Uint8Array(result.bytes), name: result.name, path: result.path };
+    trace?.mark("typed-array");
+    putOpenPerf(file, trace);
+    return file;
+  } catch (error) {
+    trace?.dispose();
+    throw error;
+  }
 }
 
 export function openNativePdfFileDialog(): Promise<string | null>;

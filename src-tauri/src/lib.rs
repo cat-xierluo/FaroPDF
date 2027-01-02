@@ -6,7 +6,7 @@ use std::{
     net::IpAddr,
     path::{Path, PathBuf},
     sync::Mutex,
-    time::{SystemTime, UNIX_EPOCH},
+    time::{Instant, SystemTime, UNIX_EPOCH},
 };
 use tauri::menu::{MenuBuilder, MenuItem, SubmenuBuilder};
 use tauri::{AppHandle, Emitter, Manager, State, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
@@ -17,6 +17,8 @@ mod ocr_credentials;
 mod ocr_dispatch;
 mod native_menu;
 mod ocr_process;
+#[cfg(test)]
+mod ocr_probe;
 mod ocr_queue;
 mod ocr_runtime;
 mod ocr_setup;
@@ -30,7 +32,7 @@ mod error;
 use ocr_credentials::{read_keychain_secret, resolve_credential_reference, CredentialResolution};
 use ocr_dispatch::{dispatch_ocr_staged, OcrDispatchBackend, OcrDispatchError, OcrDispatchRequest};
 use ocr_runtime::resolve_runtime;
-use ocr_setup::{ocr_setup_cancel, ocr_setup_poll, ocr_setup_start, ocr_setup_status, OcrSetupState};
+use ocr_setup::{ocr_setup_cancel, ocr_setup_import_models, ocr_setup_poll, ocr_setup_start, ocr_setup_status, OcrSetupState};
 #[cfg(test)]
 use ocr_dispatch::dispatch_ocr;
 use ocr_queue::{
@@ -61,11 +63,43 @@ struct FileDropPayload {
     paths: Vec<String>,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug)]
 struct NativePdfFileResponse {
     bytes: Vec<u8>,
     name: String,
     path: String,
+    read_elapsed: Option<std::time::Duration>,
+}
+
+// Same compact JSON body as Tauri 2.11.2's blanket Serialize -> IpcResponse.
+// Measure the actual string returned to IPC once, not a second serialization.
+impl tauri::ipc::IpcResponse for NativePdfFileResponse {
+    fn body(self) -> tauri::Result<tauri::ipc::InvokeResponseBody> {
+        #[derive(Serialize)]
+        struct Payload<'a> {
+            bytes: &'a [u8],
+            name: &'a str,
+            path: &'a str,
+        }
+        let started = self.read_elapsed.map(|_| Instant::now());
+        let json = serde_json::to_string(&Payload {
+            bytes: &self.bytes,
+            name: &self.name,
+            path: &self.path,
+        })?;
+        if let (Some(read_elapsed), Some(started)) = (self.read_elapsed, started) {
+            // Only an explicit diagnostic session enables this. No names, paths,
+            // bytes, request identity or document contents reach stderr.
+            eprintln!(
+                r#"[FaroPDF] reader-open-perf-rust {{"readMs":{:.3},"serializeMs":{:.3},"sourceBytes":{},"ipcJsonBytes":{}}}"#,
+                read_elapsed.as_secs_f64() * 1000.0,
+                started.elapsed().as_secs_f64() * 1000.0,
+                self.bytes.len(),
+                json.len(),
+            );
+        }
+        Ok(json.into())
+    }
 }
 
 /// Create an independent FaroPDF window with its own tabs and reading state.
@@ -143,9 +177,11 @@ fn read_pdf_file_from_path(path: String) -> Result<NativePdfFileResponse, AppErr
     //（NotFound→FileNotFound，PermissionDenied→PermissionDenied，其他→IoError），
     // 替换原来 map_err(|_| ...) 把所有 IO 错误混为「无法读取」的混淆。
     // 路径脱敏进 context，不泄露完整路径给前端。
+    let read_started = (env::var_os("FAROPDF_OPEN_PERF").as_deref() == Some(std::ffi::OsStr::new("1"))).then(Instant::now);
     let bytes = fs::read(&input_path).map_err(|e| {
         AppError::from(e).with_context("path", redact_path_for_error(&input_path))
     })?;
+    let read_elapsed = read_started.map(|started| started.elapsed());
     let name = input_path
         .file_name()
         .and_then(|name| name.to_str())
@@ -162,11 +198,14 @@ fn read_pdf_file_from_path(path: String) -> Result<NativePdfFileResponse, AppErr
         bytes,
         name,
         path: resolved_path,
+        read_elapsed,
     })
 }
 
 #[tauri::command]
 fn write_app_settings(app_handle: AppHandle, webview: WebviewWindow, settings: Value) -> Result<Value, String> {
+    // Validate before persisting; an invalid custom mirror must not silently become the official source.
+    ocr_setup::checked_model_download_prefix(settings.get("ocrModelDownloadPrefix"))?;
     let sanitized_settings = sanitize_settings_value(settings);
     let settings_path = settings_file_path(&app_handle)?;
     let settings_dir = settings_path
@@ -1076,6 +1115,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             set_native_menu_availability,
             ocr_setup_status,
+            ocr_setup_import_models,
             ocr_setup_start,
             ocr_setup_poll,
             ocr_setup_cancel,
@@ -1143,6 +1183,9 @@ fn sanitize_settings_object(map: Map<String, Value>) -> Map<String, Value> {
         .map(|(key, value)| {
             let sanitized_value = if key == "apiKeyRef" {
                 sanitize_api_key_ref_value(value)
+            } else if key == "ocrModelDownloadPrefix" && ocr_setup::checked_model_download_prefix(Some(&value)).is_err() {
+                // Corrupt/malformed legacy preferences remain blocked without exposing embedded credentials.
+                Value::String("[invalid]".to_string())
             } else if is_sensitive_key(&key) {
                 Value::String("[redacted]".to_string())
             } else {
@@ -3095,6 +3138,33 @@ mod read_pdf_file_command_tests {
     //! PermissionDenied 的纯文件系统单测在跨平台 CI 上 flaky（chmod 行为差异），
     //! 其映射正确性由 error.rs 的 from_io_error_maps_kind 保证，这里聚焦 command 层。
     use super::*;
+
+    #[test]
+    fn diagnostic_response_keeps_exact_previous_json_body() {
+        use tauri::ipc::{InvokeResponseBody, IpcResponse};
+        #[derive(Serialize)]
+        struct Previous {
+            bytes: Vec<u8>,
+            name: String,
+            path: String,
+        }
+        let before = Previous {
+            bytes: vec![0, 9, 10, 99, 100, 255],
+            name: "合成\"样本.pdf".into(),
+            path: "/synthetic/合成\"样本.pdf".into(),
+        };
+        let expected = serde_json::to_string(&before).unwrap();
+        let response = NativePdfFileResponse {
+            bytes: before.bytes,
+            name: before.name,
+            path: before.path,
+            read_elapsed: None,
+        };
+        match response.body().unwrap() {
+            InvokeResponseBody::Json(actual) => assert_eq!(actual, expected),
+            InvokeResponseBody::Raw(_) => panic!("must retain JSON IPC"),
+        }
+    }
 
     #[test]
     fn empty_path_returns_invalid_input() {

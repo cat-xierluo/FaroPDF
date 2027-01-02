@@ -64,3 +64,56 @@ describe("OCR 默认意图与可执行状态", () => {
     expect(saveOcrProviderConfiguration(pending, "paddleocr", { ...patch, endpoint: "http://fixture.example.test" }).ocrProviders.find(p => p.id === "paddleocr")?.enabled).toBe(false);
   });
 });
+
+describe("OCR 本地部署迁移仅记录元数据（ISS-UX-28 阶段一）", () => {
+  test("默认云端、RapidOCR 与原始默认选择不变", () => {
+    const defaults = createDefaultAppSettings();
+    expect(defaults.defaultOcrProviderId).toBe("rapidocr");
+    expect(defaults.ocrProviders.find(p => p.id === "rapidocr")).toMatchObject({ enabled: true, requiresNetworkConsent: false });
+    for (const id of ["paddleocr", "mineru"]) {
+      expect(defaults.ocrProviders.find(p => p.id === id)).toMatchObject({ deployment: "cloud", enabled: false, requiresNetworkConsent: true });
+    }
+  });
+
+  test("旧规范回环仅推断本地元数据，保持地址/凭据/禁用与上传确认", () => {
+    const settings = normalizeAppSettings({ defaultOcrProviderId: "mineru", ocrProviders: [
+      { id: "mineru", endpoint: "http://127.0.0.1:8888/api/", apiKeyRef: "env:FIXTURE_OCR", enabled: false },
+    ] });
+    expect(settings.defaultOcrProviderId).toBe("mineru");
+    expect(settings.ocrProviders.find(p => p.id === "mineru")).toMatchObject({
+      deployment: "local", endpoint: "http://127.0.0.1:8888/api/", apiKeyRef: "env:FIXTURE_OCR", enabled: false, requiresNetworkConsent: true,
+    });
+    expect(JSON.stringify(normalizeAppSettings(settings))).toBe(JSON.stringify(settings));
+  });
+
+  test("明确云端不迁移；不合法本地意图或旧无同意标记不自动激活", () => {
+    const settings = normalizeAppSettings({ ocrProviders: [
+      { id: "paddleocr", deployment: "local", endpoint: "https://fixture.example.test", enabled: true, requiresNetworkConsent: false },
+      { id: "mineru", deployment: "cloud", endpoint: "http://127.0.0.1:8888", enabled: false },
+    ] });
+    expect(settings.ocrProviders.find(p => p.id === "paddleocr")).toMatchObject({ deployment: "cloud", enabled: false, requiresNetworkConsent: true });
+    expect(settings.ocrProviders.find(p => p.id === "mineru")).toMatchObject({ deployment: "cloud", enabled: false, requiresNetworkConsent: true });
+  });
+
+  test("编辑已迁移本地配置至 HTTPS 时不保留过时本地标签或移除确认", () => {
+    const initial = normalizeAppSettings({ defaultOcrProviderId: "mineru", ocrProviders: [
+      { id: "mineru", endpoint: "http://127.0.0.1:8888", enabled: false },
+    ] });
+    const next = saveOcrProviderConfiguration(initial, "mineru", { endpoint: "https://fixture.example.test/api", apiKeyRef: "env:FIXTURE_OCR" });
+    expect(next.ocrProviders.find(p => p.id === "mineru")).toMatchObject({ deployment: "cloud", requiresNetworkConsent: true, enabled: true });
+  });
+});
+
+test("旧设置无镜像字段，明确合法前缀往返且非法值不落盘", async () => {
+  expect(normalizeAppSettings({}).ocrModelDownloadPrefix).toBeUndefined();
+  const service = createSettingsService(createMemorySettingsBackend());
+  const initial = { ...createDefaultAppSettings(), ocrModelDownloadPrefix: "https://mirror.example.test/models" };
+  await service.updateSettings(initial);
+  expect((await service.readSettings()).ocrModelDownloadPrefix).toBe(initial.ocrModelDownloadPrefix);
+  for (const prefix of ["http://mirror.example.test", "https://fixture:secret@mirror.example.test", "https://@mirror.example.test", "https://mirror.example.test/?token=fixture", "https://mirror.example.test/#part"]) {
+    await expect(service.updateSettings({ ...initial, ocrModelDownloadPrefix: prefix })).rejects.toThrow("模型下载地址前缀");
+    expect((await service.readSettings()).ocrModelDownloadPrefix).toBe(initial.ocrModelDownloadPrefix);
+  }
+  await service.updateSettings({ ...initial, ocrModelDownloadPrefix: undefined });
+  expect((await service.readSettings()).ocrModelDownloadPrefix).toBeUndefined();
+});

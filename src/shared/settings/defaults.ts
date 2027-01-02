@@ -1,5 +1,5 @@
 import type { OcrProviderConfig, OcrProviderType } from "../ocr/types";
-import { isAllowedOcrEndpoint, isCredentialReference, isMaskedSecret, isSafeApiKeyRef } from "../ocr/providerSecurity";
+import { inferOcrServiceDeployment, isAllowedOcrEndpoint, isCredentialReference, isMaskedSecret, isSafeApiKeyRef } from "../ocr/providerSecurity";
 import type { PdfViewMode, ZoomMode } from "../pdf/types";
 import type {
   AppSettings,
@@ -59,6 +59,7 @@ function createDefaultOcrProviders(): OcrProviderConfig[] {
       id: "paddleocr",
       type: "paddleocr",
       displayName: "PaddleOCR",
+      deployment: "cloud",
       endpoint: "",
       apiKeyRef: "",
       enabled: false,
@@ -68,6 +69,7 @@ function createDefaultOcrProviders(): OcrProviderConfig[] {
       id: "mineru",
       type: "mineru",
       displayName: "MinerU",
+      deployment: "cloud",
       endpoint: "https://mineru.net/api/v4",
       apiKeyRef: "",
       enabled: false,
@@ -129,6 +131,7 @@ export function sanitizeApiKeyRefForStorage(apiKeyRef: string | undefined): stri
 export function exportSafeAppSettings(settings: AppSettings): AppSettings {
   return {
     ...settings,
+    ocrModelDownloadPrefix: normalizeOcrModelDownloadPrefix(settings.ocrModelDownloadPrefix),
     recentFiles: settings.recentFiles.map((file) => ({ ...file })),
     ocrProviders: settings.ocrProviders.map((provider) => ({
       ...provider,
@@ -146,11 +149,25 @@ export function sanitizeAppSettingsForStorage(settings: AppSettings): AppSetting
     defaultZoom: settings.defaultZoom,
     defaultZoomMode: settings.defaultZoomMode,
     defaultViewMode: settings.defaultViewMode,
+    ocrModelDownloadPrefix: settings.ocrModelDownloadPrefix?.trim() || undefined,
     ocrProviders: normalized.ocrProviders.map((provider) => ({
       ...provider,
       apiKeyRef: sanitizeApiKeyRefForStorage(provider.apiKeyRef),
     })),
   };
+}
+
+/** Valid mirrors are explicit HTTPS directory prefixes, without userinfo, query or fragment. */
+export function normalizeOcrModelDownloadPrefix(value: unknown): string | undefined {
+  if (typeof value !== "string") return undefined;
+  const prefix = value.trim();
+  const authority = prefix.slice(8).split(/[/?#]/)[0];
+  if (!prefix.startsWith("https://") || /[\\\s]/.test(prefix) || !authority || authority.includes("@")) return undefined;
+  try {
+    const url = new URL(prefix);
+    if (url.protocol !== "https:" || !url.hostname || url.username || url.password || prefix.includes("?") || prefix.includes("#")) return undefined;
+    return prefix;
+  } catch { return undefined; }
 }
 
 export function normalizeAppSettings(input: unknown): AppSettings {
@@ -185,6 +202,7 @@ export function normalizeAppSettings(input: unknown): AppSettings {
       defaults.ocrProviders.some(provider => provider.id === input.defaultOcrProviderId)
         ? input.defaultOcrProviderId
         : defaults.defaultOcrProviderId,
+    ocrModelDownloadPrefix: normalizeOcrModelDownloadPrefix(input.ocrModelDownloadPrefix),
     ocrModelDir: typeof input.ocrModelDir === "string" && input.ocrModelDir.trim() ? input.ocrModelDir : undefined,
     ocrPythonPath: typeof input.ocrPythonPath === "string" && input.ocrPythonPath.trim() ? input.ocrPythonPath : undefined,
     ocrProviders: normalizeOcrProviders(input.ocrProviders),
@@ -215,6 +233,10 @@ export function normalizeAppSettings(input: unknown): AppSettings {
 
 export function validateAppSettings(settings: AppSettings): SettingsValidationResult {
   const errors: string[] = [];
+
+  if (settings.ocrModelDownloadPrefix && !normalizeOcrModelDownloadPrefix(settings.ocrModelDownloadPrefix)) {
+    errors.push("模型下载地址前缀必须为无凭据的 HTTPS 地址。");
+  }
 
   if (!isValidDefaultZoom(settings.defaultZoom)) {
     errors.push(`默认缩放必须在 ${MIN_DEFAULT_ZOOM} 到 ${MAX_DEFAULT_ZOOM} 之间。`);
@@ -293,17 +315,18 @@ function sanitizeApiKeyRefForDisplay(apiKeyRef: string | undefined): string | un
 }
 
 /** OCR 状态由宿主读取持久化路径；前端需核对请求前后读回及明确指定路径。 */
-export function ocrRuntimeConfigKey(settings: Pick<AppSettings, "ocrModelDir" | "ocrPythonPath">): string {
-  return JSON.stringify([settings.ocrModelDir?.trim() ?? "", settings.ocrPythonPath?.trim() ?? ""]);
+export function ocrRuntimeConfigKey(settings: Pick<AppSettings, "ocrModelDir" | "ocrPythonPath" | "ocrModelDownloadPrefix">): string {
+  return JSON.stringify([settings.ocrModelDir?.trim() ?? "", settings.ocrPythonPath?.trim() ?? "", settings.ocrModelDownloadPrefix?.trim() ?? ""]);
 }
 
 export function isOcrRuntimeReportForSettings(
-  settings: Pick<AppSettings, "ocrModelDir" | "ocrPythonPath">,
-  report: { model_dir: string; python: string | null },
+  settings: Pick<AppSettings, "ocrModelDir" | "ocrPythonPath" | "ocrModelDownloadPrefix">,
+  report: { model_dir: string; python: string | null; model_download_prefix?: string | null },
 ): boolean {
   const model = settings.ocrModelDir?.trim();
   const python = settings.ocrPythonPath?.trim();
-  return (!model || report.model_dir === model) && (!python || report.python === python);
+  return (!model || report.model_dir === model) && (!python || report.python === python)
+    && (settings.ocrModelDownloadPrefix?.trim() ?? "") === (report.model_download_prefix ?? "");
 }
 
 /** 保存的默认意图独立于可执行状态；不存在的旧标识只回到内置本机项。 */
@@ -350,7 +373,7 @@ export function saveOcrProviderConfiguration(
     ...settings,
     ocrProviders: settings.ocrProviders.map(provider => {
       if (provider.id !== providerId || !networkProviderTypes.has(provider.type)) return provider;
-      const next = { ...provider, ...patch };
+      const next = { ...provider, ...patch, deployment: inferOcrServiceDeployment(patch.endpoint, provider.deployment), requiresNetworkConsent: true };
       next.enabled = settings.defaultOcrProviderId === providerId && hasOcrProviderConfiguration(next);
       return next;
     }),
@@ -369,12 +392,19 @@ function normalizeOcrProviders(input: unknown): OcrProviderConfig[] {
       return defaultProvider;
     }
 
+    const endpoint = typeof incoming.endpoint === "string" ? incoming.endpoint : defaultProvider.endpoint;
+    const network = networkProviderTypes.has(defaultProvider.type);
+    const deployment = network ? inferOcrServiceDeployment(endpoint, incoming.deployment) : undefined;
+    const invalidLocalIntent = network && incoming.deployment === "local" && deployment !== "local";
+    const invalidNetworkConsent = network && incoming.requiresNetworkConsent === false;
     return {
       ...defaultProvider,
-      endpoint: typeof incoming.endpoint === "string" ? incoming.endpoint : defaultProvider.endpoint,
+      ...(network ? { deployment } : {}),
+      endpoint,
       apiKeyRef: typeof incoming.apiKeyRef === "string" ? incoming.apiKeyRef : defaultProvider.apiKeyRef,
-      enabled: typeof incoming.enabled === "boolean" ? incoming.enabled : defaultProvider.enabled,
-      requiresNetworkConsent:
+      enabled: !invalidLocalIntent && !invalidNetworkConsent && (typeof incoming.enabled === "boolean" ? incoming.enabled : defaultProvider.enabled),
+      // Deployment metadata never waives existing cloud/loopback upload confirmation.
+      requiresNetworkConsent: network ? true :
         typeof incoming.requiresNetworkConsent === "boolean"
           ? incoming.requiresNetworkConsent
           : defaultProvider.requiresNetworkConsent,

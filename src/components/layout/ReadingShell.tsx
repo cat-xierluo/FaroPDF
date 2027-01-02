@@ -299,7 +299,7 @@ function ReadingSession({
         }}/>}
       <Toolbar
         activeMode="read"
-        documentTools={<ReviewModes workflow={workflow} onWorkflow={chooseWorkflow} blocked={workflowBusy}/>}
+        documentTools={<ReviewModes hasDocument={!!document} workflow={workflow} onWorkflow={chooseWorkflow} blocked={workflowBusy}/>}
         onNewWorkspace={tabs ? () => { if (review.guardDraft()) tabs.add(); } : undefined}
         fileField={fileField}
         onChooseFile={chooseFile}

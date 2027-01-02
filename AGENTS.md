@@ -86,6 +86,12 @@ FaroPDF 是一个独立 PDF 阅读器，面向律师日常阅读卷宗、证据�
 
 本地 Agent 优先继续自己的任务，等云端 PR 出现后统一复核、解决冲突并做原生验收。任何 Agent 不擅自强推、覆盖活跃工作树、关闭未验任务、删除分支、合并主线或发版；合并与发布按项目规则与用户明确授权执行。
 
+**Issue 与 PR 的生命周期必须同步**（2027-01-02 用户指示）：
+- 合并某个 PR 后，本地 Agent 必须**立即**处理其关联 issue：交付物已完整进入 main 的，关闭 issue；只剩真机/真实凭据才能验证的部分，登记到 `docs/TASKS.md` 对应任务卡的 NOT_VERIFIED，由用户回填，**不再作为云端待办**。
+- 一个 issue 分阶段交付时，阶段一的 PR 合并后要在 issue 评论写明「阶段一已完成、阶段二另开 issue」，防止云端在同一 issue 下重复提交 PR。
+- 开放的 issue 列表就是云端的可领取清单；任何已无云端工作可做的 issue 都不应保持开放。
+- 校验命令：`gh issue list --state open` 逐个核对关联 PR 状态；`gh pr list --state all --search "<issue号> in:body"` 可反查。
+
 ## UI 与多 Agent 协作门禁
 
 UI 改动遵循通用纪律：功能任务以 `behavior-complete` 为完成线，未实现入口必须 fail-closed（明确禁用而非静默无响应）。全局布局、共享状态、`src/App.tsx`、`AppShell`、全局样式和共享契约始终只允许一个 owner，避免多 worker 并发改同一文件。

@@ -1,6 +1,6 @@
 export type AppCommandLayer = "primary" | "secondary" | "tertiary";
 
-export type AppCommandEntryPoint = "toolbar" | "context-toolbar" | "more-menu" | "native-menu" | "panel";
+export type AppCommandEntryPoint = "toolbar" | "titlebar" | "context-toolbar" | "more-menu" | "native-menu" | "panel";
 
 export type AppCommandGroup =
   | "file"
@@ -91,6 +91,14 @@ export type AppCommandId =
   | "go-history-4"
   | "go-history-5"
   | "go-back"
+  | "go-forward"
+  | "go-page-number"
+  | "view-zoom-preset"
+  | "view-mode-select"
+  | "view-rotate-counterclockwise"
+  | "view-rotate-clockwise"
+  | "document-tools"
+  | "file-close-tab"
   | "settings-open"
   | "mode-annotate"
   | "mode-export"
@@ -115,6 +123,21 @@ export type AppCommandId =
   | "document-properties"
   | "help-about";
 
+/** 当前可见控件所需的最小状态；不依赖 React、Reader 或原生命令桥。 */
+export interface AppCommandControlState {
+  hasDocument: boolean;
+  currentPage?: number;
+  pageCount?: number;
+  zoom?: number;
+  canGoBack?: boolean;
+  canGoForward?: boolean;
+  canBookmark?: boolean;
+  canAddTab?: boolean;
+  canCloseTab?: boolean;
+  canOpenTools?: boolean;
+  busy?: boolean;
+}
+
 export interface AppCommandDefinition {
   id: AppCommandId;
   label: string;
@@ -123,6 +146,12 @@ export interface AppCommandDefinition {
   group: AppCommandGroup;
   entryPoints: ReadonlyArray<AppCommandEntryPoint>;
   requiresDocument: boolean;
+  /** 生产控件的真实可用条件；不代替已有工作流、原生菜单或快捷键执行守卫。 */
+  enabled?: (state: AppCommandControlState) => boolean;
+  controlLabel?: string;
+  enableLabel?: string;
+  /** 仅登记现有快捷键，不注册 accelerator 或新的按键监听。 */
+  shortcut?: string;
   targetMode?: AppCommandTargetMode;
   targetUtilityPanel?: AppCommandTargetUtilityPanel;
   feedback?: string;
@@ -166,12 +195,108 @@ export function pdfEditCommandId(
 
 export const APP_COMMANDS: AppCommandDefinition[] = [
   {
+    id: "go-forward",
+    label: "前进到下一处",
+    layer: "primary",
+    group: "view",
+    entryPoints: ["toolbar"],
+    requiresDocument: true,
+    controlLabel: "前进到下一处",
+    enabled: (state) => state.hasDocument && state.canGoForward === true,
+    enableLabel: "需要已打开文档且有前进历史",
+    shortcut: "Alt+→",
+  },
+  {
+    id: "go-page-number",
+    label: "页码",
+    layer: "primary",
+    group: "view",
+    entryPoints: ["toolbar"],
+    requiresDocument: true,
+    controlLabel: "页码",
+    enabled: (state) => state.hasDocument,
+    enableLabel: "需要已打开文档",
+    shortcut: "⌘L",
+  },
+  {
+    id: "view-zoom-preset",
+    label: "缩放预设",
+    layer: "primary",
+    group: "view",
+    entryPoints: ["toolbar"],
+    requiresDocument: true,
+    controlLabel: "缩放预设",
+    enabled: (state) => state.hasDocument,
+    enableLabel: "需要已打开文档",
+  },
+  {
+    id: "view-mode-select",
+    label: "视图模式",
+    layer: "primary",
+    group: "view",
+    entryPoints: ["toolbar"],
+    requiresDocument: true,
+    controlLabel: "视图模式",
+    enabled: (state) => state.hasDocument,
+    enableLabel: "需要已打开文档",
+  },
+  {
+    id: "view-rotate-counterclockwise",
+    label: "逆时针旋转",
+    layer: "primary",
+    group: "view",
+    entryPoints: ["toolbar"],
+    requiresDocument: true,
+    controlLabel: "逆时针旋转",
+    enabled: (state) => state.hasDocument,
+    enableLabel: "需要已打开文档",
+  },
+  {
+    id: "view-rotate-clockwise",
+    label: "顺时针旋转",
+    layer: "primary",
+    group: "view",
+    entryPoints: ["toolbar"],
+    requiresDocument: true,
+    controlLabel: "顺时针旋转",
+    enabled: (state) => state.hasDocument,
+    enableLabel: "需要已打开文档",
+  },
+  {
+    id: "document-tools",
+    label: "更多文档工具",
+    layer: "primary",
+    group: "view",
+    entryPoints: ["toolbar"],
+    requiresDocument: true,
+    controlLabel: "更多文档工具",
+    enabled: (state) => state.hasDocument && state.canOpenTools === true,
+    enableLabel: "需要已打开文档且有工作流入口",
+  },
+  {
+    id: "file-close-tab",
+    label: "关闭当前 PDF",
+    layer: "primary",
+    group: "file",
+    entryPoints: ["titlebar"],
+    requiresDocument: false,
+    controlLabel: "关闭当前 PDF",
+    enabled: (state) => state.canCloseTab === true && !state.busy,
+    enableLabel: "需要可关闭标签页且非忙碌（含空白或加载中标签）",
+    shortcut: "⌘W",
+  },
+
+  {
     id: "file-new-workspace",
     label: "新建空白工作区",
     layer: "primary",
     group: "file",
-    entryPoints: ["native-menu"],
+    entryPoints: ["native-menu", "toolbar", "titlebar"],
     requiresDocument: false,
+    controlLabel: "新建标签页 / 空白工作区",
+    enabled: (state) => state.canAddTab === true && !state.busy,
+    enableLabel: "需要标签页接口且非忙碌",
+    shortcut: "⌘T",
   },
   {
     id: "file-open",
@@ -195,10 +320,13 @@ export const APP_COMMANDS: AppCommandDefinition[] = [
     label: "文档摘要",
     layer: "primary",
     group: "view",
-    entryPoints: ["toolbar", "native-menu"],
+    entryPoints: ["toolbar"],
     requiresDocument: false,
     targetMode: "read",
     targetUtilityPanel: "summary",
+    controlLabel: "缩略图与大纲",
+    enabled: (state) => state.hasDocument,
+    enableLabel: "需要已打开文档",
   },
   {
     id: "view-pages",
@@ -226,37 +354,53 @@ export const APP_COMMANDS: AppCommandDefinition[] = [
     id: "view-zoom-in",
     label: "放大",
     description: "按 0.1 步进放大阅读区缩放。",
-    layer: "tertiary",
+    layer: "primary",
     group: "view",
-    entryPoints: ["native-menu"],
+    entryPoints: ["toolbar"],
     requiresDocument: true,
+    controlLabel: "放大",
+    enabled: (state) => state.hasDocument && state.zoom !== undefined && state.zoom < 4,
+    enableLabel: "需要已打开文档且未到上限",
+    shortcut: "⌘+",
   },
   {
     id: "view-zoom-out",
     label: "缩小",
     description: "按 0.1 步进缩小阅读区缩放。",
-    layer: "tertiary",
+    layer: "primary",
     group: "view",
-    entryPoints: ["native-menu"],
+    entryPoints: ["toolbar"],
     requiresDocument: true,
+    controlLabel: "缩小",
+    enabled: (state) => state.hasDocument && state.zoom !== undefined && state.zoom > 0.25,
+    enableLabel: "需要已打开文档且未到下限",
+    shortcut: "⌘−",
   },
   {
     id: "view-actual-size",
     label: "实际大小",
     description: "把阅读区缩放重置为 100%。",
-    layer: "tertiary",
+    layer: "primary",
     group: "view",
-    entryPoints: ["native-menu"],
+    entryPoints: ["toolbar"],
     requiresDocument: true,
+    controlLabel: "实际大小",
+    enabled: (state) => state.hasDocument,
+    enableLabel: "需要已打开文档",
+    shortcut: "⌘0",
   },
   {
     id: "view-fit-page",
     label: "适合页面",
     description: "应用 fit-page 缩放预设，整页匹配阅读区。",
-    layer: "tertiary",
+    layer: "primary",
     group: "view",
-    entryPoints: ["native-menu"],
+    entryPoints: ["toolbar"],
     requiresDocument: true,
+    controlLabel: "适合整页",
+    enabled: (state) => state.hasDocument,
+    enableLabel: "需要已打开文档",
+    shortcut: "⌘9",
   },
   {
     id: "view-zoom-tool",
@@ -310,10 +454,14 @@ export const APP_COMMANDS: AppCommandDefinition[] = [
     id: "view-add-bookmark",
     label: "添加书签",
     description: "为当前页添加个人页面书签，并保存到按文档隔离的 sidecar。",
-    layer: "tertiary",
+    layer: "primary",
     group: "view",
-    entryPoints: ["native-menu"],
+    entryPoints: ["toolbar"],
     requiresDocument: true,
+    controlLabel: "添加或移除当前页书签",
+    enabled: (state) => state.hasDocument && state.canBookmark === true,
+    enableLabel: "需要已打开文档且可使用本机书签",
+    shortcut: "⌘D",
   },
   // ISS-NEW-D 阶段 1（2026-06-22）：批注菜单 8 工具 + 形状 submenu 6 形状。
   // 全部 tertiary / native-menu / annotation group，与 macOS 批注 SubmenuBuilder 一一对应。
@@ -685,19 +833,27 @@ export const APP_COMMANDS: AppCommandDefinition[] = [
     id: "go-previous-page",
     label: "上一页",
     description: "跳到当前页的上一页。",
-    layer: "tertiary",
+    layer: "primary",
     group: "view",
-    entryPoints: ["native-menu"],
+    entryPoints: ["toolbar"],
     requiresDocument: true,
+    controlLabel: "上一页",
+    enabled: (state) => state.hasDocument && state.currentPage !== undefined && state.currentPage > 1,
+    enableLabel: "需要已打开文档且不在首页",
+    shortcut: "↑ / ←",
   },
   {
     id: "go-next-page",
     label: "下一页",
     description: "跳到当前页的下一页。",
-    layer: "tertiary",
+    layer: "primary",
     group: "view",
-    entryPoints: ["native-menu"],
+    entryPoints: ["toolbar"],
     requiresDocument: true,
+    controlLabel: "下一页",
+    enabled: (state) => state.hasDocument && state.currentPage !== undefined && state.pageCount !== undefined && state.currentPage < state.pageCount,
+    enableLabel: "需要已打开文档且不在末页",
+    shortcut: "↓ / →",
   },
   {
     id: "go-history-1",
@@ -748,10 +904,14 @@ export const APP_COMMANDS: AppCommandDefinition[] = [
     id: "go-back",
     label: "返回",
     description: "返回上一个浏览位置（浏览历史栈）。",
-    layer: "tertiary",
+    layer: "primary",
     group: "view",
-    entryPoints: ["native-menu"],
+    entryPoints: ["toolbar"],
     requiresDocument: true,
+    controlLabel: "返回上一处",
+    enabled: (state) => state.hasDocument && state.canGoBack === true,
+    enableLabel: "需要已打开文档且有返回历史",
+    shortcut: "Alt+←",
   },
   // ISS-NEW-H 第 3 阶段（2026-06-23）：视图菜单 7 项补。
   {
@@ -1099,6 +1259,15 @@ export const APP_TOOL_LAUNCHER_SECTIONS: AppToolLauncherSectionDefinition[] = [
 
 export function getCommandById(id: AppCommandId): AppCommandDefinition | undefined {
   return APP_COMMANDS.find((command) => command.id === id);
+}
+
+/** 将目录 id 与启用条件同时绑定到实际 DOM 控件，未登记的控件拒绝执行。 */
+export function commandControlProps(id: AppCommandId, state: AppCommandControlState) {
+  const command = getCommandById(id);
+  return {
+    "data-command-id": id,
+    disabled: !command?.enabled?.(state),
+  };
 }
 
 export function getCommandsByLayer(layer: AppCommandLayer): AppCommandDefinition[] {

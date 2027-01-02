@@ -1,3 +1,4 @@
+import { beginOpenPerf, takeOpenPerf, type OpenPerfTrace } from "./openPerformance";
 import { sourceKey, type AcquireDocumentKey } from "./tabIdentity";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from "react";
 import type { AppSettings } from "../../shared/settings/types";
@@ -111,7 +112,7 @@ export function useReaderController(settings: AppSettings, options: UseReaderCon
     return destroyingRef.current;
   }, []);
 
-  const loadSource = useCallback(async (source: File | CachedFile, password?: string): Promise<ReaderOpenOutcome> => {
+  const loadSource = useCallback(async (source: File | CachedFile, password?: string, trace?: OpenPerfTrace): Promise<ReaderOpenOutcome> => {
     const loadRequestId = ++loadRequestIdRef.current;
     const isCurrent = () => loadRequestIdRef.current === loadRequestId;
     positions.finish();
@@ -133,10 +134,11 @@ export function useReaderController(settings: AppSettings, options: UseReaderCon
     try {
       await releaseDocument();
       if (!fromFile) identify(source);
-      if (!isCurrent()) return { status: "cancelled" };
+      if (!isCurrent()) { trace?.dispose(); return { status: "cancelled" }; }
       const loadedDocument = fromFile
         ? await loadPdfFromFile(source, undefined, {
             signal,
+            ...(trace ? { openPerf: trace } : {}),
             onSourceRead: (bytes) => {
               if (!isCurrent()) return;
               cachedFileRef.current = { name: source.name, bytes };
@@ -147,7 +149,7 @@ export function useReaderController(settings: AppSettings, options: UseReaderCon
         : await loadPdfFromBytes(
             { data: source.bytes.slice(), fileName: source.name, filePath: source.path },
             undefined,
-            { password, signal },
+            { password, signal, ...(trace ? { openPerf: trace } : {}) },
           );
       const key = await identity;
       if (!isCurrent()) {
@@ -174,6 +176,7 @@ export function useReaderController(settings: AppSettings, options: UseReaderCon
       }
       return { status: "loaded" };
     } catch (error) {
+      trace?.dispose();
       if (!isCurrent()) return { status: "cancelled" };
       const reason = readPasswordReason(error);
       if (reason !== null) {
@@ -187,9 +190,9 @@ export function useReaderController(settings: AppSettings, options: UseReaderCon
     }
   }, [positions, releaseDocument, storage, acquireKey, tabId]);
 
-  const openFile = useCallback((file: File) => loadSource(file), [loadSource]);
+  const openFile = useCallback((file: File) => loadSource(file, undefined, takeOpenPerf(file) ?? beginOpenPerf("browser")), [loadSource]);
   const openNativeFile = useCallback((file: NativeReaderFile) =>
-    loadSource({ name: file.name, path: file.path, bytes: new Uint8Array(file.bytes) }), [loadSource]);
+    loadSource({ name: file.name, path: file.path, bytes: new Uint8Array(file.bytes) }, undefined, takeOpenPerf(file) ?? beginOpenPerf("preloaded")), [loadSource]);
 
   const submitPassword = useCallback(async (password: string): Promise<ReaderOpenOutcome> => {
     const cached = cachedFileRef.current;

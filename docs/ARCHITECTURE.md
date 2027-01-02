@@ -23,6 +23,8 @@
 
 生产入口为 `App → DocumentPane → ReadingShell`。同一窗口的标签顺序和活动编号由 `tabReducer` 管理。桌面多选和拖入按路径去重，优先打开选中项。每个标签持有独立的阅读、打开、检索、批注、撤销和侧栏状态。空白标签占有自己的编号，选择文件后在该槽内加载。全局设置和最近记录共享，写入排队。`文件 › 新建窗口` 通过 Tauri 创建带同一 Mac 标题栏样式的次级窗口；每窗各自 hydrate 设置。原生菜单命令与拖入事件按 `emit_to` 只送达聚焦或接收窗口，前端监听器绑定自身 `WebviewWindow` 标签（Tauri 的默认 `Any` 目标会广播到所有窗口）。设置写入后宿主向其他窗口发出 `settings-changed`，各窗口重新读取而不触碰自己的标签与草稿。历史 `AppShell` 仍冻结。
 
+ISS-UX-21：生产阅读控件的 `AppCommandId` 与纯启用谓词在 `src/shared/app/commands.ts` 声明，Toolbar / DocumentTitlebar / ReviewModes 消费 `commandControlProps`；局部回调继续调用 Reader、书签及标签页已有业务守卫。原生菜单桥仍只接受 `ACTIVE_NATIVE_MENU_COMMAND_IDS`，不因目录加入命令而注册新的原生操作或按键。
+
 切换前记录纸面相对坐标，退出当前画布，保留文档控制器。只有前台挂载画布、处理阅读快捷键和显示口令或错误。回切使用原视图和坐标，已消费的检索定位不重复执行。关闭解除异步请求、释放 PDF.js 文档与存储槽，迟到的回调不能改写其他标签。
 
 | 环节 | 责任与不变量 |
@@ -63,7 +65,11 @@
 - OCR/裁边由 Rust bridge 后台任务执行，通过来源路径恢复状态，明确指定页码和新目标文件。同目录临时产物经 lopdf 校验非空后才以无覆盖方式发布；取消会终止进程组，迟到结果不发布（DEC-218/220）。
 - 本机引擎只有 `rapidocr`（「RapidOCR（本机）」）：仓库内置 `scripts/ocr/faropdf_ocr` Python 包（内容流无损纠偏、透明文字层排版、RapidOCR 引擎封装、模型清单与 CLI），Rust 以 `include_str!` 嵌入全部文件并在应用数据目录 `ocr/package/` 物化，通过 `python -m faropdf_ocr run|check|models` 调用；解释器按设置覆盖 → Homebrew → /usr/local → PATH → 系统探测，`PYTHONPATH` 以受管 `ocr/python/` 目录优先。模型从受管 `ocr/models/`（或设置 `ocrModelDir`）按文件名加载，缺模型时运行时退出码 3、不下载、不产出。没有 OCRmyPDF 回退；旧 provider `local-ocrmypdf` / `legal-skills` 仅作历史映射（DEC-223）。
 - PaddleOCR/MinerU 为可选联网接口：凭证由钥匙串解析后仅经 curl 子进程参数传递，要求前端与 IPC 双层整份上传同意（DEC-219），服务需兼容 `POST {endpoint}/ocr/pdf`（MinerU 为 `/mineru/ocr`）返回双层 PDF 的上传接口；输出经 lopdf 校验后才发布。
+- ISS-UX-28 阶段一（局部候选）：`deployment` 目前只记录 PaddleOCR/MinerU 的部署元数据，不授予执行许可；默认云端，旧配置仅由严格的明确回环字面量、显式端口与简洁路径推断本地。保留既有 endpoint、凭据、上传确认与派发，状态未配置或先前不安全的意图不可自动激活。`ocr_probe.rs` 为未注册的独立 Rust 探针素材，仅通过 `#[cfg(test)]` 纳入既有 `cargo test --lib`；生产构建与 IPC 均不接入。只有在编译及实际受控回环测试完成后才考虑接入明确的「检测连接」动作；HTTP HEAD 2xx 仅表明传输响应，非识别、权限或数据保护证明。不会探测云端、自动检测、扫描其他端口、传递凭据或文档。
+- 后续免上传同意仅可在端到端独立验证中开放：需协调 `src/shared/security/ocrPrivacy.ts`、`src/modules/ocr/service/bridge.ts`、Reader/OCR 工作区和原生命令的同意判定，现有 notice/audit 需要绑定实际 endpoint 与部署范围，明确拒绝配置变化前的迟到授权；本地实际派发须独立限制字面量、禁止代理/重定向和额外配置影响，保留整份 PDF 与页码范围限制、凭据及无覆盖/取消边界。当前没有新增免确认的执行路径，也没有接入检测按钮。
+
 - 首次使用模块下载（`ocr_setup.rs`）：`ocr_setup_status` 运行 `check` 返回解释器、pip、依赖与三份 ONNX 模型（含 SHA-256）的就绪状态；面板在未就绪时显示引导卡，用户点击后才执行 `ocr_setup_start`：先用 `pip --target ocr/python/` 安装 rapidocr/onnxruntime/pymupdf/pillow，再以 `curl -C -` 断点续传下载模型到 `.part`，校验大小与 SHA-256 后原子改名；进度按项（已下载/总字节、当前阶段、pip 当前包）由 `ocr_setup_poll` 轮询，`ocr_setup_cancel` 终止子进程并保留断点。
+- OCR 离线模型导入候选（ISS-UX-20）：设置宿主命令自行弹出本地 ONNX 多选，固定完整模型清单验证后同文件系统暂存并 no-clobber 发布，普通失败回退本批新增；文件组崩溃原子性仍待决。与在线安装共享运行互斥，不保存选中源路径、不加载或执行模型、不联网。镜像设置仅 HTTPS 前缀，宿主显示完整三份模型解析出的初始请求 URL，而非仅当前缺失模型，官方和自定义镜像均在点击时核对完整逐项一致回执再请求；旧设置无前缀仍走原清单。导入成功仅通知前端重新读取宿主环境状态，不能直接当作 OCR 就绪。
 - 表单和签名面板读写 pdf-lib 支持的字段，可放置文字、手绘或导入的图形签名，另存时可扁平化字段。`placementGeometry` 按 PDF.js 同一变换把旋转页面上的显示坐标映射到用户空间（0/90/180/270 与非零 CropBox 原点），图形签名不承担数字证书签署。
 
 ### 第一阶段目标：单文档阅读内核
