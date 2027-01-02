@@ -74,7 +74,7 @@ FaroPDF 是一个独立 PDF 阅读器，面向律师日常阅读卷宗、证据�
 
 ### Issue 任务卡标准
 
-一个 Issue 只解决一个独立问题，必须写明：背景与问题、当前基准版本或提交、具体交付物、允许修改的范围、复现/验收步骤、依赖关系、明确不做的事项、仍需本机验收的部分。打 `cloud-ready` 标签；若最终验收必须由用户在真实原生窗口、设备或凭据上完成，再打 `needs-local-verification` 并在正文写明哪一步需要本机。公开 Issue 中不得出现真实客户资料、账号、密钥或私有文件路径。
+Issue 由本地主导，云端也可从已核实的缺陷、测试缺口及维护需要主动登记任务。先查现有 Issue、PR 与认领，产品取舍、重大决策及优先级由本地负责。一个 Issue 只解决一个独立问题，必须写明：背景与问题、当前基准版本或提交、具体交付物、允许修改的范围、复现/验收步骤、依赖关系、明确不做的事项、仍需本机验收的部分。打 `cloud-ready` 标签；若最终验收必须由用户在真实原生窗口、设备或凭据上完成，再打 `needs-local-verification` 并在正文写明哪一步需要本机。公开 Issue 中不得出现真实客户资料、账号、密钥或私有文件路径。
 
 ### 云端 Agent 领取规则
 
@@ -84,10 +84,12 @@ FaroPDF 是一个独立 PDF 阅读器，面向律师日常阅读卷宗、证据�
 
 ### 收口
 
-本地 Agent 优先继续自己的任务，等云端 PR 出现后统一复核、解决冲突并做原生验收。任何 Agent 不擅自强推、覆盖活跃工作树、关闭未验任务、删除分支、合并主线或发版；合并与发布按项目规则与用户明确授权执行。
+用户已授权普通低风险 PR 由云端开发和独立复核 Agent 闭环。Dot、Muse 等可以相互复核，记录实际角色、最终 head SHA、完整差异审查与功能验证。当前主线可合并、必要 CI 全绿、保护规则满足且范围明确时，由复核 Agent 合并并核回执。候选变化后重新检查受影响证据。
+
+本地负责产品需求、优先级、架构、共享集成冲突、原生验收、真实资料与设备、版本集成、安装和发版。涉及权限、安全边界、数据迁移或删除、签名更新、重大架构，或明确指定需本地验收及裁决的任务，交本地处理。任何 Agent 均须保护在途工作、遵守分支保护、隐私及实际权限边界。
 
 **Issue 与 PR 的生命周期必须同步**（2027-01-02 用户指示）：
-- 合并某个 PR 后，本地 Agent 必须**立即**处理其关联 issue：交付物已完整进入 main 的，关闭 issue；只剩真机/真实凭据才能验证的部分，登记到 `docs/TASKS.md` 对应任务卡的 NOT_VERIFIED，由用户回填，**不再作为云端待办**。
+- 合并某个 PR 后，执行合并的复核 Agent 立即处理其关联 issue：交付物已完整进入 main 的，关闭 issue；只剩真机/真实凭据才能验证的部分，登记到 `docs/TASKS.md` 对应任务卡的 NOT_VERIFIED，由用户回填，**不再作为云端待办**。
 - 一个 issue 分阶段交付时，阶段一的 PR 合并后要在 issue 评论写明「阶段一已完成、阶段二另开 issue」，防止云端在同一 issue 下重复提交 PR。
 - 开放的 issue 列表就是云端的可领取清单；任何已无云端工作可做的 issue 都不应保持开放。
 - 校验命令：`gh issue list --state open` 逐个核对关联 PR 状态；`gh pr list --state all --search "<issue号> in:body"` 可反查。
@@ -151,7 +153,7 @@ PR 正文必须列：
 - Agent Attribution（Worker backend + provider slot + commit SHA）
 - 仍需人工确认的风险（pre-existing test 失败 / 类型约束变更 / 共享契约 race 等）
 
-PM 跑 `gh pr view --json mergeable,mergeStateStatus,baseRefOid,headRefOid` 做收口检查；merge 由用户 review 后执行。
+PM 跑 `gh pr view --json mergeable,mergeStateStatus,baseRefOid,headRefOid` 做收口检查；普通低风险 PR 按上述授权闭环，其余提交由本地复核与用户授权决定。
 
 ### 4. 范围控制（worker 不顺手扩大改动）
 
@@ -188,7 +190,7 @@ PM 自己也要遵守：本会话内新增文件 / 改 docs / 修 build 脚本�
    - **UI 交互**（设置 / 批注 / mode / Toolbar）：e2e 点击 → 断言面板 / 元素出现（Playwright DOM bbox）；结构断言用组件测试 + `test:e2e`（`verify:ui-layout` 已随第三方截图素材下架移除，2026-07-31 commit `02b07aa`）。
    - **视觉**（颜色 / 间距 / emoji）：DOM 断言 + 人工实机（「好看 / 高级」是主观，不自动化）。
 3. **e2e 不过 = 任务未完成**：不提交 PR、不声称 `behavior-complete`、worker STATUS 不写 `done`；e2e 失败记 RESULT + 修到过为止。
-4. **worker prompt 必须列 e2e 命令**：派 worker 时 `--verify-cmd` 含**功能 e2e**（不只 `npm run typecheck`）；PM 收口复跑 e2e 才算验收。
+4. **worker prompt 必须列 e2e 命令**：派 worker 时 `--verify-cmd` 含**功能 e2e**（不只 `npm run typecheck`）；独立复核 Agent 核验对应候选的 e2e 实际结果，本地集中做集成与原生验收，按差异复跑必要用例。
 5. **dev webview 缓存坑**：实机 review 前 Tauri webview 要**硬刷新**（Cmd+Shift+R）或清缓存，否则看旧代码（UI「没变化」假象，2026-08-05 实测：改动 +336 行在 main，webview 缓存让用户看不到）。
 
 **e2e 命令**（Playwright 1.60.0 + vitest e2e 已落地，2026-08-14 verification gate 补齐）：
