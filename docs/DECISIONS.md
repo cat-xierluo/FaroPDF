@@ -8418,3 +8418,11 @@ v0.4.0 经 PR #104 以 squash 合入 main（merge `32f3a975`），合并后核�
 - **决策**：pip 直接依赖全部 `==` 精确锁定并去掉 `--upgrade`，按 Python 版本与 Intel Mac 兼容性用环境标记分档（onnxruntime 1.32.0/1.23.2/1.19.2、pymupdf 1.28.2/1.25.5、pillow 13.0.0/12.3.0/11.3.0，rapidocr 维持 3.9.2），选版为原声明范围内的最新兼容版。模型下载加 `--max-time 1800` 与按清单 bytes 加 1 MiB 的 `--max-filesize`，超限的 `.part` 先删除再下；SHA-256 改 64 KiB 流式读取；清单 `file` 只接受纯 basename，大小或校验值缺失时停止下载。模型目录本身经符号链接到达不受影响。
 - **残余风险**：rapidocr 的传递依赖（opencv、numpy 等）仍由 pip 解析，`--require-hashes` 需要全树分平台哈希锁，未在本决策内落地，记为 NOT_VERIFIED / 后续工作。
 - **补充验证（2027-01-02）**：真实首次安装全流程已在隐藏 WKWebView 审计宿主（`main eded097`，macOS arm64，Python 3.14.7 干净 venv）走通：应用内 pip 精确锁定安装 22 个包（314 MB）、三份模型按清单字节数下载并通过 SHA-256 校验、终态快照带回环境后面板自动解锁。Windows、Intel Mac 与 Python 3.10 及以下分档仍为 NOT_VERIFIED。
+
+## DEC-229 v0.4.1 发版决策（2027-01-02）
+
+- **版本**：0.4.1（patch）。本轮以修复与收口为主，没有新增 surface；OCR 内置化属行为变更，但不引入新入口。
+- **范围**：#109–#129。连续滚动滚轮监听修复（ISS-UX-11）、OCR 内置化与首次模块下载（ISS-UX-15/16）、批注属性右栏与菜单单入口（ISS-UX-12/13）、设置页收敛与引擎卡片（ISS-UX-14）、扫描预处理页码约束（ISS-AUD-SCAN-20261229）、联网 OCR 凭证经 stdin（ISS-AUD-OCR-KEY-20270102）、首次安装依赖锁定与下载防护（ISS-AUD-OCR-SUPPLY-20270102）。
+- **发版前门禁**：main `4a2496c` 三项 CI 全绿；本机 typecheck / lint 通过，单测 1752 项通过，e2e、reader-e2e、prod-render 见 PR 记录；Rust 143 项通过（`eded097`，#129 仅改文档）。距 v0.4.0 tag 约 49.5 小时。
+- **NOT_VERIFIED 保留**：真实触控板连续滚动（需用户真机）、首次安装在 Windows / Intel Mac / Python ≤ 3.10 分档、联网 OCR 真实 provider 调用、钥匙串授权弹窗。Release Notes 与升级说明须如实披露。
+- **升级路径**：带 updater 的 v0.3.x / v0.4.0 可在「设置 › 关于」检查更新；首次 OCR 在新版本需重新下载模块到应用数据目录（旧外部工具目录不再使用）。
