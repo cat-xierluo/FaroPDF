@@ -13,7 +13,7 @@ function makeSession(overrides: Partial<ReaderSession> = {}): ReaderSession {
     fingerprint: "fp-1",
     currentPage: 5,
     zoom: 1.25,
-    viewMode: "continuous",
+    zoomMode: "custom", viewMode: "continuous",
     rotation: 90,
     savedAt: "2026-06-04T00:00:00.000Z",
     ...overrides,
@@ -117,6 +117,14 @@ describe("createLocalStorageReaderSessionStorage", () => {
 });
 
 describe("normalizeReaderSession", () => {
+  test("旧会话的适宽布局迁移，其他旧布局保持固定倍率", () => {
+    const { zoomMode: _oldMode, ...legacy } = makeSession({ currentPage: 9, zoom: 1.5, point: { x: 0.3, y: 0.7 } });
+    void _oldMode;
+    expect(normalizeReaderSession({ ...legacy, viewMode: "fit-width" })).toEqual({ ...legacy, viewMode: "continuous", zoomMode: "fit-width" });
+    for (const viewMode of ["continuous", "single", "double"] as const) {
+      expect(normalizeReaderSession({ ...legacy, viewMode })).toEqual({ ...legacy, viewMode, zoomMode: "custom" });
+    }
+  });
   test("合法值原样返回", () => {
     const session = makeSession();
     expect(normalizeReaderSession(session)).toEqual(session);

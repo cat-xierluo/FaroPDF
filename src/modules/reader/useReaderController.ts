@@ -89,10 +89,10 @@ export function useReaderController(settings: AppSettings, options: UseReaderCon
     () =>
       createInitialReaderState({
         defaultZoom: settings.defaultZoom,
-        fitPageOnOpen: settings.fitPageOnOpen,
+        defaultZoomMode: settings.defaultZoomMode,
         defaultViewMode: settings.defaultViewMode,
       }),
-    [settings.defaultViewMode, settings.defaultZoom, settings.fitPageOnOpen],
+    [settings.defaultViewMode, settings.defaultZoom, settings.defaultZoomMode],
   );
   const [state, dispatch] = useReducer(readerReducer, initialState);
   // ISS-NEW-M M4：PDF outline（书签 destination）随文档加载异步读取并暂存。
@@ -240,9 +240,9 @@ export function useReaderController(settings: AppSettings, options: UseReaderCon
   useEffect(() => {
     dispatch({
       type: "reader/setDefaults",
-      payload: { zoom: settings.defaultZoom, viewMode: settings.defaultViewMode, fitPageOnOpen: settings.fitPageOnOpen },
+      payload: { zoom: settings.defaultZoom, viewMode: settings.defaultViewMode, zoomMode: settings.defaultZoomMode },
     });
-  }, [settings.defaultZoom, settings.defaultViewMode, settings.fitPageOnOpen]);
+  }, [settings.defaultZoom, settings.defaultViewMode, settings.defaultZoomMode]);
 
   useEffect(() => {
     window.addEventListener("pagehide", positions.flush);
@@ -371,14 +371,15 @@ export function useReaderController(settings: AppSettings, options: UseReaderCon
     const document = state.document;
     const fingerprint = scope.current?.key ?? document?.fingerprint;
     if (!document || !fingerprint) return;
-    const { currentPage, zoom, viewMode, rotation } = document;
-    positions.update({ fingerprint, currentPage, zoom, viewMode, rotation });
+    const { currentPage, zoom, viewMode, zoomMode, rotation } = document;
+    positions.update({ fingerprint, currentPage, zoom, viewMode, zoomMode, rotation });
   }, [
     positions,
     state.document?.fingerprint,
     state.document?.currentPage,
     state.document?.zoom,
     state.document?.viewMode,
+    state.document?.zoomMode,
     state.document?.rotation,
   ]);
 
@@ -441,8 +442,14 @@ export function useReaderController(settings: AppSettings, options: UseReaderCon
     dispatch({ type: "reader/zoomMeasured", payload: { kind, zoom, generation: state.loadGeneration } });
   }, [state.loadGeneration]);
 
-  const setViewMode = useCallback((viewMode: PdfViewMode) => {
-    dispatch({ type: "reader/setViewMode", payload: { viewMode } });
+  const setViewMode = useCallback((viewMode: PdfViewMode | "fit-width") => {
+    // Input-only alias for the existing toolbar option. Stored layout has three modes.
+    if (viewMode === "fit-width") {
+      dispatch({ type: "reader/setViewMode", payload: { viewMode: "continuous" } });
+      dispatch({ type: "reader/setZoomMode", payload: { zoomMode: "fit-width" } });
+    } else {
+      dispatch({ type: "reader/setViewMode", payload: { viewMode } });
+    }
   }, []);
 
   const setRotation = useCallback((rotation: PageRotation) => {
@@ -457,19 +464,15 @@ export function useReaderController(settings: AppSettings, options: UseReaderCon
     dispatch({ type: "reader/rotate", payload: { direction: "counter-clockwise" } });
   }, []);
 
-  /** 应用缩放预设：固定值直接设置 zoom；fit-width 切换 viewMode；fit-page 切换 viewMode 并请求重算。 */
+  /** 缩放预设独立于阅读布局。 */
   const setZoomPreset = useCallback(
     (presetId: ZoomPresetId) => {
       const document = state.document;
-      const result = applyZoomPresetId(presetId, document?.viewMode ?? "continuous", document?.zoom ?? 1);
-      if (result.viewMode !== document?.viewMode || presetId === "fit-page") {
-        dispatch({ type: "reader/setViewMode", payload: { viewMode: result.viewMode, fitPage: presetId === "fit-page" } });
-      }
-      if (!result.needsRecompute) {
-        dispatch({ type: "reader/setZoom", payload: { zoom: result.zoom } });
-      }
+      if (!document) return;
+      const result = applyZoomPresetId(presetId, document.viewMode, document.zoom, document.zoomMode);
+      dispatch({ type: "reader/setZoomMode", payload: { ...(result.zoomMode === "custom" ? { zoom: result.zoom } : {}), zoomMode: result.zoomMode } });
     },
-    [state.document?.viewMode, state.document?.zoom],
+    [state.document],
   );
 
   const goToNextPage = useCallback(() => {

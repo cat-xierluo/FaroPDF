@@ -9,7 +9,7 @@ import { ControlledHarness } from "./testUtils";
 describe("ReaderSection", () => {
   test("renders default zoom and view mode controls", () => {
     render(<ReaderSection settings={createDefaultAppSettings()} onChange={() => undefined} />);
-    expect(screen.getByLabelText(/默认缩放/)).toBeInTheDocument();
+    expect(screen.getByLabelText(/默认缩放（/)).toBeInTheDocument();
     expect(screen.getByLabelText("默认阅读模式")).toBeInTheDocument();
   });
 
@@ -29,7 +29,7 @@ describe("ReaderSection", () => {
       </ControlledHarness>,
     );
 
-    const zoomInput = screen.getByLabelText(/默认缩放/) as HTMLInputElement;
+    const zoomInput = screen.getByLabelText(/默认缩放（/) as HTMLInputElement;
     fireEvent.change(zoomInput, { target: { value: "1.25" } });
 
     const lastCall = onChange.mock.calls.at(-1)?.[0];
@@ -52,7 +52,7 @@ describe("ReaderSection", () => {
       </ControlledHarness>,
     );
 
-    const zoomInput = screen.getByLabelText(/默认缩放/) as HTMLInputElement;
+    const zoomInput = screen.getByLabelText(/默认缩放（/) as HTMLInputElement;
     fireEvent.change(zoomInput, { target: { value: "0.85" } });
     expect(onChange).toHaveBeenCalledTimes(1);
     for (const value of ["", "0", "-1", "0.24", "4.01", "85"]) {
@@ -82,7 +82,7 @@ describe("ReaderSection", () => {
         )}
       </ControlledHarness>,
     );
-    const zoomInput = screen.getByLabelText(/默认缩放/);
+    const zoomInput = screen.getByLabelText(/默认缩放（/);
     await user.clear(zoomInput);
     await user.type(zoomInput, "0.85");
     await user.tab();
@@ -108,9 +108,11 @@ describe("ReaderSection", () => {
       </ControlledHarness>,
     );
 
-    await user.selectOptions(screen.getByLabelText("默认阅读模式"), "fit-width");
+    await user.selectOptions(screen.getByLabelText("默认阅读模式"), "double");
 
     const lastCall = onChange.mock.calls.at(-1)?.[0];
-    expect(lastCall?.defaultViewMode).toBe("fit-width");
+    expect(lastCall?.defaultViewMode).toBe("double");
+    await user.selectOptions(screen.getByLabelText("默认缩放模式"), "fit-width");
+    expect(onChange.mock.calls.at(-1)?.[0]).toMatchObject({ defaultViewMode: "double", defaultZoomMode: "fit-width" });
   });
 });

@@ -55,64 +55,23 @@ describe("clampZoom", () => {
   });
 });
 
-describe("resolveEffectiveZoom", () => {
-  test("fit-width 模式下按容器宽度计算，忽略 manualZoom", () => {
-    const zoom = resolveEffectiveZoom({
-      containerWidth: 800,
-      manualZoom: 2.5,
-      pageWidth: 612,
-      viewMode: "fit-width",
-    });
-    expect(zoom).toBeCloseTo((800 - 16) / 612, 5);
+describe("orthogonal zoom and layout", () => {
+  test("fit width, fit page and custom use the same measured dimensions", () => {
+    const dimensions = { containerWidth: 800, containerHeight: 600, manualZoom: 1.5, pageWidth: 612, pageHeight: 792 };
+    expect(resolveEffectiveZoom({ ...dimensions, zoomMode: "fit-width" })).toBeCloseTo(784 / 612);
+    expect(resolveEffectiveZoom({ ...dimensions, zoomMode: "fit-page" })).toBeCloseTo(584 / 792);
+    expect(resolveEffectiveZoom({ ...dimensions, zoomMode: "custom" })).toBe(1.5);
+    expect(resolveEffectiveZoom({ ...dimensions, containerHeight: 0, zoomMode: "fit-page" })).toBe(1.5);
   });
 
-  test("非 fit-width 模式下使用 manualZoom", () => {
-    expect(
-      resolveEffectiveZoom({
-        containerWidth: 800,
-        manualZoom: 1.5,
-        pageWidth: 612,
-        viewMode: "continuous",
-      }),
-    ).toBe(1.5);
-  });
-});
-
-describe("applyZoomPresetId", () => {
-  test("fit-width 预设切换 viewMode 为 fit-width 并标记需要重算", () => {
-    expect(applyZoomPresetId("fit-width", "continuous", 1)).toEqual({
-      needsRecompute: true,
-      viewMode: "fit-width",
-      zoom: 1,
-    });
-  });
-
-  test("fit-page 预设切换 viewMode 为 single", () => {
-    expect(applyZoomPresetId("fit-page", "continuous", 1)).toEqual({
-      needsRecompute: true,
-      viewMode: "single",
-      zoom: 1,
-    });
-  });
-
-  test("固定数字预设设置 zoom 但保持 viewMode（若之前是 fit-width 则回退到 continuous）", () => {
-    expect(applyZoomPresetId("1.5", "fit-width", 1)).toEqual({
-      needsRecompute: false,
-      viewMode: "continuous",
-      zoom: 1.5,
-    });
-    expect(applyZoomPresetId("0.5", "double", 1)).toEqual({
-      needsRecompute: false,
-      viewMode: "double",
-      zoom: 0.5,
-    });
-  });
-
-  test("非法 id 返回原状", () => {
-    expect(applyZoomPresetId("bogus" as never, "single", 1.2)).toEqual({
-      needsRecompute: false,
-      viewMode: "single",
-      zoom: 1.2,
-    });
-  });
+  for (const viewMode of ["continuous", "single", "double"] as const) {
+    for (const currentZoomMode of ["custom", "fit-width", "fit-page"] as const) {
+      test(`${viewMode} + ${currentZoomMode}: all zoom presets preserve layout`, () => {
+        expect(applyZoomPresetId("fit-width", viewMode, 1, currentZoomMode)).toEqual({ viewMode, zoom: 1, zoomMode: "fit-width" });
+        expect(applyZoomPresetId("fit-page", viewMode, 1, currentZoomMode)).toEqual({ viewMode, zoom: 1, zoomMode: "fit-page" });
+        expect(applyZoomPresetId("1.5", viewMode, 1, currentZoomMode)).toEqual({ viewMode, zoom: 1.5, zoomMode: "custom" });
+        expect(applyZoomPresetId("bogus" as never, viewMode, 1, currentZoomMode)).toEqual({ viewMode, zoom: 1, zoomMode: currentZoomMode });
+      });
+    }
+  }
 });

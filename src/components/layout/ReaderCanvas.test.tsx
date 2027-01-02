@@ -18,7 +18,7 @@ const baseDocument: PdfDocumentState = {
   pageCount: 5,
   currentPage: 1,
   zoom: 1,
-  viewMode: "continuous",
+  zoomMode: "custom", viewMode: "continuous",
   rotation: 0,
   dirty: false,
   textLayerStatus: "available",
@@ -28,7 +28,7 @@ const baseDocument: PdfDocumentState = {
 function makeState(overrides: Partial<ReaderState> & { document?: PdfDocumentState | null } = {}): ReaderState {
   const document = overrides.document === undefined ? baseDocument : overrides.document;
   return {
-    defaults: { viewMode: "continuous", zoom: 1 },
+    defaults: { zoomMode: "custom", viewMode: "continuous", zoom: 1 },
     document,
     errorMessage: undefined,
     pageViewports: [{ height: 792, pageIndex: 0, rotation: 0, scale: 1, width: 612 }],
@@ -63,12 +63,12 @@ describe("ReaderCanvas 阅读深化", () => {
     (globalThis as { ResizeObserver?: typeof ResizeObserver }).ResizeObserver = originalResizeObserver;
   });
 
-  test("fit-width 模式在 data-view-mode 上标记，effective 缩放由容器宽度驱动", () => {
-    const state = makeState({ document: { ...baseDocument, viewMode: "fit-width", zoom: 0.5 } });
+  test("fit-width 缩放在 data-zoom-mode 上标记，effective 缩放由容器宽度驱动", () => {
+    const state = makeState({ document: { ...baseDocument, viewMode: "continuous", zoomMode: "fit-width", zoom: 0.5 } });
     render(<ReaderCanvas readerState={state} />);
 
     const viewport = document.querySelector(".reader__viewport");
-    expect(viewport).toHaveAttribute("data-view-mode", "fit-width");
+    expect(viewport).toHaveAttribute("data-zoom-mode", "fit-width");
   });
 
   test("double 模式按 viewMode=double 渲染", () => {
@@ -152,7 +152,7 @@ describe("ReaderCanvas 阅读深化", () => {
 
   test("混合尺寸：逐页 viewport registry 驱动每页容器真实宽高（不再首页复制全卷）", () => {
     const state = makeState({
-      document: { ...baseDocument, pageCount: 3, viewMode: "continuous" },
+      document: { ...baseDocument, pageCount: 3, zoomMode: "custom", viewMode: "continuous" },
       pageViewports: [
         { pageIndex: 0, width: 595.28, height: 841.89, rotation: 0, scale: 1 },
         { pageIndex: 1, width: 841.89, height: 595.28, rotation: 0, scale: 1 },
@@ -432,7 +432,7 @@ describe("ReaderCanvas 阅读深化", () => {
   });
 
   test("active hit 对应页加 data-active-hit=true，其他页不加", () => {
-    const state = makeState({ document: { ...baseDocument, viewMode: "continuous", currentPage: 2 } });
+    const state = makeState({ document: { ...baseDocument, zoomMode: "custom", viewMode: "continuous", currentPage: 2 } });
     const searchState = {
       query: "foo",
       normalizedQuery: "foo",
@@ -524,7 +524,7 @@ describe("ReaderCanvas 单/双页点击翻页守卫（ISS-QA-24）", () => {
   test("适合宽度属于连续滚动，点击空白不翻页", () => {
     mockSelection(true);
     const onPageNavigate = vi.fn();
-    const state = makeState({ document: { ...baseDocument, viewMode: "fit-width", currentPage: 1 } });
+    const state = makeState({ document: { ...baseDocument, viewMode: "continuous", zoomMode: "fit-width", currentPage: 1 } });
     render(<ReaderCanvas onPageNavigate={onPageNavigate} readerState={state} />);
     fireEvent.click(screen.getByLabelText("第 1 页"));
     expect(onPageNavigate).not.toHaveBeenCalled();

@@ -10,13 +10,16 @@ import {
 
 describe("default app settings", () => {
   test("新安装首屏适配，旧固定倍率和显式偏好可往返", () => {
-    expect(normalizeAppSettings(null).fitPageOnOpen).toBe(true);
-    expect(normalizeAppSettings({}).fitPageOnOpen).toBe(true);
+    expect(normalizeAppSettings(null).defaultZoomMode).toBe("fit-page");
+    expect(normalizeAppSettings({}).defaultZoomMode).toBe("fit-page");
+    expect(normalizeAppSettings({ defaultViewMode: "fit-width", fitPageOnOpen: true, defaultZoom: 1.5 })).toMatchObject({ defaultViewMode: "continuous", defaultZoomMode: "fit-width", defaultZoom: 1.5 });
+    expect(normalizeAppSettings({ fitPageOnOpen: true, defaultZoom: 1.5 }).defaultZoomMode).toBe("fit-page");
+    expect(normalizeAppSettings({ fitPageOnOpen: false, defaultZoom: 1.5 }).defaultZoomMode).toBe("custom");
     for (const defaultZoom of [1, 1.25, 2]) {
       const old = normalizeAppSettings({ defaultZoom });
-      expect(old).toMatchObject({ defaultZoom, fitPageOnOpen: false });
-      expect(normalizeAppSettings(sanitizeAppSettingsForStorage({ ...old, fitPageOnOpen: true })))
-        .toMatchObject({ defaultZoom, fitPageOnOpen: true });
+      expect(old).toMatchObject({ defaultZoom, defaultZoomMode: "custom" });
+      expect(normalizeAppSettings(sanitizeAppSettingsForStorage({ ...old, defaultZoomMode: "fit-page" })))
+        .toMatchObject({ defaultZoom, defaultZoomMode: "fit-page" });
     }
   });
 

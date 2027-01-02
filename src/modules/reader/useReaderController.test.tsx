@@ -310,7 +310,7 @@ describe("useReaderController 阅读深化", () => {
     expect(ref.current?.state.document?.zoom).toBe(0.5);
   });
 
-  test("setZoomPreset('fit-width') 切换 viewMode 到 fit-width", async () => {
+  test("setZoomPreset('fit-width') 保留阅读模式", async () => {
     vi.mocked(loadPdfFromFile).mockResolvedValue(createLoadedDocument());
 
     const ref: ControllerRef = { current: null };
@@ -323,7 +323,7 @@ describe("useReaderController 阅读深化", () => {
     await flushEffects();
 
     act(() => ref.current?.setZoomPreset("fit-width"));
-    expect(ref.current?.state.document?.viewMode).toBe("fit-width");
+    expect(ref.current?.state.document).toMatchObject({ viewMode: "continuous", zoomMode: "fit-width" });
   });
 
   test("适宽测量不污染手动会话，连续按键从最新画布倍率步进，替换后丢弃旧测量", async () => {
@@ -344,7 +344,7 @@ describe("useReaderController 阅读深化", () => {
       measure("fit-width", 1.4);
       measure("fit-width", 0.63);
     });
-    expect(sessionStorage.load("fp-test")).toMatchObject({ viewMode: "fit-width", zoom: 1.5 });
+    expect(sessionStorage.load("fp-test")).toMatchObject({ viewMode: "continuous", zoomMode: "fit-width", zoom: 1.5 });
     act(() => {
       ref.current?.zoomIn();
       ref.current?.zoomIn();
@@ -352,14 +352,14 @@ describe("useReaderController 阅读深化", () => {
     });
     expect(ref.current?.state.document?.viewMode).toBe("continuous");
     expect(ref.current?.state.document?.zoom).toBeCloseTo(0.83);
-    expect(ref.current?.state.fitWidthZoom).toBeUndefined();
+    expect(ref.current?.state.fitZoom).toBeUndefined();
     act(() => ref.current?.setViewMode("fit-width"));
     await act(async () => { await ref.current?.openFile(file); });
     act(() => {
       ref.current?.setViewMode("fit-width");
       measure("fit-width", 1.8);
     });
-    expect(ref.current?.state.fitWidthZoom).toBeUndefined();
+    expect(ref.current?.state.fitZoom).toBeUndefined();
     act(() => {
       ref.current?.reportMeasuredZoom("fit-width", 2.03);
       ref.current?.zoomOut();
@@ -372,7 +372,7 @@ describe("useReaderController 阅读深化", () => {
     expect(ref.current?.state.document).toMatchObject({ viewMode: "continuous", zoom: 1 });
   });
 
-  test("适合页面只消费一次当前请求的有效测量，单页可重算，手动缩放取消待测请求", async () => {
+  test("适合整页随测量更新实际倍率，保留布局；手动缩放取消自动缩放", async () => {
     vi.mocked(loadPdfFromFile).mockResolvedValue(createLoadedDocument());
 
     const ref: ControllerRef = { current: null };
@@ -385,23 +385,22 @@ describe("useReaderController 阅读深化", () => {
     await flushEffects();
 
     act(() => ref.current?.setZoomPreset("fit-page"));
-    expect(ref.current?.state.document?.viewMode).toBe("single");
-    expect(ref.current?.state.fitPagePending).toBe(true);
+    expect(ref.current?.state.document).toMatchObject({ viewMode: "continuous", zoomMode: "fit-page" });
     act(() => {
       ref.current?.reportMeasuredZoom("fit-page", Number.NaN);
       ref.current?.reportMeasuredZoom("fit-page", 0.85);
       ref.current?.reportMeasuredZoom("fit-page", 0.6);
     });
-    expect(ref.current?.state.document?.zoom).toBe(0.85);
-    expect(ref.current?.state.fitPagePending).toBe(false);
+    expect(ref.current?.state.fitZoom).toBe(0.6);
+    expect(ref.current?.state.document?.zoomMode).toBe("fit-page");
     act(() => ref.current?.setZoomPreset("fit-page"));
-    expect(ref.current?.state.fitPagePending).toBe(true);
+    expect(ref.current?.state.document?.zoomMode).toBe("fit-page");
     act(() => {
       ref.current?.setZoom(1);
       ref.current?.reportMeasuredZoom("fit-page", 0.6);
     });
     expect(ref.current?.state.document?.zoom).toBe(1);
-    expect(ref.current?.state.fitPagePending).toBe(false);
+    expect(ref.current?.state.document?.zoomMode).toBe("custom");
   });
 
   test("zoomIn/zoomOut 按 0.1 步进并夹紧", async () => {
@@ -430,7 +429,7 @@ describe("useReaderController 阅读深化", () => {
       fingerprint: "fp-test",
       currentPage: 6,
       zoom: 1.25,
-      viewMode: "double",
+      zoomMode: "custom", viewMode: "double",
       rotation: 90,
       savedAt: "2026-06-04T00:00:00.000Z",
     });
@@ -480,7 +479,7 @@ describe("useReaderController 阅读深化", () => {
         fingerprint: "fp-test",
         currentPage: 5,
         zoom: 1.5,
-        viewMode: "fit-width",
+        viewMode: "continuous", zoomMode: "fit-width",
         rotation: 90,
       });
     });
@@ -1079,7 +1078,7 @@ describe("useReaderController resumeLastPage / defaults 同步（ISS-RDR-05）",
       fingerprint: "fp-test",
       currentPage: 4,
       zoom: 1.5,
-      viewMode: "continuous",
+      zoomMode: "custom", viewMode: "continuous",
       rotation: 90,
       savedAt: "2026-08-29T00:00:00.000Z",
     });
@@ -1104,7 +1103,7 @@ describe("useReaderController resumeLastPage / defaults 同步（ISS-RDR-05）",
       fingerprint: "fp-test",
       currentPage: 4,
       zoom: 1.5,
-      viewMode: "continuous",
+      zoomMode: "custom", viewMode: "continuous",
       rotation: 90,
       savedAt: "2026-08-29T00:00:00.000Z",
     });
@@ -1134,7 +1133,7 @@ describe("useReaderController resumeLastPage / defaults 同步（ISS-RDR-05）",
     // 模拟启动 hydrate：defaultZoom 2 / defaultViewMode single 之后才到位
     const hydrated = createDefaultAppSettings();
     hydrated.defaultZoom = 2;
-    hydrated.fitPageOnOpen = false;
+    hydrated.defaultZoomMode = "custom";
     hydrated.defaultViewMode = "single";
     await act(async () => {
       rerender(
@@ -1142,7 +1141,7 @@ describe("useReaderController resumeLastPage / defaults 同步（ISS-RDR-05）",
       );
     });
     await flushEffects();
-    expect(ref.current!.state.defaults).toEqual({ zoom: 2, viewMode: "single", fitPageOnOpen: false });
+    expect(ref.current!.state.defaults).toEqual({ zoom: 2, viewMode: "single", zoomMode: "custom" });
 
     await act(async () => {
       await ref.current!.openFile(new File([new Uint8Array([1])], "doc.pdf", { type: "application/pdf" }));
@@ -1150,6 +1149,6 @@ describe("useReaderController resumeLastPage / defaults 同步（ISS-RDR-05）",
     await flushEffects();
     expect(ref.current!.state.document?.zoom).toBe(2);
     expect(ref.current!.state.document?.viewMode).toBe("single");
-    expect(ref.current!.state.fitPagePending).toBe(false);
+    expect(ref.current!.state.document?.zoomMode).toBe("custom");
   });
 });

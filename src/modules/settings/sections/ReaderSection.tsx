@@ -1,14 +1,13 @@
 import { useState } from "react";
 import { isValidDefaultZoom, MAX_DEFAULT_ZOOM, MIN_DEFAULT_ZOOM } from "../../../shared/settings/defaults";
 import type { AppSettings } from "../../../shared/settings/types";
-import type { PdfViewMode } from "../../../shared/pdf/types";
+import type { PdfViewMode, ZoomMode } from "../../../shared/pdf/types";
 import type { SectionProps } from "./types";
 
 const viewModeLabels: Record<PdfViewMode, string> = {
   continuous: "连续",
   single: "单页",
   double: "双页",
-  "fit-width": "适合宽度",
 };
 
 interface ReaderSectionProps extends SectionProps {
@@ -23,16 +22,16 @@ export function ReaderSection({ settings, onChange }: ReaderSectionProps) {
     <section className="settings-section" aria-label="阅读">
       <h2 className="settings-section__title">阅读</h2>
       <p className="settings-section__hint">以下设置用于新文档。恢复阅读时，优先沿用上次的位置和倍率。</p>
-      <label className="settings-field" htmlFor="fit-page-on-open">
-        <span>打开时完整显示首页</span>
-        <input
-          id="fit-page-on-open"
-          type="checkbox"
-          checked={!!settings.fitPageOnOpen}
-          onChange={(event) => onChange({ ...settings, fitPageOnOpen: event.currentTarget.checked })}
-        />
+      <label className="settings-field" htmlFor="default-zoom-mode">
+        <span>默认缩放模式</span>
+        <select id="default-zoom-mode" value={settings.defaultZoomMode}
+          onChange={event => onChange({ ...settings, defaultZoomMode: event.currentTarget.value as ZoomMode })}>
+          <option value="fit-page">适合整页</option>
+          <option value="fit-width">适合宽度</option>
+          <option value="custom">固定缩放</option>
+        </select>
       </label>
-      <p className="settings-section__hint">连续或单页模式按窗口适配。修改下方倍率会切换为固定缩放。</p>
+      <p className="settings-section__hint">缩放方式独立于阅读模式。修改下方倍率会切换为固定缩放。</p>
 
       <label className="settings-field" htmlFor="default-zoom">
         <span>默认缩放（{MIN_DEFAULT_ZOOM} – {MAX_DEFAULT_ZOOM} 倍）</span>
@@ -50,8 +49,8 @@ export function ReaderSection({ settings, onChange }: ReaderSectionProps) {
               return;
             }
             setInvalidDraft(null);
-            if (valueAsNumber !== settings.defaultZoom || settings.fitPageOnOpen) {
-              onChange({ ...settings, defaultZoom: valueAsNumber, fitPageOnOpen: false });
+            if (valueAsNumber !== settings.defaultZoom || settings.defaultZoomMode !== "custom") {
+              onChange({ ...settings, defaultZoom: valueAsNumber, defaultZoomMode: "custom" });
             }
           }}
           step="0.05"

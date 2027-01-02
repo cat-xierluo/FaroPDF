@@ -1,5 +1,5 @@
 import type { OcrProviderConfig } from "../ocr/types";
-import type { PdfViewMode } from "../pdf/types";
+import type { PdfViewMode, ZoomMode } from "../pdf/types";
 
 export type DefaultSavePolicy = "always-export-copy" | "ask-each-time" | "allow-overwrite-with-confirmation";
 export type AppThemePreference = "light" | "dark";
@@ -21,8 +21,8 @@ export interface RecentPdfFile {
 export interface AppSettings {
   defaultSaveDirectory?: string;
   defaultZoom: number;
-  /** 首次打开时让第一页完整可见。已有的阅读会话优先。 */
-  fitPageOnOpen?: boolean;
+  /** 新会话的缩放模式；已有会话优先。 */
+  defaultZoomMode: ZoomMode;
   defaultViewMode: PdfViewMode;
   defaultSavePolicy: DefaultSavePolicy;
   themePreference: AppThemePreference;

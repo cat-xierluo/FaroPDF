@@ -51,7 +51,7 @@ describe("shared contracts", () => {
       pageCount: 12,
       currentPage: 1,
       zoom: 1,
-      viewMode: "continuous",
+      zoomMode: "custom", viewMode: "continuous",
       rotation: 0,
       dirty: false,
       textLayerStatus: "unknown",
@@ -251,6 +251,7 @@ describe("shared contracts", () => {
     const settings: AppSettings = {
       defaultZoom: 1,
       defaultViewMode: "continuous",
+      defaultZoomMode: "custom",
       defaultSavePolicy: "always-export-copy",
       themePreference: "light",
       recentFiles: [],

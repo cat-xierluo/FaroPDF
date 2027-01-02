@@ -14,6 +14,7 @@ export type {
   PdfPageOperationType,
   PdfPageViewport,
   PdfViewMode,
+  ZoomMode,
   TextLayerStatus,
 } from "./pdf/types";
 export type {

@@ -6,7 +6,7 @@ import { getSearchHighlightsForPage, type TextItemRect, type TextSearchState } f
 import type { ReaderState } from "../../modules/reader/readerState";
 import { useReaderKeyboard } from "../../modules/reader/useReaderKeyboard";
 import { rotatedPageSize, rotateRectToRotation } from "../../modules/reader/pageGeometry";
-import { calculateFitPageZoom, calculateFitWidthZoom, resolveEffectiveZoom } from "../../modules/reader/viewMode";
+import { resolveEffectiveZoom } from "../../modules/reader/viewMode";
 import type { PageTextLayerState } from "../../shared/pdf/text";
 import {
   buildContinuousPageLayout,
@@ -228,7 +228,6 @@ export function ReaderCanvas({
       document={document}
       positions={positions}
       positionRequest={readerState.positionRequest}
-      fitPagePending={readerState.fitPagePending}
       onZoomComputed={onZoomComputed}
       onPointerZoom={onPointerZoom}
       onOpenFile={onOpenFile}
@@ -253,7 +252,6 @@ interface DocumentReaderProps {
   positions?: ReaderPositionTracker;
   positionRequest?: ReaderState["positionRequest"];
   document: NonNullable<ReaderState["document"]>;
-  fitPagePending?: boolean;
   onZoomComputed?: ReaderCanvasProps["onZoomComputed"];
   onPointerZoom?: ReaderCanvasProps["onPointerZoom"];
   pageViewports: NonNullable<ReaderState["pageViewports"]>;
@@ -294,7 +292,7 @@ function clampFraction(value: number) {
   return Math.min(Math.max(value, 0), 1);
 }
 
-function DocumentReader({ document, positions, positionRequest, fitPagePending, onZoomComputed, onPointerZoom, pageViewports, pageTextLayers, renderRange, searchState, renderPageToCanvas, renderTextLayer, findTextRects, getPageLinks, onOpenFile, onPageVisible, onPageNavigate, onRequestOcr, onRetryTextProbe }: DocumentReaderProps) {
+function DocumentReader({ document, positions, positionRequest, onZoomComputed, onPointerZoom, pageViewports, pageTextLayers, renderRange, searchState, renderPageToCanvas, renderTextLayer, findTextRects, getPageLinks, onOpenFile, onPageVisible, onPageNavigate, onRequestOcr, onRetryTextProbe }: DocumentReaderProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const scrollerRef = useRef<HTMLElement>(null);
   const [containerWidth, setContainerWidth] = useState(0);
@@ -348,7 +346,7 @@ function DocumentReader({ document, positions, positionRequest, fitPagePending, 
   const lastSeenPageRef = useRef<number | null>(null);
   const lastModeKeyRef = useRef<string | null>(null);
   /** 上一帧几何签名（检测缩放 / fit-width / 旋转 / registry 补全引起的几何变化） */
-  const prevGeometryRef = useRef<{ pageHeights: number[]; renderZoom: number; rotation: number; viewportHeight: number } | null>(null);
+  const prevGeometryRef = useRef<{ pageHeights: number[]; rotation: number; viewportHeight: number } | null>(null);
 
   const isContinuousLike = document.viewMode !== "single" && document.viewMode !== "double";
 
@@ -427,53 +425,58 @@ function DocumentReader({ document, positions, positionRequest, fitPagePending, 
     return maxWidth;
   }, [viewportsByIndex, fallbackViewport, rotation, document.pageCount]);
 
-  const effectiveZoom = useMemo(
-    () =>
-      resolveEffectiveZoom({
-        containerWidth,
-        manualZoom: document.zoom,
-        pageWidth: maxEffectivePageWidth,
-        viewMode: document.viewMode,
-      }),
-    [containerWidth, document.zoom, document.viewMode, maxEffectivePageWidth],
-  );
-
-  // 工具栏百分比与 PDF.js render scale 一一对应；侧栏开合只能改变可用宽度，
-  // 不能再用隐藏的固定倍率放大页面并制造“100% 仍被裁切”的假象。
-  const renderZoom = effectiveZoom;
-
-  useLayoutEffect(() => {
-    if (!onZoomComputed) return;
-    if (document.viewMode === "fit-width" && containerWidth > 0) {
-      onZoomComputed("fit-width", renderZoom);
-      return;
-    }
-    // 初次打开连续文档也可以完整显示首页，保留向下滚动，不设置隐藏固定倍率。
-    if (!fitPagePending || (document.viewMode !== "single" && document.viewMode !== "continuous")) return;
+  // Fit-page uses each upright page's actual dimensions in continuous mode.
+  // A two-page spread shares one scale that fits its combined width and tallest page.
+  const availableHeight = (() => {
     const viewport = containerRef.current;
-    const scroller = scrollerRef.current;
-    if (!viewport || !scroller) return;
+    if (!viewport || viewportHeight <= 0) return 0;
     const style = getComputedStyle(viewport);
-    const width = viewport.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
-    const bannerHeight = viewport.previousElementSibling?.getBoundingClientRect().height ?? 0;
-    const height = scroller.clientHeight - bannerHeight - parseFloat(style.paddingTop) - parseFloat(style.paddingBottom);
-    if (width <= 0 || height <= 0) return;
-    const size = rotatedSizeForPage(document.currentPage);
-    const fit = document.viewMode === "continuous"
-      ? Math.min(calculateFitWidthZoom(size.width, width), (height - READER_CONTINUOUS_PAGE_GAP) / size.height)
-      : calculateFitPageZoom(size.width, size.height, width, height);
-    if (fit > 0) onZoomComputed("fit-page", fit);
-  }, [containerWidth, document.currentPage, document.viewMode, fitPagePending, onZoomComputed, renderZoom, rotatedSizeForPage]);
+    const banner = viewport.previousElementSibling?.getBoundingClientRect().height ?? 0;
+    return viewportHeight - banner - (parseFloat(style.paddingTop) || 0)
+      - (parseFloat(style.paddingBottom) || 0) - (isContinuousLike ? READER_CONTINUOUS_PAGE_GAP : 0);
+  })();
+  const zoomMode = document.zoomMode;
+  const spreadZoom = useMemo(() => {
+    if (document.viewMode !== "double") return undefined;
+    const pages = [document.currentPage, document.currentPage + 1].filter(page => page <= document.pageCount);
+    const sizes = pages.map(rotatedSizeForPage);
+    return resolveEffectiveZoom({
+      zoomMode, manualZoom: document.zoom,
+      pageWidth: sizes.reduce((sum, size) => sum + size.width, 0),
+      pageHeight: Math.max(...sizes.map(size => size.height)),
+      containerWidth: containerWidth - (pages.length > 1 ? 18 : 0),
+      containerHeight: availableHeight,
+    });
+  }, [document.viewMode, document.currentPage, document.pageCount, document.zoom, zoomMode, rotatedSizeForPage, containerWidth, availableHeight]);
+  const zoomForPage = useCallback((pageNumber: number) => {
+    if (spreadZoom !== undefined) return spreadZoom;
+    const size = rotatedSizeForPage(pageNumber);
+    return resolveEffectiveZoom({
+      zoomMode, manualZoom: document.zoom,
+      pageWidth: isContinuousLike && zoomMode === "fit-width" ? maxEffectivePageWidth : size.width,
+      pageHeight: size.height,
+      containerWidth, containerHeight: availableHeight,
+    });
+  }, [spreadZoom, rotatedSizeForPage, zoomMode, document.zoom, isContinuousLike, maxEffectivePageWidth, containerWidth, availableHeight]);
 
-  /** 每页渲染像素尺寸（px；容器、canvas JSX 属性、虚拟化 pageHeights 同源）。 */
+  // Toolbar reports the active page's scale; each page uses its own matching
+  // scale for layout, canvas and text geometry.
+  const renderZoom = zoomForPage(document.currentPage);
+  useLayoutEffect(() => {
+    if (zoomMode !== "custom" && containerWidth > 0 && (zoomMode === "fit-width" || availableHeight > 0)) {
+      onZoomComputed?.(zoomMode, renderZoom);
+    }
+  }, [document.viewMode, zoomMode, containerWidth, availableHeight, renderZoom, onZoomComputed]);
+
   const pagePixelSizes = useMemo(() => {
     const sizes: Array<{ width: number; height: number }> = [];
     for (let pageNumber = 1; pageNumber <= document.pageCount; pageNumber += 1) {
       const size = rotatedSizeForPage(pageNumber);
-      sizes.push({ width: Math.round(size.width * renderZoom), height: Math.round(size.height * renderZoom) });
+      const scale = zoomForPage(pageNumber);
+      sizes.push({ width: Math.round(size.width * scale), height: Math.round(size.height * scale) });
     }
     return sizes;
-  }, [rotatedSizeForPage, renderZoom, document.pageCount]);
+  }, [rotatedSizeForPage, zoomForPage, document.pageCount]);
   const pageHeights = useMemo(() => pagePixelSizes.map((size) => size.height), [pagePixelSizes]);
   const pixelSizeForPage = useCallback(
     (pageNumber: number) => pagePixelSizes[pageNumber - 1] ?? { width: 0, height: 0 },
@@ -661,14 +664,14 @@ function DocumentReader({ document, positions, positionRequest, fitPagePending, 
   // ── 缩放 / fit-width / 旋转 / registry 补全锚点保持：几何变化前后看同一段内容 ──
   useLayoutEffect(() => {
     const prev = prevGeometryRef.current;
-    prevGeometryRef.current = { pageHeights, renderZoom, rotation, viewportHeight };
+    prevGeometryRef.current = { pageHeights, rotation, viewportHeight };
     const scroller = scrollerRef.current;
     if (!scroller || !isContinuousLike || pendingScrollRef.current != null) {
       return;
     }
     if (
       !prev ||
-      (prev.pageHeights === pageHeights && prev.renderZoom === renderZoom && prev.rotation === rotation && prev.viewportHeight === viewportHeight) ||
+      (prev.pageHeights === pageHeights && prev.rotation === rotation && prev.viewportHeight === viewportHeight) ||
       prev.pageHeights.length !== pageHeights.length // 文档切换：无锚可保
     ) {
       return;
@@ -687,7 +690,7 @@ function DocumentReader({ document, positions, positionRequest, fitPagePending, 
       applyWindowFromMeasurement(m, applied);
       recordAnchor(m, anchor.page);
     }
-  }, [pageHeights, renderZoom, rotation, viewportHeight, isContinuousLike, measureContinuousScroll, applyProgrammaticScroll, applyWindowFromMeasurement, recordAnchor]);
+  }, [pageHeights, rotation, viewportHeight, isContinuousLike, measureContinuousScroll, applyProgrammaticScroll, applyWindowFromMeasurement, recordAnchor]);
 
   // ── 旋转的水平轴残留清除（CORE-01 known-failure 根因）──
   // 垂直轴由上面的锚点保持 effect 承载；水平轴从无人管理（scrollLeft 在 src 中
@@ -789,7 +792,7 @@ function DocumentReader({ document, positions, positionRequest, fitPagePending, 
 
   usePagePosition({
     scroller: scrollerRef, tracker: positions, request: positionRequest,
-    page: document.currentPage, rotation, mode: document.viewMode,
+    page: document.currentPage, rotation, mode: document.viewMode, zoomMode: document.zoomMode,
     ready: containerWidth > 0 && viewportsByIndex.has(document.currentPage - 1),
     scrollToY(target) {
       // 恢复后马上更新锚点。全卷尺寸可能在 scroll 事件前补齐，旧锚点不能把阅读区拉回页首。
@@ -801,6 +804,48 @@ function DocumentReader({ document, positions, positionRequest, fitPagePending, 
       }
     },
   });
+
+  // Single-page layout never stacks other pages. A vertical wheel gesture at a
+  // page edge turns one page; zoomed pages scroll normally until the edge.
+  // Keep the gesture latch across re-renders so trackpad inertia cannot skip pages.
+  const singleWheel = useRef({ time: 0, direction: 0, distance: 0, consumed: false });
+  useLayoutEffect(() => {
+    const scroller = scrollerRef.current;
+    if (!scroller || document.viewMode !== "single" || !onPageNavigate) {
+      singleWheel.current = { time: 0, direction: 0, distance: 0, consumed: false };
+      return;
+    }
+    const onWheel = (event: WheelEvent) => {
+      if (event.ctrlKey || event.metaKey || event.altKey || event.shiftKey ||
+          Math.abs(event.deltaY) <= Math.abs(event.deltaX)) return;
+      const direction = Math.sign(event.deltaY);
+      const now = performance.now();
+      const gesture = singleWheel.current;
+      if (now - gesture.time > 180 || direction !== gesture.direction) {
+        gesture.distance = 0;
+        gesture.consumed = false;
+      }
+      gesture.time = now;
+      gesture.direction = direction;
+      if (gesture.consumed) { event.preventDefault(); return; }
+      const max = Math.max(0, scroller.scrollHeight - scroller.clientHeight);
+      if (direction > 0 ? scroller.scrollTop < max - 1 : scroller.scrollTop > 1) {
+        gesture.distance = 0;
+        return;
+      }
+      const next = document.currentPage + direction;
+      if (next < 1 || next > document.pageCount) return;
+      event.preventDefault();
+      const units = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? scroller.clientHeight : 1;
+      gesture.distance += Math.abs(event.deltaY) * units;
+      if (gesture.distance >= 48) {
+        gesture.consumed = true;
+        onPageNavigate(next);
+      }
+    };
+    scroller.addEventListener("wheel", onWheel, { passive: false });
+    return () => scroller.removeEventListener("wheel", onWheel);
+  }, [document.viewMode, document.currentPage, document.pageCount, onPageNavigate]);
 
   usePointerZoom(scrollerRef, renderZoom, onPointerZoom, target => {
     if (applyProgrammaticScroll(target) == null) return;
@@ -915,6 +960,7 @@ function DocumentReader({ document, positions, positionRequest, fitPagePending, 
       <div
         className="reader__viewport"
         data-view-mode={document.viewMode}
+        data-zoom-mode={document.zoomMode}
         ref={containerRef}
         style={viewportStyle}
       >
@@ -947,7 +993,7 @@ function DocumentReader({ document, positions, positionRequest, fitPagePending, 
               rotation={rotation}
               onRetryTextProbe={onRetryTextProbe}
               viewMode={document.viewMode}
-              zoom={renderZoom}
+              zoom={zoomForPage(pageNumber)}
             />
           );
         })}
