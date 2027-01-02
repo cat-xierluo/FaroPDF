@@ -4,7 +4,7 @@ import { spawnSync } from "node:child_process";
 import { mkdtemp, readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, URL } from "node:url";
 import { SCENARIOS, rehearseSyntheticReport, validateSyntheticReport } from "./updater-fixture-report.mjs";
 
 for (const scenario of SCENARIOS) test(`synthetic ${scenario} remains not native ETV`, async () => {
@@ -30,7 +30,7 @@ test("incomplete or contradictory reports cannot be treated as valid or native e
     (r) => { r.download.receivedBytes = 0; },
     (r) => { r.rollback = "verified"; },
   ]) {
-    const report = structuredClone(original); mutate(report);
+    const report = globalThis.structuredClone(original); mutate(report);
     assert.equal(validateSyntheticReport(report), false);
   }
   assert.equal(validateSyntheticReport(undefined), false);
