@@ -1,6 +1,6 @@
 # Apple Vision OCR：原生合成探针与坐标契约（#146）
 
-此目录是未接入生产的第一阶段证据素材；没有新 provider、设置入口、应用二进制、锁文件、网络访问或真实 PDF。Linux 上仅执行独立坐标测试；下述 Swift 源码当前未经过 macOS SDK 编译和执行，原生 OCR、双层 PDF、应用队列、取消均为 **NOT_VERIFIED**。不得据此开启 Vision 或更改 RapidOCR 默认值。
+此目录是未接入生产的分阶段证据素材；没有新 provider、设置入口、应用二进制、锁文件、联网识别或真实业务 PDF。合成几何测试与下面的原生图片探针、合成 PDF 验收器和已知 Unicode 文字层正控相互独立。实际 Vision 到 PDF 的连接、应用队列和取消仍为 **NOT_VERIFIED**。不得据此开启 Vision 或更改 RapidOCR 默认值。
 
 ## 可重复验收
 
@@ -25,7 +25,7 @@ xcrun --sdk macosx swiftc \
 "$probe_dir/vision-probe"
 ```
 
-原生 probe 只在英文与简体中文合成文字均完整识别、归一化坐标处于预期区域、无效语言被拒绝时返回 `PASS_IMAGE_ONLY`（退出 0）；系统不支持、识别不符或异常时 HOLD（退出 1）。参数不符合要求退出 2。任何 JSON 仍将 `pdfTextLayer` 与 `appIntegration` 标记为 `NOT_VERIFIED`。此验证不涉及 PDF 文件、进程取消、应用签名和产品可用性。不要把较新系统的语言表推广到较老版本。
+原生 probe 只在英文与简体中文合成文字均完整识别、归一化坐标处于预期区域、无效语言被拒绝时返回 `PASS_IMAGE_ONLY`（退出 0）；系统不支持、识别不符或异常时 HOLD（退出 1）。参数不符合要求退出 2。 [已完成的双架构 CI](https://github.com/cat-xierluo/FaroPDF/actions/runs/53251596636) 记录 macOS 15.8.3、Xcode 16.4、Vision revision 3，arm64/x86_64 均实际返回 `PASS_IMAGE_ONLY`，中英文均通过且非法语言被拒绝；不是混合语言页面或较旧系统的证据。任何 JSON 仍将 `pdfTextLayer` 与 `appIntegration` 标记为 `NOT_VERIFIED`。此验证不涉及 PDF 文件、进程取消、应用签名和产品可用性。不要把较新系统的语言表推广到较老版本。
 
 ## SDK 与原生边界
 
@@ -67,3 +67,17 @@ PYTHONDONTWRITEBYTECODE=1 python -m unittest discover \
 另一个独立正控针对请求全部两页：使用各自临时目录中的同一合成输入，调用 `assert_all_pages_candidate(fixture)`。A 与 B 必须各自包含两枚独立标记，且保持上述原件、页面框、旋转与像素不变；A 缺失、重复、错角均拒绝。仅 B 输出不得通过全页验收，全页输出亦不得通过仅 B 验收。
 
 本阶段仅在现有 Linux PyMuPDF 环境验证已知合成正控与反控；实际 Vision 识别、双层 PDF 生成、原生传输与队列取消、PDF.js 和其他独立阅读器的真实交叉验收仍为 **NOT_VERIFIED**。
+
+
+## 第三阶段：已知不可见 Unicode 文字层的双阅读器正控
+
+仅使用已有的测试环境（PyMuPDF、FontTools、Node 与 PDF.js），不加入应用运行依赖，不以此替代实际 Vision 输出。以下只运行固定合成 PDF；缺少测试阅读器时失败，不假装通过。
+
+```sh
+PYTHONDONTWRITEBYTECODE=1 python -m unittest discover \
+  -s scripts/etv/vision-native-probe -p 'test_pdf_unicode_layer_proof.py'
+```
+
+已知 B 页正控采用仓库现有 SIL OFL 1.1 Source Han CFF 字体原始字节，明确字符码到 CID 和 ToUnicode 映射，克隆 B 页资源、追加 `3 Tr` 不可见文字内容流。实测 PyMuPDF 1.26.6、FontTools 4.61.1 和 PDF.js 5.6.205（非产品锁定版本）5/5 通过：中英各标记一次、PDF.js 文本项及显示坐标正确，原始选页外文字、源字节、原始内容流/图片/资源记录及 144 DPI 两页像素保持不变。未知字形拒绝，合成调用者独占创建，不代表应用发布/取消门禁。
+
+**生产 HOLD：** 完整字体嵌入正控使约 24 KB 合成输入增至约 13.8 MB，PDF.js 出现首字形重复相关处理警告。该正控只验证特定直接资源、平衡内容流、已知水平标记，不是通用文件处理器。仍需经许可的紧凑字体处理、真实 PDF.js 搜索/选择界面、产品锁定阅读器、实际 Vision 输出到 PDF 的贯通，以及继承资源/一般坐标、实际应用退出/取消和发布保护的验收。保留异常日志，不降低断言。
