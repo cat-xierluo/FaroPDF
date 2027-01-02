@@ -20,7 +20,7 @@ import type { ReaderController } from "../../modules/reader";
 import type { TextSearchController } from "../../modules/search";
 import { formatZoom } from "../../modules/reader/readerLabels";
 import { displayedZoom } from "../../modules/reader/readerState";
-import type { AppCommandId } from "../../shared/app/commands";
+import { commandControlProps, type AppCommandId } from "../../shared/app/commands";
 import type { AppModeId, RightPanelId, UtilityPanelId } from "./types";
 import "./Toolbar.css";
 import { macTitleRegion } from "./DocumentTitlebar";
@@ -84,6 +84,17 @@ export function Toolbar(props: ToolbarProps) {
   const [draft, setDraft] = useState<string | null>(null);
   const pageDraft = draft ?? String(document?.currentPage ?? 1);
   const openPdf = onOpenFile ?? reader.openFile;
+  const commandState = {
+    hasDocument: !!document,
+    currentPage: document?.currentPage,
+    pageCount: document?.pageCount,
+    zoom,
+    canGoBack: !!document && !!reader.state.history?.some((visit) => visit.page !== document.currentPage || visit.withinPage),
+    canGoForward: !!document && !!reader.state.forwardHistory?.some((visit) => visit.page !== document.currentPage || visit.withinPage),
+    canBookmark: !!props.onToggleBookmark,
+    canAddTab: !!props.onNewWorkspace,
+  };
+  const control = (id: AppCommandId) => commandControlProps(id, commandState);
 
   function handleFileChange(event: ChangeEvent<HTMLInputElement>) {
     const file = event.target.files?.[0];
@@ -94,7 +105,7 @@ export function Toolbar(props: ToolbarProps) {
   }
 
   function commitPageDraft() {
-    if (!document) return;
+    if (!document || control("go-page-number").disabled) return;
     setDraft(null);
     const parsed = Number(pageDraft);
     if (cancelJump.current || !pageDraft.trim() || !Number.isInteger(parsed)) {
@@ -134,14 +145,14 @@ export function Toolbar(props: ToolbarProps) {
         </button>
       </div>
 
-      {!document && props.onNewWorkspace && <button type="button" className="tool-button toolbar__new-workspace" onClick={props.onNewWorkspace}
+      {!document && props.onNewWorkspace && <button type="button" className="tool-button toolbar__new-workspace" {...control("file-new-workspace")} onClick={props.onNewWorkspace}
         title="新建空白工作区 (⌘T / Ctrl+T)" aria-label="新建工作区">＋ 新建</button>}
       <div className="toolbar__section toolbar__section--navigation" data-section="navigation" role="group" aria-label="页面导航">
         <button
           aria-label="缩略图与大纲"
           aria-pressed={utilityPanel === "summary"}
           className="compact-button"
-          disabled={!document}
+          {...control("view-summary")}
           onClick={toggleNavigation}
           title="缩略图、大纲与书签"
           type="button"
@@ -153,7 +164,7 @@ export function Toolbar(props: ToolbarProps) {
             aria-label={props.bookmarked ? "移除当前页书签" : "添加当前页书签"}
             aria-pressed={!!props.bookmarked}
             className="compact-button"
-            disabled={!props.onToggleBookmark}
+            {...control("view-add-bookmark")}
             onClick={props.onToggleBookmark}
             title={props.bookmarked ? "移除本机书签 (⌘D / Ctrl+D)" : "添加本机书签 (⌘D / Ctrl+D)"}
             type="button"
@@ -163,17 +174,17 @@ export function Toolbar(props: ToolbarProps) {
         )}
         <div className="toolbar__pair toolbar__history" role="group" aria-label="浏览历史">
           <button aria-label="返回上一处" className="compact-button"
-            disabled={!document || !reader.state.history?.some((visit) => visit.page !== document.currentPage || visit.withinPage)}
+            {...control("go-back")}
             onClick={reader.goBack} title="返回上一处 (Alt+←)" type="button">
             <ArrowLeft aria-hidden="true" size={16} />
           </button>
           <button aria-label="前进到下一处" className="compact-button"
-            disabled={!document || !reader.state.forwardHistory?.some((visit) => visit.page !== document.currentPage || visit.withinPage)}
+            {...control("go-forward")}
             onClick={reader.goForward} title="前进到下一处 (Alt+→)" type="button">
             <ArrowRight aria-hidden="true" size={16} />
           </button>
         </div>
-        <button aria-label="上一页" className="compact-button" disabled={!document || document.currentPage <= 1} onClick={reader.goToPreviousPage} title="上一页" type="button">
+        <button aria-label="上一页" className="compact-button" {...control("go-previous-page")} onClick={reader.goToPreviousPage} title="上一页" type="button">
           <ChevronLeft aria-hidden="true" size={15} />
         </button>
         <label className="page-control" aria-label="页码跳转">
@@ -181,7 +192,7 @@ export function Toolbar(props: ToolbarProps) {
             aria-label="页码"
             ref={props.pageField}
             title="跳转页码 (⌘L / Ctrl+L)"
-            disabled={!document}
+            {...control("go-page-number")}
             inputMode="numeric"
             min={1}
             max={document?.pageCount ?? 1}
@@ -203,7 +214,7 @@ export function Toolbar(props: ToolbarProps) {
           />
           <span>{document ? `/ ${document.pageCount}` : "—"}</span>
         </label>
-        <button aria-label="下一页" className="compact-button" disabled={!document || document.currentPage >= document.pageCount} onClick={reader.goToNextPage} title="下一页" type="button">
+        <button aria-label="下一页" className="compact-button" {...control("go-next-page")} onClick={reader.goToNextPage} title="下一页" type="button">
           <ChevronRight aria-hidden="true" size={15} />
         </button>
       </div>
@@ -213,38 +224,40 @@ export function Toolbar(props: ToolbarProps) {
           <span className="zoom-control" aria-label={`缩放 ${formatZoom(zoom)}`}>{formatZoom(zoom)}<ChevronDown aria-hidden="true" size={13} /></span>
           <select
             aria-label="缩放预设"
-            disabled={!document}
+            {...control("view-zoom-preset")}
             onChange={(event) => {
               const value = event.currentTarget.value;
-              if (value === "fit-width" || value === "fit-page") reader.setZoomPreset(value);
-              else if (value) reader.setZoom(Number(value));
+              if (control("view-zoom-preset").disabled) return;
+              if (value === "fit-width" || value === "fit-page") {
+                if (value !== "fit-page" || !control("view-fit-page").disabled) reader.setZoomPreset(value);
+              } else if (value && (value !== "1" || !control("view-actual-size").disabled)) reader.setZoom(Number(value));
             }}
             value=""
           >
             <option disabled value="">当前 {formatZoom(zoom)}</option>
-            <option value="fit-page">适合整页 (⌘9 / Ctrl+9)</option>
+            <option {...control("view-fit-page")} value="fit-page">适合整页 (⌘9 / Ctrl+9)</option>
             <option value="fit-width">适合宽度</option>
-            <option value="1">实际大小 (100%, ⌘0 / Ctrl+0)</option>
+            <option {...control("view-actual-size")} value="1">实际大小 (100%, ⌘0 / Ctrl+0)</option>
             {[0.5, 0.75, 1.25, 1.5, 2, 3, 4].map((value) => (
               <option key={value} value={value}>{value * 100} %</option>
             ))}
           </select>
         </label>
         <div className="toolbar__pair toolbar__steps">
-          <button aria-label="缩小" className="compact-button" disabled={!document || zoom <= 0.25} onClick={reader.zoomOut} title="缩小" type="button">
+          <button aria-label="缩小" className="compact-button" {...control("view-zoom-out")} onClick={reader.zoomOut} title="缩小" type="button">
             <Minus aria-hidden="true" size={17} />
           </button>
-          <button aria-label="放大" className="compact-button" disabled={!document || zoom >= 4} onClick={reader.zoomIn} title="放大" type="button">
+          <button aria-label="放大" className="compact-button" {...control("view-zoom-in")} onClick={reader.zoomIn} title="放大" type="button">
             <Plus aria-hidden="true" size={17} />
           </button>
         </div>
-        <select aria-label="视图模式" className="toolbar__view" disabled={!document} onChange={(event) => reader.setViewMode(event.target.value as typeof viewMode)} value={viewMode}>
+        <select aria-label="视图模式" className="toolbar__view" {...control("view-mode-select")} onChange={(event) => reader.setViewMode(event.target.value as typeof viewMode)} value={viewMode}>
           {viewModes.map((option) => <option key={option.id} value={option.id}>{option.label}</option>)}
         </select>
-        <button aria-label="逆时针旋转" className="compact-button" disabled={!document} onClick={reader.rotateCounterClockwise} title="逆时针旋转" type="button">
+        <button aria-label="逆时针旋转" className="compact-button" {...control("view-rotate-counterclockwise")} onClick={reader.rotateCounterClockwise} title="逆时针旋转" type="button">
           <RotateCcw aria-hidden="true" size={15} />
         </button>
-        <button aria-label="顺时针旋转" className="compact-button" disabled={!document} onClick={reader.rotateClockwise} title="顺时针旋转" type="button">
+        <button aria-label="顺时针旋转" className="compact-button" {...control("view-rotate-clockwise")} onClick={reader.rotateClockwise} title="顺时针旋转" type="button">
           <RotateCw aria-hidden="true" size={15} />
         </button>
       </div>

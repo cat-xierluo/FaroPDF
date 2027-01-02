@@ -1,0 +1,43 @@
+/* About-only layout; uses the settings shell's existing dimensions and scroll. */
+.about-section { gap: 10px; }
+.about-product { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.about-product__icon { flex: 0 0 54px; width: 54px; height: 54px; object-fit: contain; }
+.about-product__identity { min-width: 0; }
+.about-product h3 { margin: 0; font-size: 18px; line-height: 24px; font-weight: 600; }
+.about-product p { margin: 2px 0 0; color: var(--muted); font-size: 12px; line-height: 17px; }
+.about-info-panel { border: 1px solid var(--border); border-radius: 8px; background: var(--surface-strong); }
+.about-info-row { display: grid; grid-template-columns: 52px minmax(0, 1fr); gap: 8px; align-items: center; padding: 8px 12px; min-width: 0; }
+.about-info-row + .about-info-row { border-top: 1px solid var(--border); }
+.about-info-row--update { align-items: start; }
+.about-info-label { color: var(--muted); font-size: 12px; }
+.about-version { justify-self: end; font-family: var(--number-face); color: var(--fg); }
+.about-update-content { display: grid; grid-template-columns: minmax(100px, 1fr) minmax(0, auto); gap: 6px 10px; min-width: 0; align-items: start; }
+.about-update-status { min-width: 0; overflow-wrap: anywhere; color: var(--fg); font-weight: 600; }
+.about-update-status small { display: block; color: var(--muted); font-weight: 400; font-size: 12px; line-height: 16px; }
+.about-update-actions, .about-feedback-actions, .about-links, .about-footer { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 12px; min-width: 0; }
+.about-update-actions { justify-content: flex-end; max-width: 250px; }
+.about-auto-toggle { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; color: var(--fg); }
+.about-auto-toggle input[type="checkbox"] { accent-color: var(--accent); margin: 0; width: 16px; height: 16px; }
+.about-auto-toggle input:focus-visible, .about-link:focus-visible, .about-feedback textarea:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.about-update-content > .about-link, .about-update-hint { grid-column: 1 / -1; justify-self: start; }
+.about-update-hint { color: var(--muted); font-size: 11px; line-height: 15px; }
+.about-section .about-check-primary:not(:disabled) { background: var(--accent); color: var(--on-accent); border-color: var(--accent); font-weight: 600; }
+.about-section .about-check-primary:not(:disabled):hover { background: var(--accent-soft); color: var(--accent); }
+.about-section .about-check-primary:not(:disabled):active { background: var(--accent); color: var(--on-accent); }
+.about-link { appearance: none; align-self: flex-start; display: inline-flex; align-items: center; border: 1px solid transparent; border-radius: 6px; background: transparent; color: var(--accent); padding: 3px 5px; font: inherit; font-size: 12px; text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
+button.about-link { min-height: var(--settings-control-height, 34px); border-color: var(--muted); }
+.about-link:hover { border-color: var(--accent); background: var(--accent-soft); }
+.about-link:focus-visible { border-color: var(--accent); }
+.about-feedback { border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px; display: grid; gap: 7px; min-width: 0; }
+.about-feedback h3 { margin: 0; font-size: 14px; line-height: 20px; font-weight: 600; }
+.about-feedback p { margin: 0; color: var(--muted); font-size: 12px; line-height: 16px; }
+.about-feedback textarea { appearance: none; resize: vertical; box-sizing: border-box; width: 100%; min-height: 68px; padding: 7px 9px; border: 1px solid var(--muted); border-radius: 6px; background: var(--surface-strong); color: var(--fg); font: inherit; }
+.about-feedback textarea::placeholder { color: var(--muted); }
+.about-feedback textarea:focus-visible { border-color: var(--accent); }
+.about-feedback .about-feedback-message { color: var(--fg); }
+.about-footer { border-top: 1px solid var(--border); padding-top: 5px; color: var(--muted); font-size: 12px; }
+
+@media (max-width: 600px) {
+  .about-update-content { grid-template-columns: minmax(0, 1fr); }
+  .about-update-actions { max-width: none; justify-content: flex-start; }
+}

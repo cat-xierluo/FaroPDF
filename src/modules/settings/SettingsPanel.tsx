@@ -14,6 +14,7 @@ import { Book, Info, Keyboard, Settings, X } from "../../components/layout/Matri
 import "./SettingsPanel.css";
 
 interface SettingsPanelProps {
+  /** Retains the existing reader-mode presentation without exposing recent-file actions. */
   readerActions?: ReaderSettingsActions;
   onOpenReleaseLog?: () => void;
   /** 打开时默认定位到的 section；原生“关于”菜单会直接进入 about。 */
@@ -88,7 +89,7 @@ export function SettingsPanel({ initialSection = "general", open, onClose, setti
     return () => mediaQuery.removeEventListener("change", handler);
   }, []);
 
-  // 设置通过 portal 呈现。动态重新取控件，兼容切页、删除最后一个记录和惰性渲染。
+  // 设置通过 portal 呈现。动态重新取控件，兼容切页和惰性渲染。
   useEffect(() => {
     if (!open) {
       return;

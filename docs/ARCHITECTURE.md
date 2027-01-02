@@ -23,6 +23,8 @@
 
 生产入口为 `App → DocumentPane → ReadingShell`。同一窗口的标签顺序和活动编号由 `tabReducer` 管理。桌面多选和拖入按路径去重，优先打开选中项。每个标签持有独立的阅读、打开、检索、批注、撤销和侧栏状态。空白标签占有自己的编号，选择文件后在该槽内加载。全局设置和最近记录共享，写入排队。`文件 › 新建窗口` 通过 Tauri 创建带同一 Mac 标题栏样式的次级窗口；每窗各自 hydrate 设置。原生菜单命令与拖入事件按 `emit_to` 只送达聚焦或接收窗口，前端监听器绑定自身 `WebviewWindow` 标签（Tauri 的默认 `Any` 目标会广播到所有窗口）。设置写入后宿主向其他窗口发出 `settings-changed`，各窗口重新读取而不触碰自己的标签与草稿。历史 `AppShell` 仍冻结。
 
+ISS-UX-21：生产阅读控件的 `AppCommandId` 与纯启用谓词在 `src/shared/app/commands.ts` 声明，Toolbar / DocumentTitlebar / ReviewModes 消费 `commandControlProps`；局部回调继续调用 Reader、书签及标签页已有业务守卫。原生菜单桥仍只接受 `ACTIVE_NATIVE_MENU_COMMAND_IDS`，不因目录加入命令而注册新的原生操作或按键。
+
 切换前记录纸面相对坐标，退出当前画布，保留文档控制器。只有前台挂载画布、处理阅读快捷键和显示口令或错误。回切使用原视图和坐标，已消费的检索定位不重复执行。关闭解除异步请求、释放 PDF.js 文档与存储槽，迟到的回调不能改写其他标签。
 
 | 环节 | 责任与不变量 |
