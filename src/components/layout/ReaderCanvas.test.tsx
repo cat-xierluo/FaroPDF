@@ -71,6 +71,52 @@ describe("ReaderCanvas 阅读深化", () => {
     expect(viewport).toHaveAttribute("data-zoom-mode", "fit-width");
   });
 
+  test("fit-page 在 OCR 提示条挂载完成的同次布局即扣除其高度，后续不延迟改变文字层倍率", () => {
+    const onZoomComputed = vi.fn();
+    const height = vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockImplementation(function (this: HTMLElement) {
+      return this.classList.contains("reader") ? 716 : 0;
+    });
+    const originalRect = Element.prototype.getBoundingClientRect;
+    const box = vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
+      return this.classList.contains("reader__status-banner") ? new DOMRect(0, 0, 1200, 60) : originalRect.call(this);
+    });
+    (globalThis as { ResizeObserver?: typeof ResizeObserver }).ResizeObserver = class {
+      constructor(private readonly callback: ResizeObserverCallback) {}
+      observe(target: Element) {
+        if (target.classList.contains("reader__viewport")) {
+          // A stable viewport width; adding the banner changes only the available height.
+          this.callback([{ target, contentRect: new DOMRect(0, 0, 1200, 0) } as ResizeObserverEntry], this as unknown as ResizeObserver);
+        }
+      }
+      unobserve() {}
+      disconnect() {}
+    } as unknown as typeof ResizeObserver;
+    try {
+      const document = { ...baseDocument, pageCount: 2, zoomMode: "fit-page" as const };
+      const initial = makeState({ document, pageTextLayers: [{ status: "available" }, { status: "unknown" }] });
+      const { rerender } = render(<ReaderCanvas readerState={initial} onZoomComputed={onZoomComputed} />);
+      const before = onZoomComputed.mock.lastCall?.[1] as number;
+      expect(before).toBeGreaterThan(0);
+      rerender(<ReaderCanvas readerState={makeState({
+        document: { ...document, textLayerStatus: "partial", ocrStatus: "needed" },
+        pageTextLayers: [{ status: "available" }, { status: "missing" }],
+      })} onZoomComputed={onZoomComputed} />);
+      expect(screen.getByText("部分页面缺少可搜索文字层（扫描页）。")).toBeInTheDocument();
+      const after = onZoomComputed.mock.lastCall?.[1] as number;
+      expect(before - after).toBeCloseTo(60 / 792, 5);
+      // An unrelated state render must not be required to finally apply the banner height.
+      const calls = onZoomComputed.mock.calls.length;
+      rerender(<ReaderCanvas readerState={makeState({
+        document: { ...document, dirty: true, textLayerStatus: "partial", ocrStatus: "needed" },
+        pageTextLayers: [{ status: "available" }, { status: "missing" }],
+      })} onZoomComputed={onZoomComputed} />);
+      expect(onZoomComputed.mock.calls.length).toBe(calls);
+    } finally {
+      height.mockRestore();
+      box.mockRestore();
+    }
+  });
+
   test("double 模式按 viewMode=double 渲染", () => {
     const state = makeState({
       document: { ...baseDocument, viewMode: "double", currentPage: 3 },

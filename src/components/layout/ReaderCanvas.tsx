@@ -297,6 +297,7 @@ function DocumentReader({ document, positions, positionRequest, onZoomComputed, 
   const scrollerRef = useRef<HTMLElement>(null);
   const [containerWidth, setContainerWidth] = useState(0);
   const [viewportHeight, setViewportHeight] = useState(0);
+  const [availableHeight, setAvailableHeight] = useState(0);
   const activeHitPageNumber = searchState?.activeHit?.pageNumber;
   // 虚拟页可反复挂载。一次显式定位只滚动一次，后台索引和手动滚动不会抢回视口。
   const navigationRequest = searchState?.navigationRequest;
@@ -350,30 +351,50 @@ function DocumentReader({ document, positions, positionRequest, onZoomComputed, 
 
   const isContinuousLike = document.viewMode !== "single" && document.viewMode !== "double";
 
+  // ISS-RDR-03 OCR 提示分级：聚合 partial（探测完成）→ 软提示「部分页面缺少」；
+  // 其余 needs 场景（missing / unknown+needed）→ 原整卷强提示。混合文档不再
+  // 用首页代表全卷后，文字+扫描混合卷展示的是部分缺失而非「全文不可搜索」。
+  const showPartialOcrBanner = document.textLayerStatus === "partial" && textLayerProbeComplete;
+  const showFullOcrBanner = !showPartialOcrBanner && document.ocrStatus === "needed";
+
+
   // active 命中的页级定位（ISS-RDR-01 起由 scroll-to-page 合同承载）：
   // 搜索激活 → App 侧 onSelectPage(activeHit.pageNumber) → setCurrentPage →
   // 本组件的程序化跳页分支挂载目标页并把页中心对到视口中心；
   // 页内位置等 PdfPage 的命中矩形挂载后由 revealHit 微调。
 
-  // 监听容器尺寸变化：fit-width 模式需要实时计算缩放；同时联动重测滚动窗口
+  // Measure the committed layout, never the previous DOM during render.
+  // In mixed scans the OCR banner is mounted when probing finishes. If its
+  // height is read one render late, a later scroll/selection update can rescale
+  // the visible paper and destroy text spans in the middle of a real drag.
   useLayoutEffect(() => {
     const node = containerRef.current;
     const scroller = scrollerRef.current;
     if (!node || !scroller) return;
-    setViewportHeight(scroller.clientHeight);
+    const banner = node.previousElementSibling;
+    const measureHeight = () => {
+      const height = scroller.clientHeight;
+      const style = getComputedStyle(node);
+      setViewportHeight(height);
+      setAvailableHeight(Math.max(0, height - (banner?.getBoundingClientRect().height ?? 0)
+        - (parseFloat(style.paddingTop) || 0) - (parseFloat(style.paddingBottom) || 0)
+        - (isContinuousLike ? READER_CONTINUOUS_PAGE_GAP : 0)));
+    };
+    measureHeight();
     if (typeof ResizeObserver === "undefined") return;
     const observer = new ResizeObserver((entries) => {
       for (const entry of entries) {
         if (entry.target === node) setContainerWidth(entry.contentRect.width);
       }
-      setViewportHeight(scroller.clientHeight);
+      measureHeight();
     });
     observer.observe(node);
     observer.observe(scroller);
+    if (banner) observer.observe(banner);
     return () => {
       observer.disconnect();
     };
-  }, []);
+  }, [isContinuousLike, showFullOcrBanner, showPartialOcrBanner]);
 
   // ── ISS-RDR-02 逐页几何真值 ─────────────────────────────────────────
   // 旧版用 pageViewports[0] 推全卷统一宽高（registry 缺失时下面仍以首页兜底，
@@ -427,14 +448,6 @@ function DocumentReader({ document, positions, positionRequest, onZoomComputed, 
 
   // Fit-page uses each upright page's actual dimensions in continuous mode.
   // A two-page spread shares one scale that fits its combined width and tallest page.
-  const availableHeight = (() => {
-    const viewport = containerRef.current;
-    if (!viewport || viewportHeight <= 0) return 0;
-    const style = getComputedStyle(viewport);
-    const banner = viewport.previousElementSibling?.getBoundingClientRect().height ?? 0;
-    return viewportHeight - banner - (parseFloat(style.paddingTop) || 0)
-      - (parseFloat(style.paddingBottom) || 0) - (isContinuousLike ? READER_CONTINUOUS_PAGE_GAP : 0);
-  })();
   const zoomMode = document.zoomMode;
   const spreadZoom = useMemo(() => {
     if (document.viewMode !== "double") return undefined;
@@ -917,12 +930,6 @@ function DocumentReader({ document, positions, positionRequest, onZoomComputed, 
       void onOpenFile?.(file);
     }
   }
-
-  // ISS-RDR-03 OCR 提示分级：聚合 partial（探测完成）→ 软提示「部分页面缺少」；
-  // 其余 needs 场景（missing / unknown+needed）→ 原整卷强提示。混合文档不再
-  // 用首页代表全卷后，文字+扫描混合卷展示的是部分缺失而非「全文不可搜索」。
-  const showPartialOcrBanner = document.textLayerStatus === "partial" && textLayerProbeComplete;
-  const showFullOcrBanner = !showPartialOcrBanner && document.ocrStatus === "needed";
 
   return (
     <main
