@@ -449,6 +449,12 @@ function DocumentReader({ document, positions, positionRequest, onZoomComputed, 
   // Fit-page uses each upright page's actual dimensions in continuous mode.
   // A two-page spread shares one scale that fits its combined width and tallest page.
   const zoomMode = document.zoomMode;
+  // Fit-width initially falls back to the manual scale until the reading
+  // width is measured. That provisional paper is not a reading position:
+  // carrying its center into the first fitted layout would scroll a newly
+  // opened document into the middle of page one. Other modes keep their
+  // existing geometry lifecycle.
+  const continuousGeometryReady = zoomMode !== "fit-width" || containerWidth > 0;
   const spreadZoom = useMemo(() => {
     if (document.viewMode !== "double") return undefined;
     const pages = [document.currentPage, document.currentPage + 1].filter(page => page <= document.pageCount);
@@ -527,7 +533,7 @@ function DocumentReader({ document, positions, positionRequest, onZoomComputed, 
   const measureContinuousScroll = useCallback((): ContinuousScrollMeasurement | null => {
     const scroller = scrollerRef.current;
     const viewport = containerRef.current;
-    if (!scroller || !viewport || !isContinuousLike) {
+    if (!scroller || !viewport || !isContinuousLike || !continuousGeometryReady) {
       return null;
     }
     const viewportHeight = scroller.clientHeight;
@@ -556,7 +562,7 @@ function DocumentReader({ document, positions, positionRequest, onZoomComputed, 
       scrollTop: scroller.scrollTop,
       viewportHeight,
     };
-  }, [isContinuousLike, spacerLayout, pageHeights, document.pageCount]);
+  }, [isContinuousLike, continuousGeometryReady, spacerLayout, pageHeights, document.pageCount]);
 
   const applyWindowFromMeasurement = useCallback((m: ContinuousScrollMeasurement, scrollTopOverride?: number) => {
     const scrollTop = scrollTopOverride ?? m.scrollTop;
@@ -728,6 +734,9 @@ function DocumentReader({ document, positions, positionRequest, onZoomComputed, 
   //    程序化跳页（键盘 / 前往菜单 / 历史 / 会话恢复 / 搜索 / 书签全部经
   //    setCurrentPage 共用此入口），先挂目标窗口，commit 后写 scrollTop。
   useLayoutEffect(() => {
+    // Do not consume a requested page against the provisional geometry.
+    // Once measured, the normal page-jump and saved-position paths still run.
+    if (isContinuousLike && !continuousGeometryReady) return;
     const modeKey = isContinuousLike ? "continuous" : document.viewMode;
     const pageChanged = document.currentPage !== lastSeenPageRef.current;
     const modeChanged = lastModeKeyRef.current !== null && lastModeKeyRef.current !== modeKey;
@@ -778,6 +787,7 @@ function DocumentReader({ document, positions, positionRequest, onZoomComputed, 
     document.ocrStatus,
     document.pageCount,
     isContinuousLike,
+    continuousGeometryReady,
     pageHeights,
     windowRange,
     measureContinuousScroll,

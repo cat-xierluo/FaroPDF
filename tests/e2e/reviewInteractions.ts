@@ -101,7 +101,18 @@ export async function exerciseReview(page: Page) {
   await rect.waitFor();
   await page.keyboard.press("Escape");
   await paint(page);
-  expect(await darkInk(page, box)).toBeGreaterThan(ink * .85);
+  // Saving and closing the properties panel can preserve the reading anchor
+  // at a different scrollTop in fit-width. Measure the same title again,
+  // not the stale pre-panel viewport rectangle (which can now be blank).
+  const currentBox = (await title.boundingBox())!;
+  const currentReader = (await page.locator("main.reader").boundingBox())!;
+  expect(Math.abs(currentBox.width - box.width)).toBeLessThan(2);
+  expect(Math.abs(currentBox.height - box.height)).toBeLessThan(2);
+  expect(currentBox.x).toBeGreaterThanOrEqual(currentReader.x);
+  expect(currentBox.y).toBeGreaterThanOrEqual(currentReader.y);
+  expect(currentBox.x + currentBox.width).toBeLessThanOrEqual(currentReader.x + currentReader.width);
+  expect(currentBox.y + currentBox.height).toBeLessThanOrEqual(currentReader.y + currentReader.height);
+  expect(await darkInk(page, currentBox)).toBeGreaterThan(ink * .85);
   async function aligned() {
     await paint(page);
     // 缩放时文字层异步重建，等待真实对齐（保留 2px 上限）。

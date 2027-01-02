@@ -20,6 +20,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { chromium, type Browser, type BrowserContext, type Page } from "playwright";
 import { beforeAll, describe, expect, test } from "vitest";
 import { PDFDocument } from "pdf-lib";
+import { createMixedChineseSample } from "./readingSample";
 import { registerPreviewCleanup } from "./previewCleanup";
 
 const PROJECT_ROOT = process.cwd();
@@ -272,6 +273,43 @@ beforeAll(async () => {
 registerPreviewCleanup(() => ({ browser, previewProc }));
 
 describe("ISS-RDR-02 mixed-geometry（production preview + chromium）", () => {
+
+  test("ISS-UX-25 fresh fit-width opens at the top of page one, not a provisional zoom anchor", async () => {
+    const context = await browser!.newContext({ viewport: { width: 1280, height: 840 }, deviceScaleFactor: 2 });
+    try {
+      const page = await context.newPage();
+      await page.route("**/*", route => route.request().url().startsWith(previewUrl) ? route.continue() : route.abort());
+      await page.goto(previewUrl, { waitUntil: "domcontentloaded" });
+      await page.getByTestId("welcome-file-input").setInputFiles({
+        name: "fresh-fit-width.pdf", mimeType: "application/pdf", buffer: await createMixedChineseSample(),
+      });
+      const span = page.locator('.pdf-page[data-page-number="1"] .pdf-text-layer:not([data-layout-pending]) span')
+        .filter({ hasText: "全文检索目录" }).first();
+      await span.waitFor();
+      await page.waitForFunction(() => {
+        const view = document.querySelector(".reader__viewport");
+        const paper = view?.querySelector('.pdf-page[data-page-number="1"] .page-container')?.getBoundingClientRect();
+        const reader = document.querySelector(".reader");
+        return view?.getAttribute("data-zoom-mode") === "fit-width" && view.getAttribute("data-view-mode") === "continuous" &&
+          paper && reader && paper.height > reader.clientHeight && paper.width > 1000;
+      });
+      await page.evaluate(async () => {
+        await document.fonts.ready;
+        for (let i = 0; i < 3; i++) await new Promise(requestAnimationFrame);
+      });
+      // This is a fresh open: deliberately no scrollIntoView, wheel or navigation.
+      const geometry = await span.evaluate(el => {
+        const reader = el.closest(".reader")!;
+        const text = el.getBoundingClientRect(), viewport = reader.getBoundingClientRect();
+        return { top: reader.scrollTop, textTop: text.top, textBottom: text.bottom,
+          viewTop: viewport.top, viewBottom: viewport.bottom };
+      });
+      expect(await page.locator('input[aria-label="页码"]').inputValue()).toBe("1");
+      expect(geometry.top, "fresh open scrollTop before user navigation").toBeLessThanOrEqual(2);
+      expect(geometry.textTop).toBeGreaterThanOrEqual(geometry.viewTop);
+      expect(geometry.textBottom).toBeLessThanOrEqual(geometry.viewBottom);
+    } finally { await context.close(); }
+  }, 90_000);
 
   test("ISS-UX-25 A4 portrait default remains readable and pointer down does not move the text layer", async () => {
     const context = await browser!.newContext({ viewport: { width: 1280, height: 820 } });

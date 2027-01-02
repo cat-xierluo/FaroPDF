@@ -908,7 +908,20 @@ describe.skipIf(!RUN_SURFACE_GATE)("单文档阅读路径 · 构建产物", () =
       await button("关闭当前 PDF").click();
       await open();
       expect(await number.inputValue()).toBe("1");
-      expect(await page.locator(".pdf-page").first().evaluate(node => node.clientHeight)).toBeLessThan(748);
+      // Disabling resume restores the user-approved fresh fit-width default,
+      // not the old saved manual 300% zoom or the former fit-page default.
+      const viewport = page.locator(".reader__viewport");
+      expect(await viewport.getAttribute("data-view-mode")).toBe("continuous");
+      expect(await viewport.getAttribute("data-zoom-mode")).toBe("fit-width");
+      await page.waitForFunction(() => {
+        const reader = document.querySelector("main.reader");
+        const paper = reader?.querySelector('.pdf-page[data-page-number="1"] .page-container')?.getBoundingClientRect();
+        return reader && paper && paper.height > reader.clientHeight &&
+          paper.width > reader.clientWidth * .85 && paper.width <= reader.clientWidth + 2 &&
+          reader.scrollHeight > reader.clientHeight;
+      });
+      expect(await scroller.evaluate(node => node.scrollTop)).toBeLessThanOrEqual(2);
+      expect(await scroller.evaluate(node => node.scrollLeft)).toBeLessThanOrEqual(2);
     } finally {
       await page.close();
     }
