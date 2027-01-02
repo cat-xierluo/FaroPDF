@@ -17,6 +17,7 @@
  *
  * 端口：4200-4205（避开 4173-4177 / 4182-4187 / 4188-4193 / 4194-4199）。
  */
+import { closeStatusPage, expandStatusPage } from "./statusPage";
 import { existsSync } from "node:fs";
 import { spawn, type ChildProcess } from "node:child_process";
 import { createServer } from "node:net";
@@ -226,7 +227,9 @@ describe("CORE-01 错误恢复验收（production）", () => {
 
       await page.getByTestId("welcome-file-input").setInputFiles(REFERENCE_PDF);
       await waitForStatus(page, /页码：\s*1\s*\/\s*5/, 45_000);
+      await expandStatusPage(page);
       await page.getByRole("button", { name: "下一页", exact: true }).click();
+      await closeStatusPage(page);
       await waitForStatus(page, /页码：\s*2\s*\/\s*5/);
       await page.locator('input[aria-label="选择本地 PDF 文件"]').setInputFiles(FIXTURES.encryptedPdf);
       await waitForCount(page, "reader-error-password-input", 1, 20_000);

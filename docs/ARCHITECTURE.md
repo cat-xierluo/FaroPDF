@@ -666,7 +666,8 @@ export interface OcrProviderConfig {
 export interface AppSettings {
   defaultSaveDirectory?: string;
   defaultZoom: number;
-  defaultViewMode: 'continuous' | 'single' | 'double' | 'fit-width';
+  defaultViewMode: 'continuous' | 'single' | 'double';
+  defaultZoomMode: 'fit-width' | 'fit-page' | 'custom';
   defaultSavePolicy: 'always-export-copy' | 'ask-each-time' | 'allow-overwrite-with-confirmation';
   themePreference: 'light' | 'dark';
   recentFiles: Array<{ path: string; name: string; lastOpenedAt: string }>;

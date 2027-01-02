@@ -50,12 +50,12 @@ const initialDoc = {
   fingerprint: "fixture-properties-fingerprint", currentPage: 1, pageCount: 1, zoom: 1,
   viewMode: "continuous", rotation: 0, textLayerStatus: "available", ocrStatus: "not-needed", dirty: false,
 };
-function setup() {
+function setup(pageCount = 1) {
   const identity = "fixture-review-properties.identity";
   const key = "faropdf.review.v1." + identity;
   localStorage.removeItem(key);
   const reader = {
-    state: { status: "ready", defaults: { viewMode: "continuous", zoom: 1 }, document: initialDoc,
+    state: { status: "ready", defaults: { viewMode: "continuous", zoom: 1 }, document: { ...initialDoc, pageCount },
       pageViewports: [{ pageIndex: 0, width: 400, height: 600, scale: 1, rotation: 0 }],
       renderRange: { startPage: 0, endPage: 0, pageNumbers: [1] } },
     getReviewIdentity: async () => identity, setCurrentPage: vi.fn(),
@@ -82,7 +82,7 @@ function setup() {
       utilityPanel={panel} onUtilityPanelChange={setPanel} onSettingsChange={vi.fn()} openDocument={coordinator}/>;
   }
   const result = render(<Harness />);
-  return { ...result, key, user: userEvent.setup(), switchTo, remove, open, handle: () => handle };
+  return { ...result, key, user: userEvent.setup(), reader, switchTo, remove, open, handle: () => handle };
 }
 const marks = () => JSON.parse(screen.getByTestId("synthetic-journal").textContent ?? "[]") as Mark[];
 const preview = () => JSON.parse(screen.getByTestId("synthetic-preview").textContent ?? "null") as Mark | null;
@@ -236,5 +236,34 @@ test("真实 PageMarks 指针路径使用分工具默认属性，既有选中使
     expect(within(panel()).getByRole("button", { name: "编辑便笺" })).toBeEnabled();
     await f.user.click(screen.getByRole("searchbox", { name: "全文搜索" }));
     expect(screen.getByRole("complementary", { name: "搜索侧栏" })).toBeInTheDocument();
+  } finally { f.unmount(); localStorage.removeItem(f.key); }
+});
+
+test("实际 ReadingShell 只在状态栏提供跳页，快捷键打开同一个输入且设置中不可跳页", async () => {
+  const f = setup(5);
+  try {
+    const toolbar = screen.getByTestId("app-toolbar");
+    expect(within(toolbar).queryByRole("spinbutton", { name: "页码" })).not.toBeInTheDocument();
+    expect(within(toolbar).queryByRole("button", { name: "上一页" })).not.toBeInTheDocument();
+    expect(within(toolbar).queryByRole("button", { name: "下一页" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("spinbutton", { name: "页码" })).not.toBeInTheDocument();
+    await f.user.keyboard("{Control>}l{/Control}");
+    const status = screen.getByTestId("status-bar");
+    const input = within(status).getByRole("spinbutton", { name: "页码" });
+    expect(input).toHaveFocus();
+    await f.user.clear(input);
+    await f.user.type(input, "3{Enter}");
+    expect(f.reader.setCurrentPage).toHaveBeenCalledTimes(1);
+    expect(f.reader.setCurrentPage).toHaveBeenCalledWith(3);
+    expect(within(status).queryByRole("spinbutton")).not.toBeInTheDocument();
+    await f.user.click(within(status).getByRole("button", { name: "跳转页码" }));
+    await f.user.click(within(status).getByRole("button", { name: "下一页" }));
+    expect(f.reader.goToNextPage).toHaveBeenCalledTimes(1);
+    await f.user.keyboard("{Escape}");
+    await f.user.click(screen.getByRole("button", { name: "设置" }));
+    expect(within(status).getByRole("button", { name: "跳转页码" })).toBeDisabled();
+    await f.user.keyboard("{Control>}l{/Control}");
+    expect(within(status).queryByRole("spinbutton")).not.toBeInTheDocument();
+    expect(f.reader.setCurrentPage).toHaveBeenCalledTimes(1);
   } finally { f.unmount(); localStorage.removeItem(f.key); }
 });

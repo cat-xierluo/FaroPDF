@@ -29,7 +29,7 @@ const SHORTCUTS: Partial<Record<string, string>> = {
 };
 
 const LAYER_LABEL = { primary: "一级", secondary: "二级", tertiary: "三级" } as const;
-const ENTRY_LABEL = { toolbar: "顶部工具栏", titlebar: "标签页标题栏", "context-toolbar": "上下文工具条", "more-menu": "更多菜单", "native-menu": "原生菜单", panel: "右侧面板" } as const;
+const ENTRY_LABEL = { toolbar: "顶部工具栏", titlebar: "标签页标题栏", statusbar: "状态栏", "context-toolbar": "上下文工具条", "more-menu": "更多菜单", "native-menu": "原生菜单", panel: "右侧面板" } as const;
 
 const CONTEXT_TOOLS: ReadonlyArray<{ id: string; label: string; properties: string }> = [
   { id: "pointer", label: "选择与移动", properties: "—" },
@@ -63,7 +63,7 @@ function commandRow(command: AppCommandDefinition) {
 
 function renderCommandTree() {
   const nativeMenu = ACTIVE_NATIVE_MENU_COMMAND_IDS.map((id) => getCommandById(id)!);
-  const toolbar = APP_COMMANDS.filter((command) => (command.entryPoints.includes("toolbar") || command.entryPoints.includes("titlebar")) && command.availability !== "planned");
+  const toolbar = APP_COMMANDS.filter((command) => (command.entryPoints.includes("toolbar") || command.entryPoints.includes("titlebar") || command.entryPoints.includes("statusbar")) && command.availability !== "planned");
   const launcher = getToolLauncherSections();
   const planned = APP_COMMANDS.filter((command) => command.availability === "planned");
   const lines: string[] = [
@@ -85,7 +85,7 @@ function renderCommandTree() {
     "原生菜单项的可用状态由 `set_native_menu_availability` 随文档与浏览历史同步：",
     "`go-first-page` / `go-last-page` 需要已打开文档，`go-history-N` 还需要至少 N 条历史。",
     "",
-    "## 2. 顶部工具栏与标签页标题栏",
+    "## 2. 顶部工具栏、标签页标题栏与状态栏",
     "",
     row(["命令 id", "名称", "层级", "入口", "启用条件", "快捷键", "状态"]),
     row(["---", "---", "---", "---", "---", "---", "---"]),
