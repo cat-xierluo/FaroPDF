@@ -151,7 +151,7 @@ FaroPDF 是一个清亮、快速、法律材料友好的 PDF 阅读器。它要�
 ## 进度日志
 
 - 2026-12-30：发布 v0.4.0（PR #104，DEC-222）：点阵阅读体验修订、独立窗口、本机 RapidOCR（复用作者自有的预处理实现）与 PaddleOCR/MinerU 接口、旋转页签名和《索拉里斯星·值班记录》。合入云端 OCR 草稿 PR #92/#97/#98 原提交并关闭草稿。Release 三平台构建与 publish 成功，草稿资产、minisign、更新清单逐项核验后公开（2026-12-30T16:53:11Z，DEC-222）；本机 /Applications/FaroPDF.app 覆盖安装为 v0.4.0，用户数据与批注逐字节保留。
-- 2027-01-02：v0.4.1 候选（DEC-229）。合入 #109–#129：连续滚动滚轮监听修复、OCR 内置化与首次模块下载、批注属性右栏、设置页 744px 与引擎卡片、原生「前往」菜单实时启用、扫描预处理页码约束、联网 OCR 凭证不进进程参数、首次安装依赖精确锁定。隐藏 WKWebView 在 main `eded097` 完成原生菜单四态、设置页、批注右栏与干净 venv 首次 OCR 安装的实证。
+- 2027-01-02：发布 v0.4.1（PR #130，tag `3d31f9f`，DEC-229）。合入 #109–#129：连续滚动滚轮监听修复、OCR 内置化与首次模块下载、批注属性右栏、设置页 744px 与引擎卡片、原生「前往」菜单实时启用、扫描预处理页码约束、联网 OCR 凭证不进进程参数、首次安装依赖精确锁定。隐藏 WKWebView 在 main `eded097` 完成原生菜单四态、设置页、批注右栏与干净 venv 首次 OCR 安装的实证。
 - 2026-07-23：DEC-175~178 + ISS-NEW-N 启动 参考阅读器证据治理与补采归档：新建 `tests/fixtures/expert/` 受控 fixture（5 页 A4 文字层英文法律样例），把 `manifest.json` `observed_version` 由 25.2.1 更正为实机 3.9.2，新增 `capture-protocol.md` 复现协议；15 张首批图片重新分级为 6 raw-Aminus / 4 raw-B + 1 raw-B-low-confidence / 4 raw-C；4 块硬缺图（chrome 精确尺寸 / 缩略图 / selection 浮条 / shape 6 段合同）归档为 ISS-NEW-N-CROP / THUMB / SEL / SHAPE 子卡；6 处面板修正子卡（ISS-NEW-N-P01~P06）允许基于 raw-Aminus 推进，最高交付等级 wired + geometry-coarse-verified，禁止 visually-verified。
 - 2026-07-23：DEC-173 纠正 参考阅读器视觉对齐上下文：首批 15 张误标参考图全部迁入 `captures/raw/`，正式证据分类为 11 raw + 4 rejected，accepted-golden 归零；撤销固定 5 列编辑网格和“第一阶段高保真完成”的错误表述；后续只按 TASKS 的 M0～M5 推进。
 - 2026-06-02：初始化 FaroPDF 项目上下文，固定独立项目定位、技术选型、首版功能范围和文档体系。
