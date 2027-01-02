@@ -2,6 +2,7 @@ import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { createDefaultAppSettings } from "../../../shared/settings/defaults";
+import * as appMetadata from "../../../shared/app/metadata";
 import type {
   AppUpdateApplyResult,
   AppUpdateCapability,
@@ -94,6 +95,17 @@ describe("AboutSection", () => {
     expect(screen.getByTestId("about-auto-update-toggle").closest(".about-info-panel")).toBe(blocks[1]);
     expect(screen.getByRole("button", { name: "索拉里斯星·值班记录" })).toHaveClass("about-link");
     expect(screen.getByAltText("FaroPDF 应用图标")).toHaveAttribute("width", "54");
+  });
+
+  test.each(["合成定位", undefined, "   "])("product description always provides the shared settings hint (%s)", (description) => {
+    const metadata = appMetadata.readAppMetadata();
+    vi.spyOn(appMetadata, "readAppMetadata").mockReturnValue({ ...metadata, description });
+    render(<AboutSection settings={{ ...createDefaultAppSettings(), autoUpdateCheck: false }} onChange={() => undefined} />);
+    const section = screen.getByRole("region", { name: "关于" });
+    const hints = section.querySelectorAll(".settings-section__hint");
+    expect(hints).toHaveLength(1);
+    expect(screen.getByTestId("about-app")).toContainElement(hints[0] as HTMLElement);
+    expect(hints[0]).toHaveTextContent(description?.trim() || "独立 PDF 阅读器，用于日常阅读、批注、OCR 与页面整理。");
   });
 
   test("does not render the legacy placeholder footnote about future iterations", () => {

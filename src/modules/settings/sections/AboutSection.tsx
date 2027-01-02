@@ -241,7 +241,7 @@ export function AboutSection({ settings, onChange, updateClient, onOpenReleaseLo
         <img alt="FaroPDF 应用图标" className="about-product__icon" height={54} src={appIconUrl} width={54} />
         <div className="about-product__identity">
           <h3>{metadata.name}</h3>
-          {metadata.description && <p>{metadata.description}</p>}
+          <p className="settings-section__hint">{metadata.description?.trim() || "独立 PDF 阅读器，用于日常阅读、批注、OCR 与页面整理。"}</p>
         </div>
       </div>
 
