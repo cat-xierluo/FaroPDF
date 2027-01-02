@@ -229,6 +229,7 @@ private struct MarkerDiagnostic: Encodable {
 private struct RecognitionDiagnostic: Encodable {
     let page = 2
     var stage = "not-attempted"
+    var requestedLanguages: [String] = []
     var outputRevision: Int? = nil
     var outputSupportedLanguages: [String]? = nil
     var expectedMarkerRegions: [[Double]] = []
@@ -488,7 +489,9 @@ private struct PDFRecognitionProbe {
             do {
                 let capability = try VisionProbeRecognizer.capability()
                 revision = capability.revision; supported = capability.languages
-                let languages = ["en-US", "zh-Hans"]
+                // Vision requires Chinese to be the primary recognition language for mixed Chinese/English text.
+                // https://developer.apple.com/documentation/vision/recognizing-text-in-images
+                let languages = ["zh-Hans", "en-US"]
                 guard languages.allSatisfy({ supported.contains($0) }) else { throw PDFProbeFailure.unsupportedLanguage }
                 let a = try authoredRaster(scanA), b = try authoredRaster(scanB)
                 let data = syntheticPDF(a: a, b: b)
@@ -504,6 +507,7 @@ private struct PDFRecognitionProbe {
                 guard selected == [2] else { throw PDFProbeFailure.selection }
                 attempted.append(2)
                 recognitionDiagnostic.stage = "native-recognition"
+                recognitionDiagnostic.requestedLanguages = languages
                 recognitionDiagnostic.expectedMarkerRegions = scanB.markers.map { numbers($0.region) }
                 let output = try VisionProbeRecognizer.recognize(selectedRaster.0.image, languages: languages)
                 recognitionDiagnostic.outputRevision = output.revision
