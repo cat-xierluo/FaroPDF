@@ -4,6 +4,7 @@
  * ISS-DOC-02 按真实文件贯穿打开、阅读、搜索、选文、旋转、切换和关闭。
  * 原文档在后台保留。关闭新增标签后核对原文档，再关闭最后一份回欢迎页。
  */
+import { readStatusPage } from "./statusPage";
 import { existsSync } from "node:fs";
 import { spawn, type ChildProcess } from "node:child_process";
 import { createServer } from "node:net";
@@ -235,44 +236,44 @@ async function dragSelectOnPage(page: Page, pageNumber: number): Promise<string>
   const readTargetRects = (n: number) =>
     page.evaluate((pageNumber2) => {
       const section = document.querySelector(`.pdf-page[data-page-number="${pageNumber2}"]`);
-      const spans = section
-        ? Array.from(section.querySelectorAll<HTMLElement>(".pdf-text-layer span")).filter(
-            (span) => (span.textContent ?? "").trim().length > 0,
-          )
-        : [];
+      const layer = section?.querySelector(".pdf-text-layer:not([data-layout-pending])");
+      const reader = section?.closest<HTMLElement>("main.reader");
+      const spans = layer ? Array.from(layer.querySelectorAll<HTMLElement>("span")).filter(
+        span => (span.textContent ?? "").trim().length > 0,
+      ) : [];
+      // Same two original targets, in DOM order. Never substitute an easier
+      // pair or simulate a selection. The viewport is the actual clipped
+      // reader, not the browser window (toolbar/tab strip occupy that space).
       const targets = spans.slice(0, 2);
-      if (targets.length < 2) {
-        return [] as Array<{ x: number; y: number; fullyIn: boolean }>;
-      }
-      const notFullyIn = targets.some((span) => {
-        const r = span.getBoundingClientRect();
-        return (
-          r.top < 0 ||
-          r.bottom > window.innerHeight ||
-          r.left < 0 ||
-          r.right > window.innerWidth
-        );
-      });
-      // scrollIntoView 同步生效（无 CSS smooth）；收敛期间应用侧仍可能重写 scrollTop，
-      // 由外层轮询的连续稳定判定兜底，这里只在目标离开视口时重新拉回。
-      if (notFullyIn) {
-        for (const span of targets) {
-          span.scrollIntoView({ block: "center", inline: "center" });
+      if (!reader || !layer || targets.length < 2) return [];
+      const readerRect = reader.getBoundingClientRect();
+      const left = Math.max(0, readerRect.left + reader.clientLeft);
+      const top = Math.max(0, readerRect.top + reader.clientTop);
+      const right = Math.min(window.innerWidth, readerRect.left + reader.clientLeft + reader.clientWidth);
+      const bottom = Math.min(window.innerHeight, readerRect.top + reader.clientTop + reader.clientHeight);
+      const inView = (r: DOMRect) => r.width > 0 && r.height > 0 &&
+        r.top >= top && r.bottom <= bottom && r.left >= left && r.right <= right;
+      const rects = targets.map(span => span.getBoundingClientRect());
+      // Bring the pair into view together. Sequential scrollIntoView calls
+      // center the second line and can undo the first scroll in fit-width.
+      if (!rects.every(inView)) {
+        const unionLeft = Math.min(...rects.map(r => r.left)), unionRight = Math.max(...rects.map(r => r.right));
+        const unionTop = Math.min(...rects.map(r => r.top)), unionBottom = Math.max(...rects.map(r => r.bottom));
+        if (unionRight - unionLeft <= right - left && unionBottom - unionTop <= bottom - top) {
+          reader.scrollLeft += (unionLeft + unionRight - left - right) / 2;
+          reader.scrollTop += (unionTop + unionBottom - top - bottom) / 2;
         }
       }
-      return targets.map((span) => {
-        const rect = span.getBoundingClientRect();
-        return {
-          x: rect.left + rect.width / 2,
-          y: rect.top + rect.height / 2,
-          fullyIn:
-            rect.top >= 0 &&
-            rect.bottom <= window.innerHeight &&
-            rect.left >= 0 &&
-            rect.right <= window.innerWidth,
-        };
+      return targets.map(span => {
+        const rect = span.getBoundingClientRect(), x = rect.left + rect.width / 2, y = rect.top + rect.height / 2;
+        const hit = document.elementFromPoint(x, y);
+        return { x, y, width: rect.width, height: rect.height, text: span.textContent ?? "",
+          fullyIn: inView(rect) && !!hit && layer.contains(hit) };
       });
     }, n);
+
+  // 清空旧选区并在实际拖动前等待新布局收敛，避免选择工具栏改变已取坐标。
+  await page.evaluate(() => window.getSelection()?.removeAllRanges());
 
   // 等文字层渲染（span 出现）+ 滚动收敛：40 × 150ms 上限。
   let centers: Array<{ x: number; y: number }> = [];
@@ -288,7 +289,7 @@ async function dragSelectOnPage(page: Page, pageNumber: number): Promise<string>
     sawTargets = true;
     const bothFullyIn = rects.every((rect) => rect.fullyIn);
     if (bothFullyIn) {
-      const key = JSON.stringify(rects.map((rect) => [Math.round(rect.x), Math.round(rect.y)]));
+      const key = JSON.stringify(rects.map(rect => [rect.text, Math.round(rect.x), Math.round(rect.y), Math.round(rect.width), Math.round(rect.height)]));
       if (key === previousKey) {
         centers = rects.map((rect) => ({ x: rect.x, y: rect.y }));
         break;
@@ -306,16 +307,19 @@ async function dragSelectOnPage(page: Page, pageNumber: number): Promise<string>
     );
   }
 
-  // 拖前清空旧选区（清空 ≠ 伪造；选区仍只能由下面的真实鼠标拖动产生）
-  await page.evaluate(() => {
-    window.getSelection()?.removeAllRanges();
-  });
+  // 选区仍只能由下面的真实鼠标拖动产生。
   await page.mouse.move(centers[0].x, centers[0].y);
   await page.mouse.down();
   await page.mouse.move(centers[1].x, centers[1].y, { steps: 6 });
   await page.mouse.up();
   await delay(150);
-  return (await page.evaluate(() => window.getSelection()?.toString() ?? "")).trim();
+  return (await page.evaluate(n => {
+    const section = document.querySelector(`.pdf-page[data-page-number="${n}"]`);
+    const selection = window.getSelection();
+    if (!section || !selection?.anchorNode || !selection.focusNode ||
+        !section.contains(selection.anchorNode) || !section.contains(selection.focusNode)) return "";
+    return selection.toString();
+  }, pageNumber)).trim();
 }
 
 /** 工具栏顺时针 90° → 等所有页面 data-rotation=90 → 再逆时针 90° 复位。 */
@@ -405,7 +409,7 @@ async function assertHorizontalRightEdgeReachable(page: Page): Promise<void> {
 async function currentTab(page: Page) {
   return {
     name: (await page.getByTestId("status-bar-file").innerText()).trim(),
-    number: await page.locator('input[aria-label="页码"]').inputValue(),
+    number: await readStatusPage(page),
     query: await page.getByTestId("toolbar-search-input").inputValue(),
   };
 }

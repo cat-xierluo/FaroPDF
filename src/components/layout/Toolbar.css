@@ -289,3 +289,17 @@
 .reading-shell .toolbar[data-has-document="false"]:has(.toolbar__new-workspace) { grid-template-columns: auto auto minmax(0, 1fr) var(--button-size); }
 .reading-shell:not([data-mac-titlebar]) .toolbar[data-has-document="false"]:has(.toolbar__new-workspace) { grid-template-columns: auto auto 1fr; }
 .toolbar__new-workspace { height: 32px; border-radius: 6px; padding-inline: 10px; }
+
+
+/* 左侧三个生产入口共用紧凑组；浏览历史仍保留在相邻独立组。 */
+.toolbar__navigation-entries {
+  display: flex;
+  align-items: center;
+  flex: 0 0 auto;
+  gap: 2px;
+}
+
+.toolbar__navigation-entries .toolbar__view {
+  width: 76px;
+  min-height: 32px;
+}

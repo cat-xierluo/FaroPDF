@@ -3,7 +3,7 @@ import type { TabControls, TabHandle } from "../../modules/reader/documentTabs";
 import type { ReaderVisit } from "../../modules/reader/readingPositions";
 import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { ReviewContext, useReview } from "../review/useReview";
-import { PendingClose, ReviewBar, ReviewModes, ReviewPopup, ReviewPropertyPanel, type DocumentWorkflow } from "../review/ReviewTools";
+import { DocumentWorkflowBar, PendingClose, ReviewBar, ReviewModes, ReviewPopup, ReviewPropertyPanel, type DocumentWorkflow, type WorkflowFocusTarget } from "../review/ReviewTools";
 import { ReviewSummary } from "../review/ReviewSummary";
 import { useBookmarkController } from "../../modules/bookmarks";
 import type { OpenDocumentCoordinator, ReaderController } from "../../modules/reader";
@@ -75,10 +75,12 @@ function ReadingSession({
   const [propertyCollapsed, setPropertyCollapsed] = useState(false);
   const [workflow, setWorkflow] = useState<DocumentWorkflow | null>(null);
   const [workflowBusy, setWorkflowBusy] = useState(false);
+  const [workflowReady, setWorkflowReady] = useState(false);
+  const shellRoot = useRef<HTMLDivElement>(null);
   const [navigationTab, setNavigationTab] = useState<NavigationTab>("thumbnails");
   const [beforeSettings, setBeforeSettings] = useState<"summary" | "none">("none");
   const searchField = useRef<HTMLInputElement>(null);
-  const pageField = useRef<HTMLInputElement>(null);
+  const [pageJumpRequest, setPageJumpRequest] = useState(0);
   const fileField = useRef<HTMLInputElement>(null);
   const main = useRef<HTMLDivElement>(null);
   const [settingsSection, setSettingsSection] = useState<SectionId>("general");
@@ -145,12 +147,47 @@ function ReadingSession({
   const [leaving, setLeaving] = useState(false);
   const volatile = review.journal.unsaved;
   function chooseWorkflow(next: DocumentWorkflow) {
-    if (workflowBusy || review.busy || review.journal.unsaved || review.pendingDraft) { review.tell("请先保存或完成当前修改。", true); return; }
+    if (!active || utilityPanel === "settings" || review.organizing || leaving || reader.state.passwordChallenge ||
+      workflowBusy || review.busy || review.journal.unsaved || review.pendingDraft) { review.tell("请先保存或完成当前修改。", true); return; }
     review.dismiss();
     if (review.enabled) review.toggle();
     setSearchOpen(false);
+    setWorkflowReady(false);
     setWorkflow(previous => previous === next ? null : next);
   }
+  function chooseAnnotation() {
+    if (!active || utilityPanel === "settings" || review.organizing || review.busy || leaving ||
+      workflowBusy || reader.state.passwordChallenge || !review.journal.ready || !review.guardDraft()) return;
+    if (workflow) {
+      setWorkflowReady(false);
+      setWorkflow(null);
+    }
+    review.toggle();
+  }
+  function focusWorkflowTool(target: WorkflowFocusTarget) {
+    if (!workflowReady || !active || workflowBusy || review.busy || utilityPanel === "settings") return;
+    const item = shellRoot.current?.querySelector<HTMLElement>(`[data-workflow-focus="${target}"]`);
+    if (!item?.isConnected) return;
+    item.focus({ preventScroll: true });
+    item.scrollIntoView?.({ block: "nearest" });
+  }
+  useEffect(() => {
+    if (!active || !workflow || utilityPanel === "settings" || review.organizing || review.busy || leaving) return;
+    function escape(event: KeyboardEvent) {
+      if (event.key !== "Escape" || event.defaultPrevented || event.isComposing || event.keyCode === 229) return;
+      const target = event.target instanceof HTMLElement ? event.target : null;
+      if (target?.isContentEditable || target?.matches("input, select, textarea") ||
+        target?.closest('[role="dialog"], [role="alertdialog"], [aria-modal="true"]') ||
+        shellRoot.current?.querySelector('[role="alertdialog"]') ||
+        workflowBusy || review.pendingDraft || review.journal.unsaved) return;
+      event.preventDefault();
+      setWorkflowReady(false);
+      setWorkflow(null);
+    }
+    window.document.addEventListener("keydown", escape);
+    return () => window.document.removeEventListener("keydown", escape);
+  }, [active, workflow, utilityPanel, review.organizing, review.busy, leaving, workflowBusy, review.pendingDraft, review.journal.unsaved]);
+
   function allowed() {
     if (workflowBusy) { review.tell("请先完成或放弃当前文档工具的修改。", true); return false; }
     if (review.busy || leaving) return false;
@@ -204,8 +241,15 @@ function ReadingSession({
     setSearchOpen(true);
   }
 
+  const readingBlocked = !active || utilityPanel === "settings" || review.organizing || leaving || review.busy || !!review.pendingDraft || !!workflow;
+  const pageNavigationEnabled = !readingBlocked && !workflowBusy && !reader.state.passwordChallenge;
+  const leftNavigationBlocked = !active || utilityPanel === "settings" || review.organizing || leaving ||
+    review.busy || !!review.pendingDraft || workflowBusy || !!reader.state.passwordChallenge;
+  const canOrganize = !leftNavigationBlocked && !workflow;
   useReadingShortcuts({
-    reader, search, pageField, searchField, searchOpen, settingsOpen: !active || utilityPanel === "settings" || review.organizing || leaving || review.busy || !!review.pendingDraft || !!workflow,
+    reader, search, requestPageJump: () => {
+      if (pageNavigationEnabled && document) setPageJumpRequest(value => value + 1);
+    }, searchField, searchOpen, settingsOpen: readingBlocked,
     showSearch: showResults, closeSearch,
     toggleBookmark,
     openFile: chooseFile ?? (() => fileField.current?.click()),
@@ -277,7 +321,7 @@ function ReadingSession({
   }
   return (
     <ReviewContext.Provider value={review}>
-    <div className="app-shell reading-shell" data-active-mode="read" data-mac-titlebar={macTitleRegion}
+    <div ref={shellRoot} className="app-shell reading-shell" data-active-mode="read" data-mac-titlebar={macTitleRegion}
       onChangeCapture={e => {
         const input = e.target;
         if (input instanceof HTMLInputElement && input.type === "file" && input.files && batch(input.files)) {
@@ -299,12 +343,19 @@ function ReadingSession({
         }}/>}
       <Toolbar
         activeMode="read"
-        documentTools={<ReviewModes hasDocument={!!document} workflow={workflow} onWorkflow={chooseWorkflow} blocked={workflowBusy}/>}
+        documentTools={<ReviewModes hasDocument={!!document} workflow={workflow} onWorkflow={chooseWorkflow} blocked={workflowBusy} navigationInToolbar
+          primaryModes={{ blocked: leftNavigationBlocked, workflowBlocked: review.journal.unsaved, onAnnotate: chooseAnnotation }}/>}
         onNewWorkspace={tabs ? () => { if (review.guardDraft()) tabs.add(); } : undefined}
         fileField={fileField}
         onChooseFile={chooseFile}
         searchField={searchField}
-        pageField={pageField}
+        pageNavigationInStatus
+        readingNavigation={{
+          disabled: leftNavigationBlocked,
+          organizing: review.organizing,
+          canOrganize,
+          onOrganize: () => { if (canOrganize && review.guardDraft()) review.openBoard(); },
+        }}
         searchOpen={showSearch}
         bookmarked={!!currentBookmark}
         onToggleBookmark={bookmarkDocument ? toggleBookmark : undefined}
@@ -320,7 +371,9 @@ function ReadingSession({
         search={search}
         utilityPanel={utilityPanel}
       />
-      {document && <ReviewBar/>}
+      {document && !workflow && <ReviewBar/>}
+      {document && workflow && <DocumentWorkflowBar workflow={workflow} ready={workflowReady}
+        blocked={leftNavigationBlocked} onFocus={focusWorkflowTool}/>}
       {document && review.journal.pendingLegacyCount > 0 && (
         <div className="reading-notice" role="status">
           <span>发现 {review.journal.pendingLegacyCount} 条可能对应的旧版批注。请确认这是原 PDF，再恢复到本文件。</span>
@@ -392,11 +445,11 @@ function ReadingSession({
           />
         </div>
         {workflow && document ? <Suspense fallback={<aside className="reading-workspace__search" role="status">正在加载文档工具…</aside>}>
-          {workflow === "ocr" && <ReaderOcrPanel reader={reader} settings={settings}
+          {workflow === "ocr" && <ReaderOcrPanel reader={reader} settings={settings} onToolsReady={setWorkflowReady}
             onOpen={path => { setWorkflow(null); requestOpen({ source: "toolbar", path }); }}
             onClose={() => setWorkflow(null)} onSettings={() => openSettings("ocr")}/>}
-          {workflow === "images" && <ReaderImageExport reader={reader} marks={review.journal.local} onBusyChange={setWorkflowBusy} onClose={() => setWorkflow(null)}/>}
-          {workflow === "forms" && <ReaderFillSign reader={reader} onBusyChange={setWorkflowBusy} onClose={() => setWorkflow(null)}/>}
+          {workflow === "images" && <ReaderImageExport reader={reader} onToolsReady={setWorkflowReady} marks={review.journal.local} onBusyChange={setWorkflowBusy} onClose={() => setWorkflow(null)}/>}
+          {workflow === "forms" && <ReaderFillSign reader={reader} onToolsReady={setWorkflowReady} onBusyChange={setWorkflowBusy} onClose={() => setWorkflow(null)}/>}
         </Suspense> : showProperties ? <ReviewPropertyPanel collapsed={propertyCollapsed} onCollapse={() => setPropertyCollapsed(v => !v)}/> : showSearch ? (
           <aside className="reading-workspace__search" aria-label="搜索侧栏" id="reader-search-results">
             <SearchResultsPanel
@@ -427,6 +480,13 @@ function ReadingSession({
         language={settings.language}
         showLanguageControls={false}
         readerState={reader.state}
+        pageNavigation={{
+          enabled: pageNavigationEnabled,
+          request: pageJumpRequest,
+          onPage: reader.setCurrentPage,
+          onPrevious: reader.goToPreviousPage,
+          onNext: reader.goToNextPage,
+        }}
       />
       <SettingsPanel
         initialSection={settingsSection}

@@ -25,6 +25,7 @@
  *   - 其余冻结条目：surfaceGate.toolbarAnnotations / .toolbarPages / .toolbarOcr
  *     / .toolbarForms / .toolbarEdit / .toolbarSignAndWatermark 等断言。
  */
+import { closeStatusPage, expandStatusPage, jumpStatusPage, readStatusPage, waitStatusPage } from "./statusPage";
 import { execFile } from "node:child_process";
 import { access, constants, mkdtemp, readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -247,7 +248,7 @@ describe.skipIf(!RUN_SURFACE_GATE)(
         const initial = await main.boundingBox();
         expect(initial).not.toBeNull();
 
-        await page.getByRole("button", { name: "缩略图与大纲" }).click();
+        await page.getByRole("button", { name: "综合侧栏" }).click();
         const left = page.getByTestId("reader-navigation-panel");
         await left.waitFor({ state: "visible" });
         const withLeftMain = await main.boundingBox();
@@ -427,10 +428,10 @@ describe.skipIf(!RUN_SURFACE_GATE)("单文档阅读路径 · 构建产物", () =
       await page.getByRole("searchbox").fill("检索");
       await page.getByTestId("search-results-item").nth(2).click();
       await page.locator('.pdf-page[data-page-number="3"] .page-search-rect.is-active').first().waitFor();
-      expect(await page.locator('input[aria-label="页码"]').inputValue()).toBe("3");
+      expect(await readStatusPage(page)).toBe("3");
       await page.keyboard.press("Escape");
       await page.keyboard.press("Alt+ArrowLeft");
-      await page.waitForFunction(() => document.querySelector<HTMLInputElement>('input[aria-label="页码"]')?.value === "1");
+      await waitStatusPage(page, 1);
     } finally {
       await page.close();
     }
@@ -447,11 +448,10 @@ describe.skipIf(!RUN_SURFACE_GATE)("单文档阅读路径 · 构建产物", () =
       await page.goto(previewUrl);
       await page.getByTestId("welcome-file-input").setInputFiles({ name:"delivery-fixture.pdf",mimeType:"application/pdf",buffer:input });
       await page.locator(".pdf-page canvas").first().waitFor();
-      const showTool = async (name: RegExp) => {
-        await page.getByRole("button",{name:"更多文档工具",exact:true}).click();
-        await page.getByRole("button",{name}).click();
+      const showTool = async (name: string) => {
+        await page.getByRole("group", { name: "一级模式" }).getByRole("button", { name, exact: true }).click();
       };
-      await showTool(/导出为图片/);
+      await showTool("导出");
       const imagePanel = page.getByRole("complementary",{name:"页面导出图片"});
       await imagePanel.waitFor();
       await imagePanel.getByLabel("分辨率 DPI").fill("72");
@@ -465,12 +465,12 @@ describe.skipIf(!RUN_SURFACE_GATE)("单文档阅读路径 · 构建产物", () =
       expect([raster.readUInt32BE(16),raster.readUInt32BE(20)]).toEqual([595,842]);
       await imagePanel.getByRole("button",{name:"关闭",exact:true}).click();
 
-      await showTool(/填写与签名/);
+      await showTool("填写和签名");
       const form = page.getByRole("complementary",{name:"填写和签名"});
       await form.getByLabel(/fixture_name/).waitFor();
       await form.getByRole("button",{name:"关闭",exact:true}).click();
       await form.waitFor({state:"detached"});
-      await showTool(/填写与签名/);
+      await showTool("填写和签名");
       await form.getByLabel(/fixture_name/).fill("Verification");
       await form.getByLabel("放置内容").selectOption("signature");
       const syntheticSignature = await page.evaluate(() => {
@@ -501,7 +501,7 @@ describe.skipIf(!RUN_SURFACE_GATE)("单文档阅读路径 · 构建产物", () =
       await form.getByRole("button",{name:"关闭",exact:true}).click();
       await form.getByRole("button",{name:"放弃修改并关闭"}).click();
       await form.waitFor({state:"detached"});
-      await showTool(/扫描与 OCR/);
+      await showTool("扫描和文本识别");
       await page.getByRole("complementary",{name:"扫描与 OCR"}).getByRole("button",{name:"OCR 服务设置"}).click();
       await page.getByRole("tabpanel",{name:"OCR 服务"}).waitFor();
       await page.getByRole("radio", { name: "PaddleOCR" }).check();
@@ -522,8 +522,7 @@ describe.skipIf(!RUN_SURFACE_GATE)("单文档阅读路径 · 构建产物", () =
       await page.goto(previewUrl);
       await page.getByTestId("welcome-file-input").setInputFiles({ name: "rotated-form.pdf", mimeType: "application/pdf", buffer: input });
       await page.locator('.pdf-page[data-page-number="2"] canvas').first().waitFor({ timeout: 20000 });
-      await page.getByRole("button", { name: "更多文档工具", exact: true }).click();
-      await page.getByRole("button", { name: /填写与签名/ }).click();
+      await page.getByRole("group", { name: "一级模式" }).getByRole("button", { name: "填写和签名", exact: true }).click();
       const form = page.getByRole("complementary", { name: "填写和签名" });
       await form.getByLabel(/fixture_name/).waitFor();
       await form.getByLabel("页面", { exact: true }).fill("2");
@@ -658,7 +657,7 @@ describe.skipIf(!RUN_SURFACE_GATE)("单文档阅读路径 · 构建产物", () =
         return Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", data.buffer)));
       });
 
-      const toggle = button("缩略图与大纲");
+      const toggle = button("综合侧栏");
       await toggle.click();
       await page.getByTestId("reader-navigation-panel").waitFor();
       await page.getByRole("searchbox").focus();
@@ -707,14 +706,38 @@ describe.skipIf(!RUN_SURFACE_GATE)("单文档阅读路径 · 构建产物", () =
       expect(Math.abs(welcome!.y + welcome!.height / 2 - 416)).toBeLessThan(24);
       await page.getByTestId("welcome-file-input").setInputFiles(REFERENCE_PDF);
       await page.locator(".pdf-text-layer span").first().waitFor();
+      // Fresh opening uses the approved continuous fit-width default. Keep
+      // the old whole-page geometry assertions as an explicit fit-page check.
+      const viewport = page.locator(".reader__viewport");
+      const scroller = page.locator("main.reader");
+      const preset = page.getByRole("combobox", { name: "缩放预设" });
+      expect(await viewport.getAttribute("data-view-mode")).toBe("continuous");
+      expect(await viewport.getAttribute("data-zoom-mode")).toBe("fit-width");
+      await page.waitForFunction(() => {
+        const view = document.querySelector("main.reader");
+        const paper = view?.querySelector('.pdf-page[data-page-number="1"] .page-container')?.getBoundingClientRect();
+        return view && paper && paper.width > view.clientWidth * .85 && paper.width <= view.clientWidth + 2 &&
+          paper.height > view.clientHeight && view.scrollHeight > view.clientHeight;
+      });
+      expect(await scroller.evaluate(node => node.scrollTop)).toBeLessThanOrEqual(2);
+      expect(await readStatusPage(page)).toBe("1");
+      await preset.selectOption("fit-page");
+      await page.waitForFunction(() => {
+        const view = document.querySelector(".reader__viewport");
+        const reader = document.querySelector("main.reader")?.getBoundingClientRect();
+        const sheet = view?.querySelector('.pdf-page[data-page-number="1"]')?.getBoundingClientRect();
+        return view?.getAttribute("data-zoom-mode") === "fit-page" && reader && sheet &&
+          sheet.top > reader.top && sheet.bottom < reader.bottom && sheet.height > reader.height * .9;
+      });
       const rect = await page.locator(".pdf-page").first().boundingBox();
       const reader = await page.locator(".reader").boundingBox();
       expect(rect!.y).toBeGreaterThan(reader!.y);
       expect(rect!.y + rect!.height).toBeLessThan(reader!.y + reader!.height);
       expect(rect!.height).toBeGreaterThan(reader!.height * 0.9);
+      await preset.selectOption("fit-width");
+      await page.waitForFunction(() => document.querySelector(".reader__viewport")?.getAttribute("data-zoom-mode") === "fit-width");
       expect(await page.getByTestId("document-titlebar").getByTestId("status-bar-file").textContent()).toBe("reference.pdf");
-      const atPage = (num: number) => page.waitForFunction((target) =>
-        document.querySelector<HTMLInputElement>('input[aria-label="页码"]')?.value === String(target), num);
+      const atPage = (num: number) => waitStatusPage(page, num);
       await page.keyboard.press("Meta+f");
       const field = page.getByRole("searchbox");
       await page.getByTestId("search-results-panel").waitFor();
@@ -783,20 +806,18 @@ describe.skipIf(!RUN_SURFACE_GATE)("单文档阅读路径 · 构建产物", () =
       await page.goto(previewUrl);
       await page.getByTestId("welcome-choose-file").click();
       await page.locator(".pdf-text-layer span").first().waitFor();
-      const number = page.locator('input[aria-label="页码"]');
-      await number.fill("4");
-      await number.press("Enter");
+      await jumpStatusPage(page, 4);
       await page.getByRole("button", { name: "在新标签页打开 PDF" }).click();
       await page.keyboard.press("Control+o");
       await page.getByRole("alert").filter({ hasText: "无法打开文件选择器" }).waitFor();
       expect(await page.locator(".reading-notice").textContent()).not.toContain("/fixtures");
-      expect(await number.inputValue()).toBe("4");
+      expect(await readStatusPage(page)).toBe("4");
       await page.getByRole("button", { name: "关闭提示" }).click();
       await page.getByRole("button", { name: "关闭当前 PDF" }).click();
       const recent = page.getByTestId("welcome-recent-tile");
       await recent.filter({ hasText: "上次读到第 4 页" }).waitFor();
       await recent.click();
-      await page.waitForFunction(() => document.querySelector<HTMLInputElement>('input[aria-label="页码"]')?.value === "4");
+      await waitStatusPage(page, 4);
       expect(await page.evaluate(() => (window as Window & { countPicks?: () => number }).countPicks!())).toBe(3);
       await page.getByRole("button", { name: "关闭当前 PDF" }).click();
       await page.getByTestId("welcome-recent-remove").click();
@@ -812,14 +833,12 @@ describe.skipIf(!RUN_SURFACE_GATE)("单文档阅读路径 · 构建产物", () =
     const referenceSessionKey = `faropdf:reader-session:${referenceFingerprint}`;
     const button = (name: string) => page.getByRole("button", { name, exact: true });
     const scroller = page.locator("main.reader");
-    const number = page.locator('input[aria-label="页码"]');
     const open = async () => {
       await page.getByTestId("welcome-file-input").setInputFiles(REFERENCE_PDF);
       await page.locator(".pdf-text-layer span").first().waitFor();
     };
     const go = async (target: number) => {
-      await number.fill(String(target));
-      await number.press("Enter");
+      await jumpStatusPage(page, target);
       await page.locator(`.pdf-page[data-page-number="${target}"] .pdf-text-layer span`).first().waitFor();
     };
     type Point = { n: number; x: number; y: number };
@@ -832,7 +851,7 @@ describe.skipIf(!RUN_SURFACE_GATE)("单文档阅读路径 · 构建产物", () =
     const check = async (point: Point) => {
       await expect.poll(() => scroller.evaluate((area, { n, x, y }) => {
         const sheet = area.querySelector(`.pdf-page[data-page-number="${n}"]`)?.getBoundingClientRect();
-        if (!sheet || sheet.width < 1600 || document.querySelector<HTMLInputElement>('input[aria-label="页码"]')?.value !== String(n)) return Infinity;
+        if (!sheet || sheet.width < 1600 || /^页码：(\d+)\s*\/\s*\d+$/.exec(document.querySelector('[data-testid="status-page-control"] button[aria-expanded]')?.textContent ?? "")?.[1] !== String(n)) return Infinity;
         const viewport = area.getBoundingClientRect();
         return Math.max(
           Math.abs(sheet.left - viewport.left + x * sheet.width - area.clientWidth / 2),
@@ -866,7 +885,7 @@ describe.skipIf(!RUN_SURFACE_GATE)("单文档阅读路径 · 构建产物", () =
       await button("关闭当前 PDF").click();
       await open();
       await check(last);
-      await button("缩略图与大纲").click();
+      await button("综合侧栏").click();
       await check(last);
       await button("关闭阅读导航").click();
       await check(last);
@@ -898,7 +917,7 @@ describe.skipIf(!RUN_SURFACE_GATE)("单文档阅读路径 · 构建产物", () =
       await page.locator('.pdf-page[data-page-number="2"] .page-search-rect.is-active').first().waitFor();
       await search.press("Escape");
       await button("返回上一处").click();
-      expect(await number.inputValue()).toBe("1");
+      expect(await readStatusPage(page)).toBe("1");
       await button("返回上一处").click();
       await check(origin);
       await go(3);
@@ -907,8 +926,21 @@ describe.skipIf(!RUN_SURFACE_GATE)("单文档阅读路径 · 构建产物", () =
       await button("关闭设置").click();
       await button("关闭当前 PDF").click();
       await open();
-      expect(await number.inputValue()).toBe("1");
-      expect(await page.locator(".pdf-page").first().evaluate(node => node.clientHeight)).toBeLessThan(748);
+      expect(await readStatusPage(page)).toBe("1");
+      // Disabling resume restores the user-approved fresh fit-width default,
+      // not the old saved manual 300% zoom or the former fit-page default.
+      const viewport = page.locator(".reader__viewport");
+      expect(await viewport.getAttribute("data-view-mode")).toBe("continuous");
+      expect(await viewport.getAttribute("data-zoom-mode")).toBe("fit-width");
+      await page.waitForFunction(() => {
+        const reader = document.querySelector("main.reader");
+        const paper = reader?.querySelector('.pdf-page[data-page-number="1"] .page-container')?.getBoundingClientRect();
+        return reader && paper && paper.height > reader.clientHeight &&
+          paper.width > reader.clientWidth * .85 && paper.width <= reader.clientWidth + 2 &&
+          reader.scrollHeight > reader.clientHeight;
+      });
+      expect(await scroller.evaluate(node => node.scrollTop)).toBeLessThanOrEqual(2);
+      expect(await scroller.evaluate(node => node.scrollLeft)).toBeLessThanOrEqual(2);
     } finally {
       await page.close();
     }
@@ -921,10 +953,9 @@ describe.skipIf(!RUN_SURFACE_GATE)("单文档阅读路径 · 构建产物", () =
       await page.getByTestId("welcome-file-input").setInputFiles(
         resolve(PROJECT_ROOT, "tests/fixtures/legal-corpus/judgment-text-300pages.pdf"),
       );
-      const atPage = (number: number) => page.waitForFunction((num) =>
-        document.querySelector<HTMLInputElement>('input[aria-label="页码"]')?.value === String(num), number);
+      const atPage = (number: number) => waitStatusPage(page, number);
       await atPage(1);
-      await page.getByRole("button", { name: "缩略图与大纲" }).click();
+      await page.getByRole("button", { name: "综合侧栏" }).click();
       const thumbnails = page.locator(".reader-navigation__thumbnails");
       await thumbnails.evaluate(el => { el.scrollTop = el.scrollHeight; });
       await thumbnails.locator('[data-page="300"]').click();
@@ -974,11 +1005,9 @@ describe.skipIf(!RUN_SURFACE_GATE)("单文档阅读路径 · 构建产物", () =
       await page.locator(".pdf-text-layer span").first().waitFor();
       await page.keyboard.press("Control+d");
       await page.getByRole("button", { name: "移除当前页书签" }).waitFor();
-      const number = page.locator('input[aria-label="页码"]');
-      await number.fill("5");
-      await number.press("Enter");
+      await jumpStatusPage(page, 5);
       await page.locator('.pdf-page[data-page-number="5"] .pdf-text-layer span').first().waitFor();
-      expect(await number.inputValue()).toBe("5");
+      expect(await readStatusPage(page)).toBe("5");
       await page.getByRole("button", { name: "关闭当前 PDF" }).click();
       await page.getByTestId("welcome-dropzone").waitFor();
       expect(errors).toEqual([]);
@@ -1045,7 +1074,7 @@ describe.skipIf(!RUN_SURFACE_GATE)("单文档阅读路径 · 构建产物", () =
       await page.locator(".pdf-text-layer span").first().waitFor();
       expect(await page.getByTestId("document-titlebar").getByTestId("status-bar-file").textContent()).toBe("sample-5.pdf");
       await page.getByTestId("status-bar").getByText("第 1 页", { exact: true }).waitFor();
-      await button("缩略图与大纲").click();
+      await button("综合侧栏").click();
       const thumbnails = page.locator(".reader-navigation__thumbnails");
       await thumbnails.waitFor();
       await settings.click();
@@ -1366,12 +1395,10 @@ describe.skipIf(!RUN_SURFACE_GATE)("单文档阅读路径 · 构建产物", () =
       await page.goto(previewUrl);
       const control = (id: string) => page.locator(`[data-command-id="${id}"]`);
       const toolbar = page.getByTestId("app-toolbar");
-      const current = (num: number) => page.waitForFunction((n) =>
-        document.querySelector<HTMLInputElement>('input[aria-label="页码"]')?.value === String(n), num);
+      const current = (num: number) => waitStatusPage(page, num);
       const zoom = (percent: string) => page.waitForFunction((value) =>
         document.querySelector(".zoom-control")?.textContent === value, percent);
-      const docControls = ["view-summary", "view-add-bookmark", "go-back", "go-forward", "go-previous-page",
-        "go-page-number", "go-next-page", "view-zoom-preset", "view-zoom-in", "view-zoom-out",
+      const docControls = ["view-summary", "view-add-bookmark", "go-back", "go-forward", "view-zoom-preset", "view-zoom-in", "view-zoom-out",
         "view-fit-page", "view-actual-size", "view-mode-select", "view-rotate-counterclockwise",
         "view-rotate-clockwise"];
       for (const id of docControls) {
@@ -1379,12 +1406,23 @@ describe.skipIf(!RUN_SURFACE_GATE)("单文档阅读路径 · 构建产物", () =
         expect(await item.count(), id).toBe(1);
         expect(await item.isDisabled(), id).toBe(true);
       }
+      for (const id of ["go-page-number", "go-previous-page", "go-next-page"]) {
+        expect(await control(id).count(), id).toBe(0);
+      }
       expect(await control("document-tools").count()).toBe(0);
       const bytes = await createReadingSample();
       await page.getByTestId("welcome-file-input").setInputFiles({ name: "catalog-fixture.pdf", mimeType: "application/pdf", buffer: bytes });
       await page.locator(".pdf-page-link").waitFor();
       await current(1);
+      const status = page.getByTestId("status-bar");
+      for (const id of ["go-page-number", "go-previous-page", "go-next-page"]) {
+        expect(await toolbar.locator(`[data-command-id="${id}"]`).count(), id).toBe(0);
+      }
+      expect(await status.locator('[data-command-id="go-page-number"]').isEnabled()).toBe(true);
+      await expandStatusPage(page);
       expect(await control("go-previous-page").isDisabled()).toBe(true);
+      expect(await control("go-next-page").isEnabled()).toBe(true);
+      await closeStatusPage(page);
       expect(await control("go-back").isDisabled()).toBe(true);
       expect(await control("go-forward").isDisabled()).toBe(true);
       for (const id of docControls.filter(id => !["go-previous-page", "go-back", "go-forward"].includes(id))) {
@@ -1392,14 +1430,16 @@ describe.skipIf(!RUN_SURFACE_GATE)("单文档阅读路径 · 构建产物", () =
       }
       await control("view-mode-select").selectOption("single");
       await page.waitForFunction(() => document.querySelector(".reader__viewport")?.getAttribute("data-view-mode") === "single");
+      await expandStatusPage(page);
       await control("go-next-page").click();
       await current(2);
       await control("go-previous-page").click();
       await current(1);
-      await control("go-page-number").fill("3");
-      await control("go-page-number").press("Enter");
+      await jumpStatusPage(page, 3);
       await current(3);
+      await expandStatusPage(page);
       expect(await control("go-next-page").isDisabled()).toBe(true);
+      await closeStatusPage(page);
       expect(await control("go-back").isEnabled()).toBe(true);
       await control("go-back").click();
       await current(1);
@@ -1432,10 +1472,13 @@ describe.skipIf(!RUN_SURFACE_GATE)("单文档阅读路径 · 构建产物", () =
       await page.locator('.pdf-page[data-page-number="3"][data-rotation="90"]').waitFor();
       await control("view-rotate-counterclockwise").click();
       await page.locator('.pdf-page[data-page-number="3"][data-rotation="0"]').waitFor();
-      await control("document-tools").click();
-      await page.getByRole("button", { name: "扫描与 OCR", exact: false }).waitFor();
+      expect(await control("document-tools").count()).toBe(0);
+      expect(await control("mode-edit").isDisabled()).toBe(true);
+      await control("mode-ocr").click();
+      await page.getByRole("complementary", { name: "扫描与 OCR", exact: true }).waitFor();
+      await page.getByRole("toolbar", { name: "当前模式工具" }).waitFor();
       await page.keyboard.press("Escape");
-      await page.getByRole("button", { name: "扫描与 OCR", exact: false }).waitFor({ state: "hidden" });
+      await page.getByRole("complementary", { name: "扫描与 OCR", exact: true }).waitFor({ state: "hidden" });
       await page.getByRole("button", { name: "设置", exact: true }).click();
       await page.getByRole("dialog").waitFor();
       await page.keyboard.press("Control+Equal");
@@ -1466,8 +1509,7 @@ describe.skipIf(!RUN_SURFACE_GATE)("单文档阅读路径 · 构建产物", () =
         name: "jump.pdf", mimeType: "application/pdf", buffer: bytes,
       });
       const button = (name: string) => page.getByRole("button", { name, exact: true });
-      const current = (pageNumber: number) => page.waitForFunction((num) =>
-        document.querySelector<HTMLInputElement>('input[aria-label="页码"]')?.value === String(num), pageNumber);
+      const current = (pageNumber: number) => waitStatusPage(page, pageNumber);
       await page.goto(previewUrl);
       await openSample();
       const link = page.locator(".pdf-page-link");
@@ -1490,7 +1532,7 @@ describe.skipIf(!RUN_SURFACE_GATE)("单文档阅读路径 · 构建产物", () =
       await button("移除当前页书签").waitFor();
       await button("返回上一处").click();
       await current(1);
-      await button("缩略图与大纲").click();
+      await button("综合侧栏").click();
       await page.getByRole("tab", { name: "大纲" }).click();
       await page.getByRole("button", { name: /Second section/ }).click();
       await current(2);
@@ -1501,14 +1543,14 @@ describe.skipIf(!RUN_SURFACE_GATE)("单文档阅读路径 · 构建产物", () =
       await page.getByTestId("welcome-file-input").setInputFiles(REFERENCE_PDF);
       await current(1);
       await button("添加当前页书签").waitFor();
-      await button("缩略图与大纲").click();
+      await button("综合侧栏").click();
       await page.getByRole("tab", { name: "书签" }).click();
       expect(await button("跳到书签第 3 页").count()).toBe(0);
       await button("关闭当前 PDF").click();
       await openSample();
       await current(3);
       await button("移除当前页书签").waitFor();
-      await button("缩略图与大纲").click();
+      await button("综合侧栏").click();
       await page.getByRole("tab", { name: "书签" }).click();
       await button("删除第 3 页书签").click();
       await button("添加当前页书签").waitFor();

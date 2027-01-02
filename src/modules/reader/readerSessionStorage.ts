@@ -8,7 +8,7 @@ export interface ReaderSessionStorage {
   clear: (fingerprint: string) => void;
 }
 
-const allowedViewModes = new Set<PdfViewMode>(["continuous", "single", "double", "fit-width"]);
+const allowedViewModes = new Set<PdfViewMode>(["continuous", "single", "double"]);
 
 function makeKey(fingerprint: string): string {
   return `${READER_SESSION_STORAGE_KEY_PREFIX}${fingerprint}`;
@@ -39,7 +39,7 @@ export function normalizeReaderSession(value: unknown): ReaderSession | null {
     typeof record.fingerprint !== "string" ||
     typeof record.currentPage !== "number" || !Number.isFinite(record.currentPage) ||
     typeof record.zoom !== "number" || !Number.isFinite(record.zoom) ||
-    !isPdfViewMode(record.viewMode) ||
+    (!isPdfViewMode(record.viewMode) && record.viewMode !== "fit-width") ||
     !isPageRotation(record.rotation) ||
     typeof record.savedAt !== "string"
   ) {
@@ -52,7 +52,9 @@ export function normalizeReaderSession(value: unknown): ReaderSession | null {
     fingerprint: record.fingerprint,
     currentPage: Math.max(1, Math.trunc(record.currentPage)),
     zoom: Math.min(Math.max(record.zoom, 0.25), 4),
-    viewMode: record.viewMode,
+    viewMode: record.viewMode === "fit-width" ? "continuous" : record.viewMode as PdfViewMode,
+    zoomMode: record.viewMode === "fit-width" ? "fit-width"
+      : record.zoomMode === "fit-width" || record.zoomMode === "fit-page" ? record.zoomMode : "custom",
     rotation: record.rotation,
     savedAt: record.savedAt,
   };

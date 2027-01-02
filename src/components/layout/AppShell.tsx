@@ -1747,12 +1747,12 @@ function UtilityPanel({
     const viewMode = document?.viewMode ?? reader.state.defaults.viewMode;
     const zoom = document?.zoom ?? reader.state.defaults.zoom;
     // 推断当前激活的缩放预设（数字预设按 0.01 容差匹配）
-    const matchedPreset: ZoomPresetId | undefined = matchZoomPreset(zoom);
+    const zoomMode = document?.zoomMode ?? reader.state.defaults.zoomMode;
+    const matchedPreset: ZoomPresetId | undefined = zoomMode === "fit-width" || zoomMode === "fit-page" ? zoomMode : matchZoomPreset(zoom);
     return (
       <ViewSettingsPanel
         activeZoomPresetId={matchedPreset}
         canChangeViewMode={reader.state.document !== null}
-        isFitWidth={viewMode === "fit-width"}
         onRotate={(direction) => {
           if (direction === "clockwise") {
             reader.rotateClockwise();

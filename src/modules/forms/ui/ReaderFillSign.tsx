@@ -11,7 +11,8 @@ import "../../export/ui/ReaderTaskPanel.css";
 
 type Placement = { page: number; x: number; y: number; width: number; image: string };
 
-export default function ReaderFillSign({ reader, onClose, onBusyChange }: { reader: ReaderController; onClose: () => void; onBusyChange?: (busy: boolean) => void }) {
+export default function ReaderFillSign({ reader, onClose, onBusyChange, onToolsReady }: { reader: ReaderController; onClose: () => void; onBusyChange?: (busy: boolean) => void; onToolsReady?: (ready: boolean) => void }) {
+  useEffect(() => { onToolsReady?.(true); return () => onToolsReady?.(false); }, [onToolsReady]);
   const doc = reader.state.document;
   const [fields, setFields] = useState<PdfFormField[]>([]);
   const [values, setValues] = useState<Record<string, string>>({});
@@ -127,7 +128,7 @@ export default function ReaderFillSign({ reader, onClose, onBusyChange }: { read
     finally { if (session.current === token) setBusy(false); }
   }
   return <aside aria-label="填写和签名" className="forms-panel reader-task-panel" data-layout="utility-panel">
-    <header className="forms-panel__header"><h2>填写和签名</h2><button type="button" disabled={busy} onClick={() => dirty ? setConfirmDiscard(true) : onClose()}>关闭</button></header>
+    <header className="forms-panel__header"><h2 tabIndex={-1} data-workflow-focus="forms">填写和签名</h2><button type="button" disabled={busy} onClick={() => dirty ? setConfirmDiscard(true) : onClose()}>关闭</button></header>
     {confirmDiscard && <div role="alert"><p>还有未保存的修改。请先另存，或放弃修改并关闭。</p><button type="button" disabled={busy} onClick={() => { setValues({}); setPlacements([]); setText(""); setSignature(""); setDrawing(false); setConfirmDiscard(false); onBusyRef.current?.(false); onClose(); }}>放弃修改并关闭</button><button type="button" onClick={() => setConfirmDiscard(false)}>继续编辑</button></div>}
     <fieldset disabled={busy} className="reader-task-panel__fields">
     <p>图形签名不是数字证书签名。所有修改另存为新文件。</p>

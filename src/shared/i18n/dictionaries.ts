@@ -189,7 +189,6 @@ const zhCN: Dictionary = {
       continuous: "连续",
       single: "单页",
       double: "双页",
-      "fit-width": "适合宽度",
     },
     textLayerStatusOptions: {
       unknown: "未知",
@@ -311,7 +310,6 @@ const en: Dictionary = {
       continuous: "Continuous",
       single: "Single page",
       double: "Two pages",
-      "fit-width": "Fit width",
     },
     textLayerStatusOptions: {
       unknown: "Unknown",

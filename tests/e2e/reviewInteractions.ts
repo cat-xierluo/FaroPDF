@@ -1,3 +1,4 @@
+import { jumpStatusPage, waitStatusPage } from "./statusPage";
 import { readFile } from "node:fs/promises";
 import { PDFDocument } from "pdf-lib";
 import type { Locator, Page } from "playwright";
@@ -101,7 +102,18 @@ export async function exerciseReview(page: Page) {
   await rect.waitFor();
   await page.keyboard.press("Escape");
   await paint(page);
-  expect(await darkInk(page, box)).toBeGreaterThan(ink * .85);
+  // Saving and closing the properties panel can preserve the reading anchor
+  // at a different scrollTop in fit-width. Measure the same title again,
+  // not the stale pre-panel viewport rectangle (which can now be blank).
+  const currentBox = (await title.boundingBox())!;
+  const currentReader = (await page.locator("main.reader").boundingBox())!;
+  expect(Math.abs(currentBox.width - box.width)).toBeLessThan(2);
+  expect(Math.abs(currentBox.height - box.height)).toBeLessThan(2);
+  expect(currentBox.x).toBeGreaterThanOrEqual(currentReader.x);
+  expect(currentBox.y).toBeGreaterThanOrEqual(currentReader.y);
+  expect(currentBox.x + currentBox.width).toBeLessThanOrEqual(currentReader.x + currentReader.width);
+  expect(currentBox.y + currentBox.height).toBeLessThanOrEqual(currentReader.y + currentReader.height);
+  expect(await darkInk(page, currentBox)).toBeGreaterThan(ink * .85);
   async function aligned() {
     await paint(page);
     // 缩放时文字层异步重建，等待真实对齐（保留 2px 上限）。
@@ -186,12 +198,10 @@ export async function exerciseReview(page: Page) {
   await page.getByLabel("筛选颜色").selectOption("#89DD9C");
   await page.getByLabel("搜索批注").fill("回查");
   expect(await entries.count()).toBe(1);
-  const field = page.locator('input[aria-label="页码"]');
-  await field.fill("3");
-  await field.press("Enter");
-  await page.waitForFunction(() => document.querySelector<HTMLInputElement>('input[aria-label="页码"]')?.value === "3");
+  await jumpStatusPage(page, 3);
+  await waitStatusPage(page, 3);
   await entries.click();
-  await page.waitForFunction(() => document.querySelector<HTMLInputElement>('input[aria-label="页码"]')?.value === "1");
+  await waitStatusPage(page, 1);
   expect(urls.some(url => /writer-engine|PageBoard|\.otf$/.test(url))).toBe(false);
   await click(summary, "导出汇总");
   const md = (await download(page, summary, "Markdown 汇总")).toString("utf8");
@@ -402,8 +412,28 @@ export async function exerciseVolatile(page: Page) {
   await click(page, "批注");
   const tools = page.locator(".review-bar"), properties = page.getByRole("complementary", { name: "批注属性" });
   await click(tools, "文本框");
-  const paper = (await page.locator(".page-container").first().boundingBox())!;
-  await page.mouse.click(paper.x + paper.width * .5, paper.y + paper.height * .6);
+  const paper = page.locator(".page-container").first();
+  // The same physical paper point (.5, .6) may be below the viewport in
+  // fit-width. Navigate the reader, not the PDF scale or the annotation point.
+  await paper.evaluate(node => {
+    const reader = node.closest<HTMLElement>("main.reader")!;
+    const sheet = node.getBoundingClientRect(), view = reader.getBoundingClientRect();
+    reader.scrollLeft += sheet.x + sheet.width * .5 - (view.x + reader.clientWidth / 2);
+    reader.scrollTop += sheet.y + sheet.height * .6 - (view.y + reader.clientHeight / 2);
+  });
+  await paint(page);
+  const point = await paper.evaluate(node => {
+    const reader = node.closest<HTMLElement>("main.reader")!;
+    const sheet = node.getBoundingClientRect(), view = reader.getBoundingClientRect();
+    const x = sheet.x + sheet.width * .5, y = sheet.y + sheet.height * .6;
+    const hit = document.elementFromPoint(x, y);
+    return { x, y, visible: x >= view.left && x < view.left + reader.clientWidth &&
+      y >= view.top && y < view.top + reader.clientHeight,
+      reviewHit: !!hit && node.contains(hit) && !!hit.closest(".review-layer") };
+  });
+  expect(point.visible).toBe(true);
+  expect(point.reviewHit).toBe(true);
+  await page.mouse.click(point.x, point.y);
   const text = "未保存的批注原文。\n".repeat(75).trim();
   await page.getByLabel("批注内容").fill(text);
   await properties.getByRole("alert").waitFor();

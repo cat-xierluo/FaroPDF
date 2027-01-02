@@ -23,6 +23,7 @@ export interface ReaderOcrPanelProps {
   onOpen: (path: string) => void;
   onClose: () => void;
   onSettings: () => void;
+  onToolsReady?: (ready: boolean) => void;
 }
 
 function isLocalProvider(provider: AppSettings["ocrProviders"][number]) {
@@ -97,7 +98,8 @@ function OcrSetupCard({ environment, setup, onStart, onCancel }: { environment: 
   </section>;
 }
 
-export default function ReaderOcrPanel({ reader, settings, onOpen, onClose, onSettings }: ReaderOcrPanelProps) {
+export default function ReaderOcrPanel({ reader, settings, onOpen, onClose, onSettings, onToolsReady }: ReaderOcrPanelProps) {
+  useEffect(() => { onToolsReady?.(true); return () => onToolsReady?.(false); }, [onToolsReady]);
   const document = reader.state.status === "ready" ? reader.state.document : null;
   const inputPath = document?.path ?? "";
   const inputIsAbsolute = /^(?:\/|[A-Za-z]:[\\/])/.test(inputPath);
@@ -388,7 +390,7 @@ export default function ReaderOcrPanel({ reader, settings, onOpen, onClose, onSe
   }
 
   return <aside className="reader-ocr-panel" aria-label="扫描与 OCR">
-    <header><h2>扫描与 OCR</h2><button type="button" onClick={onClose} aria-label="关闭扫描与 OCR">关闭</button></header>
+    <header><h2 tabIndex={-1} data-workflow-focus="ocr">扫描与 OCR</h2><button type="button" onClick={onClose} aria-label="关闭扫描与 OCR">关闭</button></header>
     <p>{document ? `${document.name} · ${document.pageCount} 页` : "请先打开本地 PDF。"}</p>
     {document && !inputIsAbsolute && <p role="status">此文档没有可验证的本地绝对路径，请从本机重新打开。</p>}
     <label>识别服务<select value={providerId} onChange={(e) => {
@@ -413,7 +415,7 @@ export default function ReaderOcrPanel({ reader, settings, onOpen, onClose, onSe
     {!outputValid && document && <p role="alert">请输入不同于原文件的 PDF 输出路径。</p>}
     <p>若文件已存在，任务会失败，原文件及已有输出不会被覆盖。</p>
     <section aria-label="扫描裁边">
-      <h3>扫描裁边</h3>
+      <h3 tabIndex={-1} data-workflow-focus="crop">扫描裁边</h3>
       <p>对全部页面四边各裁去 7.5 磅；不会检测空白，可能裁掉内容。请打开新文件对照原件检查。</p>
       <label>裁边输出路径<input value={scanPath} disabled={!document || Boolean(active)} onChange={(e) => setScanPath(e.currentTarget.value)} /></label>
       {!scanValid && document && <p role="alert">请输入不同于原文件的裁边 PDF 输出路径。</p>}

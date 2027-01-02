@@ -1,7 +1,7 @@
 import { useLayoutEffect, useRef, type RefObject } from "react";
 import { rotateRectToRotation } from "../../modules/reader/pageGeometry";
 import type { ReaderPositionTracker, ReaderVisit } from "../../modules/reader/readingPositions";
-import type { PageRotation, PdfViewMode, ReaderPoint } from "../../shared/pdf/types";
+import type { PageRotation, PdfViewMode, ReaderPoint, ZoomMode } from "../../shared/pdf/types";
 
 // 用相对纸面坐标隔离倍率、窗口大小、侧栏和设备像素比。PDF 自带旋转已体现在页面尺寸里。
 function rotate(point: ReaderPoint, angle: PageRotation): ReaderPoint {
@@ -29,12 +29,13 @@ interface PagePositionOptions {
   page: number;
   rotation: PageRotation;
   mode: PdfViewMode;
+  zoomMode: ZoomMode;
   ready: boolean;
   scrollToY: (target: number) => void;
 }
 
 /** 在虚拟窗口已挂载、目标纸张尺寸就绪后，把同一个阅读点对回视口中心。 */
-export function usePagePosition({ scroller, tracker, request, page, rotation, mode, ready, scrollToY }: PagePositionOptions) {
+export function usePagePosition({ scroller, tracker, request, page, rotation, mode, zoomMode, ready, scrollToY }: PagePositionOptions) {
   const applied = useRef<ReaderVisit | undefined>(undefined);
   const previous = useRef<{ width: number; page: number; rotation: number } | null>(null);
   useLayoutEffect(() => {
@@ -69,7 +70,7 @@ export function usePagePosition({ scroller, tracker, request, page, rotation, mo
     if (!request?.point || request.page !== page || applied.current === request) {
       // 展开侧栏后横向视野变窄，宽页上保持同一列文字。
       if (before && before.width !== width && before.page === page && before.rotation === rotation &&
-          element.scrollWidth > width && mode !== "fit-width") {
+          element.scrollWidth > width && zoomMode !== "fit-width") {
         element.scrollLeft += (before.width - width) / 2;
       }
       return;

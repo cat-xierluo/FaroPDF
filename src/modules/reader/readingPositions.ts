@@ -8,7 +8,7 @@ export interface ReaderVisit {
   withinPage?: boolean;
 }
 
-type CurrentView = Pick<ReaderSession, "fingerprint" | "currentPage" | "rotation" | "zoom" | "viewMode">;
+type CurrentView = Pick<ReaderSession, "fingerprint" | "currentPage" | "rotation" | "zoom" | "viewMode" | "zoomMode">;
 type MeasurePage = (page: number) => ReaderPoint | undefined;
 
 /** 滚动不驱动 React 重绘。跳转前即时读位置，静止后写本机，换卷前同步落下最后一次滚动。 */

@@ -28,14 +28,18 @@ describe("app command catalog", () => {
     expect(primaryIds).not.toContain("forms-flatten");
   });
 
-  test("keeps workflow mode switches out of the top toolbar entry point", () => {
+  test("真实一级模式各有唯一工具栏入口，未接通编辑明确禁用", () => {
     const workflowModeIds: AppCommandId[] = ["mode-annotate", "mode-export", "mode-forms", "mode-ocr"];
-
     for (const id of workflowModeIds) {
-      const command = getCommandById(id);
-      expect(command?.entryPoints).not.toContain("toolbar");
-      expect(command?.entryPoints).toContain("more-menu");
+      expect(getCommandById(id)?.entryPoints).toEqual(["toolbar"]);
+      expect(commandControlProps(id, { hasDocument: true, canAnnotate: true }).disabled).toBe(false);
+      expect(commandControlProps(id, { hasDocument: false, canAnnotate: true }).disabled).toBe(true);
+      expect(commandControlProps(id, { hasDocument: true, canAnnotate: true, busy: true }).disabled).toBe(true);
     }
+    expect(commandControlProps("mode-annotate", { hasDocument: true, canAnnotate: false }).disabled).toBe(true);
+    expect(commandControlProps("mode-edit", { hasDocument: true }).disabled).toBe(true);
+    expect(getCommandById("mode-edit")?.availability).toBe("planned");
+    expect(getCommandById("document-tools")?.entryPoints).not.toContain("toolbar");
   });
 
   test("exposes low-frequency tools as tertiary commands", () => {
@@ -192,7 +196,6 @@ describe("app command catalog", () => {
     expect(nativeIds).toEqual(expect.arrayContaining<AppCommandId>([
       "file-open",
       "file-save-as",
-      "view-pages",
       "view-settings",
       "export-watermark-text",
       "export-watermark-image",
@@ -208,6 +211,7 @@ describe("app command catalog", () => {
     ]));
     expect(nativeIds).not.toContain("file-new-window");
     expect(nativeIds).not.toContain("view-fullscreen");
+    expect(nativeIds).not.toContain("view-pages");
     expect(getCommandById("help-about")?.feedback).toBeUndefined();
     expect(getCommandById("help-about")?.targetUtilityPanel).toBe("settings");
   });
@@ -288,6 +292,9 @@ describe("app command catalog", () => {
     }
     expect(commandControlProps("go-previous-page", {...enabled, currentPage: 1}).disabled).toBe(true);
     expect(commandControlProps("go-next-page", {...enabled, currentPage: 3}).disabled).toBe(true);
+    for (const id of ["go-page-number", "go-previous-page", "go-next-page"] as const) {
+      expect(getCommandById(id)?.entryPoints).toEqual(["statusbar"]);
+    }
     expect(commandControlProps("view-zoom-out", {...enabled, zoom: .25}).disabled).toBe(true);
     expect(commandControlProps("view-zoom-in", {...enabled, zoom: 4}).disabled).toBe(true);
     for (const id of ["file-new-workspace", "file-close-tab"] as const) {

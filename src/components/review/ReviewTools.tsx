@@ -2,7 +2,7 @@ import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { colors, kinds, strokes, type ReviewTool } from "../../modules/annotation/reviewModel";
 import { STAMP_TEMPLATES } from "../../modules/annotation/stamps";
 import { propertyKeys, REVIEW_FONT_SIZES, REVIEW_STAMP_CHOICES } from "../../modules/annotation/reviewProperties";
-import { commandControlProps } from "../../shared/app/commands";
+import { commandControlProps, type AppCommandId } from "../../shared/app/commands";
 import { X } from "../layout/MatrixIcons";
 import { markIcons, Pointer, Erase, Notes, Save, Undo, Redo, Trash, Copy, ReviewPen, PageGrid } from "./ReviewIcons";
 import { useCurrentReview } from "./useReview";
@@ -25,11 +25,13 @@ function Palette({ chosen, onChange, ink = false, label = "批注颜色" }: {
 
 export type DocumentWorkflow = "ocr" | "images" | "forms";
 
-export function ReviewModes({ workflow, onWorkflow, blocked = false, hasDocument = false }: {
+export function ReviewModes({ workflow, onWorkflow, blocked = false, hasDocument = false, navigationInToolbar = false, primaryModes }: {
   workflow?: DocumentWorkflow | null;
   onWorkflow?: (mode: DocumentWorkflow) => void;
   blocked?: boolean;
   hasDocument?: boolean;
+  navigationInToolbar?: boolean;
+  primaryModes?: { blocked: boolean; workflowBlocked: boolean; onAnnotate: () => void };
 } = {}) {
   const r = useCurrentReview();
   const [toolsOpen, setToolsOpen] = useState(false);
@@ -42,13 +44,38 @@ export function ReviewModes({ workflow, onWorkflow, blocked = false, hasDocument
     window.addEventListener("keydown", key, true);
     return () => { window.removeEventListener("pointerdown", dismiss, true); window.removeEventListener("keydown", key, true); };
   }, [toolsOpen]);
+  if (primaryModes) {
+    const mode = r.enabled && !workflow ? "mode-annotate" : workflow === "images" ? "mode-export" :
+      workflow === "forms" ? "mode-forms" : workflow === "ocr" ? "mode-ocr" : null;
+    const entries: ReadonlyArray<{ id: AppCommandId; label: string; activate?: () => void }> = [
+      { id: "mode-annotate", label: "批注", activate: primaryModes.onAnnotate },
+      { id: "mode-edit", label: "编辑" },
+      { id: "mode-export", label: "导出", activate: () => onWorkflow?.("images") },
+      { id: "mode-forms", label: "填写和签名", activate: () => onWorkflow?.("forms") },
+      { id: "mode-ocr", label: "扫描和文本识别", activate: () => onWorkflow?.("ocr") },
+    ];
+    return <div className="review-modes review-modes--primary" role="group" aria-label="文档工作模式">
+      <div className="review-mode-entries" role="group" aria-label="一级模式">
+        {entries.map(({ id, label, activate }) => {
+          const control = commandControlProps(id, { hasDocument, canAnnotate: r.journal.ready,
+            busy: primaryModes.blocked || (id !== "mode-annotate" && primaryModes.workflowBlocked) });
+          return <button key={id} type="button" className="compact-button" {...control}
+            disabled={control.disabled || !activate} aria-pressed={mode === id} aria-label={label}
+            title={id === "mode-edit" ? "编辑功能尚未接通" : label}
+            onClick={() => { if (!control.disabled) activate?.(); }}>{label}</button>;
+        })}
+      </div>
+      <button type="button" className="compact-button" aria-label="批注汇总" title="批注汇总" aria-pressed={r.summary}
+        onClick={r.toggleSummary} disabled={!!workflow || blocked || primaryModes.blocked}><Notes size={16}/><span>汇总</span></button>
+    </div>;
+  }
   return <div className="review-modes" role="group" aria-label="文档工具">
     <button type="button" className="compact-button" aria-label="批注" title="批注工具（⌘⇧A）" aria-pressed={r.enabled}
       onClick={r.toggle} disabled={!r.journal.ready || !!workflow || blocked}><ReviewPen size={16}/><span>批注</span></button>
     <button type="button" className="compact-button" aria-label="批注汇总" title="批注汇总" aria-pressed={r.summary}
       onClick={r.toggleSummary} disabled={!!workflow || blocked}><Notes size={16}/><span>汇总</span></button>
-    <button type="button" className="compact-button" aria-label="页面整理" title="页面整理（⌘⇧P）"
-      data-dirty={r.boardDirty} onClick={r.openBoard} disabled={!!workflow || blocked}><PageGrid size={15}/><span>整理</span></button>
+    {!navigationInToolbar && <button type="button" className="compact-button" aria-label="页面整理" title="页面整理（⌘⇧P）"
+      data-dirty={r.boardDirty} onClick={r.openBoard} disabled={!!workflow || blocked}><PageGrid size={15}/><span>整理</span></button>}
     {onWorkflow && <div className="workflow-launcher" ref={toolsRef}>
       <button type="button" className="compact-button" aria-label="更多文档工具" title="扫描识别、图片导出、填写签名" aria-expanded={toolsOpen}
         aria-pressed={!!workflow} {...commandControlProps("document-tools", { hasDocument, canOpenTools: !!onWorkflow })} onClick={() => setToolsOpen(v => !v)}><PageGrid size={16}/><span>工具</span></button>
@@ -263,4 +290,32 @@ export function ReviewPopup() {
     </div>
   </Float>;
   return null;
+}
+
+export type WorkflowFocusTarget = "images" | "forms" | "ocr" | "crop";
+export function DocumentWorkflowBar({ workflow, ready, blocked, onFocus }: {
+  workflow: DocumentWorkflow; ready: boolean; blocked: boolean; onFocus: (target: WorkflowFocusTarget) => void;
+}) {
+  const tools: ReadonlyArray<{ label: string; target?: WorkflowFocusTarget; unavailable?: string }> =
+    workflow === "images" ? [
+      { label: "页面图片", target: "images" },
+      { label: "填写结果另存", unavailable: "请在填写和签名面板另存" },
+      { label: "批注扁平化", unavailable: "请在批注汇总里确认另存" },
+      { label: "文本层", unavailable: "请在扫描和文本识别面板生成文本层" },
+    ] : workflow === "forms" ? [
+      { label: "表单字段", target: "forms" },
+      { label: "文字签名", unavailable: "请在右侧填写和签名面板选择文字" },
+      { label: "图形签名", unavailable: "请在右侧填写和签名面板选择签名" },
+      { label: "扁平化另存", unavailable: "请在右侧面板确认另存时的扁平化选项" },
+    ] : [
+      { label: "增强扫描", unavailable: "增强扫描独立入口尚未接通" },
+      { label: "裁剪", target: "crop" },
+      { label: "方向校正", unavailable: "方向校正独立入口尚未接通" },
+      { label: "识别文本", target: "ocr" },
+    ];
+  return <div role="toolbar" aria-label="当前模式工具" className="review-bar review-ui document-workflow-bar">
+    <div className="review-tools">{tools.map(({ label, target, unavailable }) =>
+      <button key={label} type="button" disabled={!ready || blocked || !target} aria-label={unavailable ? label + "（" + unavailable + "）" : label} title={unavailable ?? ("定位" + label + "设置")}
+        onClick={() => { if (target && ready && !blocked) onFocus(target); }}>{label}</button>)}</div>
+  </div>;
 }

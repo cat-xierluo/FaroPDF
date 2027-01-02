@@ -444,3 +444,22 @@
 .review-properties[data-collapsed="true"] header { flex-direction: column; }
 .review-properties[data-collapsed="true"] header strong { font-size: 11px; }
 .review-properties[data-collapsed="true"] header button { min-width: 28px; min-height: 32px; }
+
+/* 一级模式沿用单行工具组；上下文工具只在实际工作模式打开时挂载。 */
+.review-mode-entries {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  gap: 2px;
+}
+
+.review-modes--primary .review-mode-entries .compact-button {
+  width: auto;
+  min-height: 32px;
+  padding-inline: 5px;
+}
+
+.document-workflow-bar .review-tools > button {
+  min-height: 32px;
+  white-space: nowrap;
+}

@@ -25,7 +25,6 @@ const viewModeOptions: Array<{ id: PdfViewMode; label: string }> = [
   { id: "continuous", label: "连续" },
   { id: "single", label: "单页" },
   { id: "double", label: "双页" },
-  { id: "fit-width", label: "适合宽度" },
 ];
 
 /** 缩略图默认渲染宽度，约束最长边像素 */
@@ -714,21 +713,16 @@ interface ViewSettingsPanelProps {
   viewMode: PdfViewMode;
   /** 当前缩放预设 id；若当前 zoom 不匹配任何预设则为 undefined */
   activeZoomPresetId?: ZoomPresetId;
-  /** 是否在 fit-width 视图模式下（影响 activeZoomPreset 展示） */
-  isFitWidth?: boolean;
 }
 
 export function ViewSettingsPanel({
   activeZoomPresetId,
   canChangeViewMode,
-  isFitWidth,
   onRotate,
   onViewModeChange,
   onZoomPresetChange,
   viewMode,
 }: ViewSettingsPanelProps) {
-  // fit-width 视图模式下强制高亮 "fit-width" 缩放预设
-  const resolvedActiveZoomPreset: ZoomPresetId | undefined = isFitWidth ? "fit-width" : activeZoomPresetId;
 
   return (
     <aside className="utility-panel view-settings" aria-label="视图设置">
@@ -755,7 +749,7 @@ export function ViewSettingsPanel({
         <div className="choice-grid choice-grid--four" data-testid="zoom-preset-grid">
           {ZOOM_PRESETS.map((preset) => (
             <button
-              aria-pressed={resolvedActiveZoomPreset === preset.id}
+              aria-pressed={activeZoomPresetId === preset.id}
               data-zoom-preset={preset.id}
               disabled={!canChangeViewMode}
               key={preset.id}
