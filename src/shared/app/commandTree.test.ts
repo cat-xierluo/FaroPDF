@@ -45,9 +45,11 @@ const CONTEXT_TOOLS: ReadonlyArray<{ id: string; label: string; properties: stri
 ];
 
 const WORKFLOW_LAUNCHER = [
-  { id: "ocr", label: "扫描与 OCR", hint: "识别文字 · 清理扫描件" },
-  { id: "images", label: "导出为图片", hint: "PNG / JPEG" },
-  { id: "forms", label: "填写与签名", hint: "表单 · 签名" },
+  { id: "mode-annotate", label: "批注", hint: "真实批注工具及属性" },
+  { id: "mode-edit", label: "编辑", hint: "尚未接通，明确禁用" },
+  { id: "mode-export", label: "导出", hint: "定位已有页面图片导出面板；其他快捷子项暂禁用" },
+  { id: "mode-forms", label: "填写和签名", hint: "定位已有填写签名面板；保存、放置及其他子项沿原面板" },
+  { id: "mode-ocr", label: "扫描和文本识别", hint: "定位识别与裁边设置；未接通增强/方向独立入口禁用" },
 ];
 
 function row(cells: string[]) { return `| ${cells.join(" | ")} |`; }
@@ -91,13 +93,13 @@ function renderCommandTree() {
     row(["---", "---", "---", "---", "---", "---", "---"]),
     ...toolbar.map(commandRow),
     "",
-    "### 2.1 文档工具弹出菜单（工具按钮）",
+    "### 2.1 文档一级工作模式",
     "",
     row(["工作流 id", "名称", "说明"]),
     row(["---", "---", "---"]),
     ...WORKFLOW_LAUNCHER.map((item) => row([`\`${item.id}\``, item.label, item.hint])),
     "",
-    "弹出菜单只在已打开文档时出现；运行中的工作流会禁用其他工作流与批注入口。",
+    "一级模式只在已打开文档时出现，实际工作流互斥，未保存或正在执行的工作阻止切换；上下文工具只在对应模式激活时出现。",
     "",
     "## 3. 批注上下文工具条",
     "",
@@ -113,7 +115,7 @@ function renderCommandTree() {
     row(["---", "---"]),
     ...launcher.map((section) => row([section.label, section.commands.map((command) => `\`${command.id}\``).join("、")])),
     "",
-    "## 5. 计划中命令（fail-closed，不在生产入口出现）",
+    "## 5. 计划中命令（fail-closed，不提供可执行入口）",
     "",
     ...planned.map((command) => `- \`${command.id}\` ${command.label}：${command.description ?? "无描述"}`),
     "",

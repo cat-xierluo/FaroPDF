@@ -448,11 +448,10 @@ describe.skipIf(!RUN_SURFACE_GATE)("单文档阅读路径 · 构建产物", () =
       await page.goto(previewUrl);
       await page.getByTestId("welcome-file-input").setInputFiles({ name:"delivery-fixture.pdf",mimeType:"application/pdf",buffer:input });
       await page.locator(".pdf-page canvas").first().waitFor();
-      const showTool = async (name: RegExp) => {
-        await page.getByRole("button",{name:"更多文档工具",exact:true}).click();
-        await page.getByRole("button",{name}).click();
+      const showTool = async (name: string) => {
+        await page.getByRole("group", { name: "一级模式" }).getByRole("button", { name, exact: true }).click();
       };
-      await showTool(/导出为图片/);
+      await showTool("导出");
       const imagePanel = page.getByRole("complementary",{name:"页面导出图片"});
       await imagePanel.waitFor();
       await imagePanel.getByLabel("分辨率 DPI").fill("72");
@@ -466,12 +465,12 @@ describe.skipIf(!RUN_SURFACE_GATE)("单文档阅读路径 · 构建产物", () =
       expect([raster.readUInt32BE(16),raster.readUInt32BE(20)]).toEqual([595,842]);
       await imagePanel.getByRole("button",{name:"关闭",exact:true}).click();
 
-      await showTool(/填写与签名/);
+      await showTool("填写和签名");
       const form = page.getByRole("complementary",{name:"填写和签名"});
       await form.getByLabel(/fixture_name/).waitFor();
       await form.getByRole("button",{name:"关闭",exact:true}).click();
       await form.waitFor({state:"detached"});
-      await showTool(/填写与签名/);
+      await showTool("填写和签名");
       await form.getByLabel(/fixture_name/).fill("Verification");
       await form.getByLabel("放置内容").selectOption("signature");
       const syntheticSignature = await page.evaluate(() => {
@@ -502,7 +501,7 @@ describe.skipIf(!RUN_SURFACE_GATE)("单文档阅读路径 · 构建产物", () =
       await form.getByRole("button",{name:"关闭",exact:true}).click();
       await form.getByRole("button",{name:"放弃修改并关闭"}).click();
       await form.waitFor({state:"detached"});
-      await showTool(/扫描与 OCR/);
+      await showTool("扫描和文本识别");
       await page.getByRole("complementary",{name:"扫描与 OCR"}).getByRole("button",{name:"OCR 服务设置"}).click();
       await page.getByRole("tabpanel",{name:"OCR 服务"}).waitFor();
       await page.getByRole("radio", { name: "PaddleOCR" }).check();
@@ -523,8 +522,7 @@ describe.skipIf(!RUN_SURFACE_GATE)("单文档阅读路径 · 构建产物", () =
       await page.goto(previewUrl);
       await page.getByTestId("welcome-file-input").setInputFiles({ name: "rotated-form.pdf", mimeType: "application/pdf", buffer: input });
       await page.locator('.pdf-page[data-page-number="2"] canvas').first().waitFor({ timeout: 20000 });
-      await page.getByRole("button", { name: "更多文档工具", exact: true }).click();
-      await page.getByRole("button", { name: /填写与签名/ }).click();
+      await page.getByRole("group", { name: "一级模式" }).getByRole("button", { name: "填写和签名", exact: true }).click();
       const form = page.getByRole("complementary", { name: "填写和签名" });
       await form.getByLabel(/fixture_name/).waitFor();
       await form.getByLabel("页面", { exact: true }).fill("2");
@@ -1474,10 +1472,13 @@ describe.skipIf(!RUN_SURFACE_GATE)("单文档阅读路径 · 构建产物", () =
       await page.locator('.pdf-page[data-page-number="3"][data-rotation="90"]').waitFor();
       await control("view-rotate-counterclockwise").click();
       await page.locator('.pdf-page[data-page-number="3"][data-rotation="0"]').waitFor();
-      await control("document-tools").click();
-      await page.getByRole("button", { name: "扫描与 OCR", exact: false }).waitFor();
+      expect(await control("document-tools").count()).toBe(0);
+      expect(await control("mode-edit").isDisabled()).toBe(true);
+      await control("mode-ocr").click();
+      await page.getByRole("complementary", { name: "扫描与 OCR", exact: true }).waitFor();
+      await page.getByRole("toolbar", { name: "当前模式工具" }).waitFor();
       await page.keyboard.press("Escape");
-      await page.getByRole("button", { name: "扫描与 OCR", exact: false }).waitFor({ state: "hidden" });
+      await page.getByRole("complementary", { name: "扫描与 OCR", exact: true }).waitFor({ state: "hidden" });
       await page.getByRole("button", { name: "设置", exact: true }).click();
       await page.getByRole("dialog").waitFor();
       await page.keyboard.press("Control+Equal");

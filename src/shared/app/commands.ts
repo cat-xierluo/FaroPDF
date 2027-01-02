@@ -100,6 +100,7 @@ export type AppCommandId =
   | "document-tools"
   | "file-close-tab"
   | "settings-open"
+  | "mode-edit"
   | "mode-annotate"
   | "mode-export"
   | "mode-forms"
@@ -135,6 +136,7 @@ export interface AppCommandControlState {
   canAddTab?: boolean;
   canCloseTab?: boolean;
   canOpenTools?: boolean;
+  canAnnotate?: boolean;
   busy?: boolean;
 }
 
@@ -267,7 +269,7 @@ export const APP_COMMANDS: AppCommandDefinition[] = [
     label: "更多文档工具",
     layer: "primary",
     group: "view",
-    entryPoints: ["toolbar"],
+    entryPoints: ["more-menu"],
     requiresDocument: true,
     controlLabel: "更多文档工具",
     enabled: (state) => state.hasDocument && state.canOpenTools === true,
@@ -975,13 +977,27 @@ export const APP_COMMANDS: AppCommandDefinition[] = [
     targetUtilityPanel: "settings",
   },
   {
+    id: "mode-edit",
+    label: "编辑",
+    layer: "primary",
+    group: "mode",
+    entryPoints: ["toolbar"],
+    requiresDocument: true,
+    availability: "planned",
+    enabled: () => false,
+    enableLabel: "编辑功能尚未接通",
+  },
+  {
     id: "mode-annotate",
     label: "批注",
     description: "高亮、备注、图章和批注侧栏。",
     layer: "primary",
     group: "mode",
-    entryPoints: ["more-menu"],
-    requiresDocument: false,
+    entryPoints: ["toolbar"],
+    requiresDocument: true,
+    controlLabel: "批注",
+    enabled: state => state.hasDocument && !state.busy && state.canAnnotate === true,
+    enableLabel: "需要已打开文档且当前操作允许",
     targetMode: "annotate",
   },
   {
@@ -990,8 +1006,11 @@ export const APP_COMMANDS: AppCommandDefinition[] = [
     description: "水印、压缩、页码和交付导出。",
     layer: "primary",
     group: "mode",
-    entryPoints: ["more-menu"],
-    requiresDocument: false,
+    entryPoints: ["toolbar"],
+    requiresDocument: true,
+    controlLabel: "导出",
+    enabled: state => state.hasDocument && !state.busy,
+    enableLabel: "需要已打开文档且当前操作允许",
     targetMode: "export",
   },
   {
@@ -1000,8 +1019,11 @@ export const APP_COMMANDS: AppCommandDefinition[] = [
     description: "填写字段、签名和表单输出。",
     layer: "primary",
     group: "mode",
-    entryPoints: ["more-menu"],
-    requiresDocument: false,
+    entryPoints: ["toolbar"],
+    requiresDocument: true,
+    controlLabel: "填写和签名",
+    enabled: state => state.hasDocument && !state.busy,
+    enableLabel: "需要已打开文档且当前操作允许",
     targetMode: "forms",
   },
   {
@@ -1010,8 +1032,11 @@ export const APP_COMMANDS: AppCommandDefinition[] = [
     description: "扫描件识别和质量检查。",
     layer: "primary",
     group: "mode",
-    entryPoints: ["more-menu"],
-    requiresDocument: false,
+    entryPoints: ["toolbar"],
+    requiresDocument: true,
+    controlLabel: "扫描和文本识别",
+    enabled: state => state.hasDocument && !state.busy,
+    enableLabel: "需要已打开文档且当前操作允许",
     targetMode: "ocr",
   },
   {

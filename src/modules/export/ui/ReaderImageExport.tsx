@@ -22,7 +22,8 @@ export function parseImagePages(input: string, count: number): number[] {
   return pages;
 }
 
-export default function ReaderImageExport({ reader, onClose, onBusyChange, marks = [] }: { reader: ReaderController; onClose: () => void; onBusyChange?: (busy: boolean) => void; marks?: Mark[] }) {
+export default function ReaderImageExport({ reader, onClose, onBusyChange, onToolsReady, marks = [] }: { reader: ReaderController; onClose: () => void; onBusyChange?: (busy: boolean) => void; onToolsReady?: (ready: boolean) => void; marks?: Mark[] }) {
+  useEffect(() => { onToolsReady?.(true); return () => onToolsReady?.(false); }, [onToolsReady]);
   const document = reader.state.document;
   const [range, setRange] = useState("current");
   const [custom, setCustom] = useState("");
@@ -93,7 +94,7 @@ export default function ReaderImageExport({ reader, onClose, onBusyChange, marks
     }
   }
   return <aside aria-label="页面导出图片" className="forms-panel reader-task-panel" data-layout="utility-panel">
-    <header className="forms-panel__header"><h2>导出页面图片</h2><button type="button" disabled={busy} onClick={onClose}>关闭</button></header>
+    <header className="forms-panel__header"><h2 tabIndex={-1} data-workflow-focus="images">导出页面图片</h2><button type="button" disabled={busy} onClick={onClose}>关闭</button></header>
     <p>逐页另存；包含 PDF 内置内容，原文档保持不变。</p>
     <label>页范围 <select value={range} disabled={busy} onChange={e => setRange(e.target.value)}><option value="current">当前页</option><option value="all">全部页面</option><option value="custom">指定页</option></select></label>
     {range === "custom" && <label>页码 <input value={custom} disabled={busy} onChange={e => setCustom(e.target.value)} placeholder="1,3-5" /></label>}

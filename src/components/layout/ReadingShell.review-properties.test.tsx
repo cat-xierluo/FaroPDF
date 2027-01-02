@@ -59,6 +59,9 @@ function setup(pageCount = 1) {
       pageViewports: [{ pageIndex: 0, width: 400, height: 600, scale: 1, rotation: 0 }],
       renderRange: { startPage: 0, endPage: 0, pageNumbers: [1] } },
     getReviewIdentity: async () => identity, setCurrentPage: vi.fn(), outline: [], renderThumbnail: vi.fn().mockResolvedValue(undefined),
+    getFileBytes: vi.fn().mockResolvedValue(null),
+    getPageViewport: vi.fn().mockResolvedValue({ width: 400, height: 600, rotation: 0 }),
+    renderPageToCanvas: vi.fn().mockResolvedValue(undefined),
     goToFirstPage: vi.fn(), goToLastPage: vi.fn(), goToPreviousPage: vi.fn(), goToNextPage: vi.fn(),
     setViewMode: vi.fn(), setZoom: vi.fn(), setZoomPreset: vi.fn(), zoomIn: vi.fn(), zoomOut: vi.fn(),
     rotateCounterClockwise: vi.fn(), rotateClockwise: vi.fn(),
@@ -158,8 +161,10 @@ test("正文草稿及属性草稿在搜索、设置、工作流、换标签和�
     expect(screen.queryByRole("complementary", { name: "搜索侧栏" })).not.toBeInTheDocument();
     await f.user.click(screen.getByRole("button", { name: "设置" }));
     expect(screen.queryByRole("dialog", { name: "设置对话框" })).not.toBeInTheDocument();
-    await f.user.click(screen.getByRole("button", { name: "更多文档工具" }));
-    await f.user.click(screen.getByRole("button", { name: /导出为图片/ }));
+    const exportMode = screen.getByRole("button", { name: "导出", exact: true });
+    expect(exportMode).toBeDisabled();
+    await f.user.click(exportMode);
+    expect(screen.queryByRole("complementary", { name: "页面导出图片" })).not.toBeInTheDocument();
     expect(within(panel()).getByLabelText("批注内容")).toHaveValue("虚构文字");
     screen.getByRole("tab", { name: "next.pdf" }).focus();
     await f.user.keyboard("{Enter}");
@@ -299,5 +304,59 @@ test("生产左三入口唯一真实接线：三态布局不改缩放，综合�
     expect(organize).toHaveAttribute("aria-pressed", "true");
     expect(organize).toBeDisabled();
     expect(screen.queryByRole("toolbar", { name: "批注工具" })).not.toBeInTheDocument();
+  } finally { f.unmount(); localStorage.removeItem(f.key); }
+});
+
+test("五个一级模式复用实际面板、上下文定位、互斥、明确禁用与表单草稿守卫", async () => {
+  const f = setup(5);
+  try {
+    const modes = screen.getByRole("group", { name: "一级模式" });
+    const mode = (name: string) => within(modes).getByRole("button", { name, exact: true });
+    expect(within(modes).getAllByRole("button")).toHaveLength(5);
+    expect(mode("编辑")).toBeDisabled();
+    expect(screen.queryByRole("button", { name: "更多文档工具" })).not.toBeInTheDocument();
+    await waitFor(() => expect(mode("批注")).toBeEnabled());
+    await f.user.click(mode("批注"));
+    expect(mode("批注")).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByRole("toolbar", { name: "批注工具" })).toBeInTheDocument();
+    await f.user.click(mode("导出"));
+    const imagePanel = await screen.findByRole("complementary", { name: "页面导出图片" });
+    const tools = screen.getByRole("toolbar", { name: "当前模式工具" });
+    const imageTool = within(tools).getByRole("button", { name: "页面图片" });
+    await waitFor(() => expect(imageTool).toBeEnabled());
+    await f.user.click(imageTool);
+    expect(within(imagePanel).getByRole("heading", { name: "导出页面图片" })).toHaveFocus();
+    expect(mode("批注")).toHaveAttribute("aria-pressed", "false");
+    expect(mode("导出")).toHaveAttribute("aria-pressed", "true");
+    expect(screen.queryByRole("toolbar", { name: "批注工具" })).not.toBeInTheDocument();
+    await f.user.click(mode("填写和签名"));
+    const form = await screen.findByRole("complementary", { name: "填写和签名" });
+    expect(imagePanel).not.toBeInTheDocument();
+    expect(mode("填写和签名")).toHaveAttribute("aria-pressed", "true");
+    expect(mode("导出")).toHaveAttribute("aria-pressed", "false");
+    await f.user.type(within(form).getByRole("textbox", { name: "文字" }), "合成未保存");
+    expect(mode("导出")).toBeDisabled();
+    expect(mode("批注")).toBeDisabled();
+    expect(mode("扫描和文本识别")).toBeDisabled();
+    fireEvent.keyDown(document.body, { key: "Escape" });
+    expect(within(form).getByRole("textbox", { name: "文字" })).toHaveValue("合成未保存");
+    await f.user.click(within(form).getByRole("button", { name: "关闭", exact: true }));
+    await f.user.click(within(form).getByRole("button", { name: "继续编辑" }));
+    expect(within(form).getByRole("textbox", { name: "文字" })).toHaveValue("合成未保存");
+    await f.user.click(within(form).getByRole("button", { name: "关闭", exact: true }));
+    await f.user.click(within(form).getByRole("button", { name: "放弃修改并关闭" }));
+    expect(screen.queryByRole("toolbar", { name: "当前模式工具" })).not.toBeInTheDocument();
+    await f.user.click(mode("扫描和文本识别"));
+    const ocr = await screen.findByRole("complementary", { name: "扫描与 OCR" });
+    const scanTools = screen.getByRole("toolbar", { name: "当前模式工具" });
+    expect(within(scanTools).getByRole("button", { name: /增强扫描/ })).toBeDisabled();
+    expect(within(scanTools).getByRole("button", { name: /方向校正/ })).toBeDisabled();
+    const crop = within(scanTools).getByRole("button", { name: "裁剪" });
+    await waitFor(() => expect(crop).toBeEnabled());
+    await f.user.click(crop);
+    expect(within(ocr).getByRole("heading", { name: "扫描裁边" })).toHaveFocus();
+    fireEvent.keyDown(document.body, { key: "Escape" });
+    expect(screen.queryByRole("complementary", { name: "扫描与 OCR" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("toolbar", { name: "当前模式工具" })).not.toBeInTheDocument();
   } finally { f.unmount(); localStorage.removeItem(f.key); }
 });
