@@ -8426,3 +8426,6 @@ v0.4.0 经 PR #104 以 squash 合入 main（merge `32f3a975`），合并后核�
 - **发版前门禁**：main `4a2496c` 三项 CI 全绿；本机 typecheck / lint 通过，单测 1752 项通过，e2e、reader-e2e、prod-render 见 PR 记录；Rust 143 项通过（`eded097`，#129 仅改文档）。距 v0.4.0 tag 约 49.5 小时。
 - **NOT_VERIFIED 保留**：真实触控板连续滚动（需用户真机）、首次安装在 Windows / Intel Mac / Python ≤ 3.10 分档、联网 OCR 真实 provider 调用、钥匙串授权弹窗。Release Notes 与升级说明须如实披露。
 - **升级路径**：带 updater 的 v0.3.x / v0.4.0 可在「设置 › 关于」检查更新；首次 OCR 在新版本需重新下载模块到应用数据目录（旧外部工具目录不再使用）。
+- **发布结果（2027-01-02）**：PR #130 以 squash 合入 main `3d31f9f`，三项 CI 全绿；打 `v0.4.1` 触发 Release（run 53234870788），macOS arm64 / Intel 与 Windows 三平台 build 与 publish 全部成功。草稿期核验：9 个资产与 GitHub digest 一致；`latest.json` 版本 0.4.1、三平台签名与各 `.sig` 完全一致、URL 指向确切资产名；标准 minisign 0.12 对三个更新产物正向验签通过，篡改一字节的副本全部被拒绝；DMG 与更新归档内二进制哈希相同（`39b821e0…`）；Rust 二进制内含内置 OCR 运行时（`faropdf_ocr`、模型清单、锁定版本、`ocr_setup_*`），不含任何旧外部工具名。02:40:32Z 公开，未认证公共更新源返回 0.4.1。
+- **本机安装**：沿用 v0.4.0 流程，备份 8 个应用/数据根（59 文件、47 MiB）并校验；从公开 Release 重新下载、核对 digest 与 minisign、补本机 ad-hoc 签名并 `codesign --verify --deep --strict` 通过；原子交换 `/Applications/FaroPDF.app` 为 0.4.1（签名后二进制 `a2d49e0d…`），旧 v0.4.0 保留在备份目录；首次启动前全部用户数据逐字节一致。未自动启动应用。
+- **NOT_VERIFIED（发布后仍开放）**：GUI 内「检查更新 → 下载 → 替换 → 重启」的真实升级链路（v0.4.0 亦未验证，本机为覆盖安装）；真实触控板连续滚动；首次 OCR 安装在 Windows / Intel Mac / Python ≤ 3.10；联网 OCR 真实 provider；钥匙串授权弹窗。
