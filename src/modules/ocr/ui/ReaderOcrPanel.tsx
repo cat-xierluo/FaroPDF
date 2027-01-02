@@ -13,7 +13,7 @@ import { commandJobToOcrJob, createTauriOcrJobController } from "../service/ocrJ
 import { createScanPreprocessService } from "../../preprocess/scanPreprocessService";
 import { createDefaultScanPreprocessOptions, suggestScanPreprocessOutputPath, validateScanPreprocessRequest } from "../../../shared/preprocess/defaults";
 import type { ScanPreprocessJob } from "../../../shared/preprocess/types";
-import { createTauriOcrSetupController, formatMegabytes, isOcrEnvironment } from "../service/ocrSetup";
+import { createTauriOcrSetupController, formatMegabytes, getOcrSetupModelUrls, isOcrEnvironment, OCR_MODELS_IMPORTED_EVENT } from "../service/ocrSetup";
 import type { OcrEnvironment, OcrSetupProgress } from "../service/ocrSetup";
 import "./readerOcrPanel.css";
 
@@ -57,10 +57,12 @@ function OcrSetupCard({ environment, setup, onStart, onCancel }: { environment: 
   const running = setup?.status === "running";
   const missingModels = environment.models.filter((model) => !model.ok);
   const modelBytes = missingModels.reduce((sum, model) => sum + model.bytes, 0);
+  const requestUrls = getOcrSetupModelUrls(environment);
   const items = setup?.items ?? [];
   const current = items.find((item) => item.status === "running");
   const percent = current && current.total > 0 ? Math.min(100, Math.round(current.received / current.total * 100)) : null;
-  const blocked = !environment.python || (!environment.deps_ok && !environment.pip_available);
+  const missingRuntime = !environment.python || (!environment.deps_ok && !environment.pip_available);
+  const blocked = missingRuntime || Boolean(environment.model_download_error) || !requestUrls;
   return <section aria-label="首次使用需下载识别模块" className="reader-ocr-panel__setup" data-testid="ocr-setup-card">
     <h3>首次使用需下载识别模块</h3>
     <p>识别在本机离线完成，不会上传文档。模块只下载一次，之后可直接使用。</p>
@@ -69,7 +71,10 @@ function OcrSetupCard({ environment, setup, onStart, onCancel }: { environment: 
       {missingModels.map((model) => <li key={model.id}>{model.name} · {formatMegabytes(model.bytes)}</li>)}
       {environment.deps_ok && missingModels.length === 0 && <li>模块文件需要重新校验</li>}
     </ul>
-    {modelBytes > 0 && <p>模型合计约 {formatMegabytes(modelBytes)}，来源 ModelScope。</p>}
+    <p>{modelBytes > 0 ? `当前缺失模型合计约 ${formatMegabytes(modelBytes)}` : "当前未检测到缺失模型"}，来源 {environment.model_download_prefix ? "自定义镜像" : "ModelScope"}。</p>
+    <p>安装时将重新校验全部模型，可能请求以下任一地址；当前缺失大小仅供估计。</p>
+    {requestUrls ? <ul className="reader-ocr-panel__model-urls" aria-label="模型下载地址（初始 HTTPS 请求）">{requestUrls.map(url => <li key={url}>{url}</li>)}</ul> : <p role="alert">完整模型下载地址尚未确认，请重新检查环境。</p>}
+    {environment.model_download_error && <p role="alert">{environment.model_download_error}</p>}
     {items.length > 0 && <ol className="reader-ocr-panel__setup-items" aria-live="polite">
       {items.map((item) => <li key={item.id} data-status={item.status}>
         <span>{item.label}</span>
@@ -84,7 +89,7 @@ function OcrSetupCard({ environment, setup, onStart, onCancel }: { environment: 
     {setup?.status === "failed" && <p role="alert">{setup.error || "模块安装失败，请重试。"}</p>}
     {setup?.status === "cancelled" && <p role="status">已暂停，可从断点继续。</p>}
     {setup?.status === "done" && <p role="status">模块已就绪。</p>}
-    {blocked && <p role="alert">请先在 OCR 服务设置中指定可用的 Python 3 解释器（需要 pip），或安装 Homebrew Python。</p>}
+    {missingRuntime && <p role="alert">请先在 OCR 服务设置中指定可用的 Python 3 解释器（需要 pip），或安装 Homebrew Python。</p>}
     <div className="reader-ocr-panel__setup-actions">
       <button type="button" disabled={running || blocked} onClick={onStart}>{setup?.status === "failed" || setup?.status === "cancelled" ? "重试并继续" : "下载并安装"}</button>
       {running && <button type="button" onClick={onCancel}>暂停下载</button>}
@@ -139,12 +144,12 @@ export default function ReaderOcrPanel({ reader, settings, onOpen, onClose, onSe
   const consentBinding = JSON.stringify([document?.documentId, inputPath, outputPath.trim(), provider?.id,
     provider?.endpoint, provider?.apiKeyRef, provider?.enabled, provider?.requiresNetworkConsent]);
   const consentCurrent = pendingConsent?.binding === consentBinding && usable;
-  const runtimePaths = useRef({ model: settings.ocrModelDir?.trim(), python: settings.ocrPythonPath?.trim() });
-  runtimePaths.current = { model: settings.ocrModelDir?.trim(), python: settings.ocrPythonPath?.trim() };
+  const runtimePaths = useRef({ model: settings.ocrModelDir?.trim(), python: settings.ocrPythonPath?.trim(), mirror: settings.ocrModelDownloadPrefix?.trim() });
+  runtimePaths.current = { model: settings.ocrModelDir?.trim(), python: settings.ocrPythonPath?.trim(), mirror: settings.ocrModelDownloadPrefix?.trim() };
   /** 宿主在安装终态带回的环境回执：与当前配置一致时直接采用，不再发起第二次 IPC。 */
   const adoptEnvironment = useCallback((value: unknown): boolean => {
     if (!isOcrEnvironment(value) || currentEnvironmentKey.current !== environmentKey) return false;
-    if (!isOcrRuntimeReportForSettings({ ocrModelDir: runtimePaths.current.model, ocrPythonPath: runtimePaths.current.python }, value)) return false;
+    if (!isOcrRuntimeReportForSettings({ ocrModelDir: runtimePaths.current.model, ocrPythonPath: runtimePaths.current.python, ocrModelDownloadPrefix: runtimePaths.current.mirror }, value)) return false;
     setEnvironmentReport({ key: environmentKey, value });
     return true;
   }, [environmentKey]);
@@ -208,9 +213,23 @@ export default function ReaderOcrPanel({ reader, settings, onOpen, onClose, onSe
     return () => { stopped = true; window.clearInterval(timer); };
   }, [setup?.status, adoptEnvironment, refreshEnvironment]);
 
+  useEffect(() => {
+    const refreshAfterImport = () => {
+      setSetup(current => current?.status === "running" ? current : null);
+      void refreshEnvironment();
+    };
+    window.addEventListener(OCR_MODELS_IMPORTED_EVENT, refreshAfterImport);
+    return () => window.removeEventListener(OCR_MODELS_IMPORTED_EVENT, refreshAfterImport);
+  }, [refreshEnvironment]);
+
   async function startSetup() {
     setError("");
-    try { setSetup(await setupController.current.start()); }
+    try {
+      if (!environment || currentEnvironmentKey.current !== environmentKey || environment.model_download_error) return;
+      const expectedUrls = getOcrSetupModelUrls(environment);
+      if (!expectedUrls) return;
+      setSetup(await setupController.current.start(expectedUrls));
+    }
     catch (reason) { setError(sanitizeOcrError(reason instanceof Error ? reason.message : String(reason))); }
   }
 

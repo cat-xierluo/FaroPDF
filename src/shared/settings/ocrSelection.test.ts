@@ -64,3 +64,18 @@ describe("OCR 默认意图与可执行状态", () => {
     expect(saveOcrProviderConfiguration(pending, "paddleocr", { ...patch, endpoint: "http://fixture.example.test" }).ocrProviders.find(p => p.id === "paddleocr")?.enabled).toBe(false);
   });
 });
+
+
+test("旧设置无镜像字段，明确合法前缀往返且非法值不落盘", async () => {
+  expect(normalizeAppSettings({}).ocrModelDownloadPrefix).toBeUndefined();
+  const service = createSettingsService(createMemorySettingsBackend());
+  const initial = { ...createDefaultAppSettings(), ocrModelDownloadPrefix: "https://mirror.example.test/models" };
+  await service.updateSettings(initial);
+  expect((await service.readSettings()).ocrModelDownloadPrefix).toBe(initial.ocrModelDownloadPrefix);
+  for (const prefix of ["http://mirror.example.test", "https://fixture:secret@mirror.example.test", "https://@mirror.example.test", "https://mirror.example.test/?token=fixture", "https://mirror.example.test/#part"]) {
+    await expect(service.updateSettings({ ...initial, ocrModelDownloadPrefix: prefix })).rejects.toThrow("模型下载地址前缀");
+    expect((await service.readSettings()).ocrModelDownloadPrefix).toBe(initial.ocrModelDownloadPrefix);
+  }
+  await service.updateSettings({ ...initial, ocrModelDownloadPrefix: undefined });
+  expect((await service.readSettings()).ocrModelDownloadPrefix).toBeUndefined();
+});

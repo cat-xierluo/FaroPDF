@@ -47,6 +47,10 @@ pub struct OcrEnvironment {
     pub models: Vec<serde_json::Value>,
     pub models_ok: bool,
     pub ready: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub model_download_prefix: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub model_download_error: Option<String>,
 }
 
 pub struct OcrPaths {
@@ -188,6 +192,8 @@ pub fn environment_status(app_handle: &tauri::AppHandle) -> OcrEnvironment {
         models,
         models_ok,
         ready: deps_ok && models_ok,
+        model_download_prefix: None,
+        model_download_error: None,
     }
 }
 
@@ -202,6 +208,8 @@ fn unavailable_environment(reason: &str) -> OcrEnvironment {
         models: Vec::new(),
         models_ok: false,
         ready: false,
+        model_download_prefix: None,
+        model_download_error: None,
     }
 }
 

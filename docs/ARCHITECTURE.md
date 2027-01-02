@@ -66,6 +66,7 @@ ISS-UX-21：生产阅读控件的 `AppCommandId` 与纯启用谓词在 `src/shar
 - 本机引擎只有 `rapidocr`（「RapidOCR（本机）」）：仓库内置 `scripts/ocr/faropdf_ocr` Python 包（内容流无损纠偏、透明文字层排版、RapidOCR 引擎封装、模型清单与 CLI），Rust 以 `include_str!` 嵌入全部文件并在应用数据目录 `ocr/package/` 物化，通过 `python -m faropdf_ocr run|check|models` 调用；解释器按设置覆盖 → Homebrew → /usr/local → PATH → 系统探测，`PYTHONPATH` 以受管 `ocr/python/` 目录优先。模型从受管 `ocr/models/`（或设置 `ocrModelDir`）按文件名加载，缺模型时运行时退出码 3、不下载、不产出。没有 OCRmyPDF 回退；旧 provider `local-ocrmypdf` / `legal-skills` 仅作历史映射（DEC-223）。
 - PaddleOCR/MinerU 为可选联网接口：凭证由钥匙串解析后仅经 curl 子进程参数传递，要求前端与 IPC 双层整份上传同意（DEC-219），服务需兼容 `POST {endpoint}/ocr/pdf`（MinerU 为 `/mineru/ocr`）返回双层 PDF 的上传接口；输出经 lopdf 校验后才发布。
 - 首次使用模块下载（`ocr_setup.rs`）：`ocr_setup_status` 运行 `check` 返回解释器、pip、依赖与三份 ONNX 模型（含 SHA-256）的就绪状态；面板在未就绪时显示引导卡，用户点击后才执行 `ocr_setup_start`：先用 `pip --target ocr/python/` 安装 rapidocr/onnxruntime/pymupdf/pillow，再以 `curl -C -` 断点续传下载模型到 `.part`，校验大小与 SHA-256 后原子改名；进度按项（已下载/总字节、当前阶段、pip 当前包）由 `ocr_setup_poll` 轮询，`ocr_setup_cancel` 终止子进程并保留断点。
+- OCR 离线模型导入候选（ISS-UX-20）：设置宿主命令自行弹出本地 ONNX 多选，固定完整模型清单验证后同文件系统暂存并 no-clobber 发布，普通失败回退本批新增；文件组崩溃原子性仍待决。与在线安装共享运行互斥，不保存选中源路径、不加载或执行模型、不联网。镜像设置仅 HTTPS 前缀，宿主显示完整三份模型解析出的初始请求 URL，而非仅当前缺失模型，官方和自定义镜像均在点击时核对完整逐项一致回执再请求；旧设置无前缀仍走原清单。导入成功仅通知前端重新读取宿主环境状态，不能直接当作 OCR 就绪。
 - 表单和签名面板读写 pdf-lib 支持的字段，可放置文字、手绘或导入的图形签名，另存时可扁平化字段。`placementGeometry` 按 PDF.js 同一变换把旋转页面上的显示坐标映射到用户空间（0/90/180/270 与非零 CropBox 原点），图形签名不承担数字证书签署。
 
 ### 第一阶段目标：单文档阅读内核
