@@ -1,6 +1,6 @@
 [package]
 name = "faropdf"
-version = "0.4.0"
+version = "0.4.1"
 description = "FaroPDF desktop application"
 authors = ["maoscripts"]
 edition = "2021"
