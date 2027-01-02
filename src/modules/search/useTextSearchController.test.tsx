@@ -19,7 +19,7 @@ const baseDocument: PdfDocumentState = {
   pageCount: 20,
   currentPage: 1,
   zoom: 1,
-  viewMode: "continuous",
+  zoomMode: "custom", viewMode: "continuous",
   rotation: 0,
   dirty: false,
   textLayerStatus: "available",

@@ -37,7 +37,7 @@ function makeReader(overrides: Partial<ReaderController> = {}): ReaderController
     state: {
       status: "ready",
       defaults: {
-        viewMode: "continuous",
+        zoomMode: "custom", viewMode: "continuous",
         zoom: 1,
       },
       document: null,
@@ -207,7 +207,7 @@ function makeReadyReader(pageCount = 3): ReaderController {
   return makeReader({
     state: {
       status: "ready",
-      defaults: { viewMode: "continuous", zoom: 1 },
+      defaults: { zoomMode: "custom", viewMode: "continuous", zoom: 1 },
       document: {
         documentId: "doc-1",
         path: "test.pdf",
@@ -216,7 +216,7 @@ function makeReadyReader(pageCount = 3): ReaderController {
         currentPage: 1,
         pageCount,
         zoom: 1,
-        viewMode: "continuous",
+        zoomMode: "custom", viewMode: "continuous",
         rotation: 0,
         textLayerStatus: "available",
         ocrStatus: "not-needed",
@@ -253,7 +253,7 @@ describe("AppShell AnnotationSidebar 挂载", () => {
     const reader = makeReader({
       state: {
         status: "ready",
-        defaults: { viewMode: "continuous", zoom: 1 },
+        defaults: { zoomMode: "custom", viewMode: "continuous", zoom: 1 },
         document: {
           documentId: "doc-1",
           path: "test.pdf",
@@ -262,7 +262,7 @@ describe("AppShell AnnotationSidebar 挂载", () => {
           currentPage: 2,
           pageCount: 5,
           zoom: 1,
-          viewMode: "continuous",
+          zoomMode: "custom", viewMode: "continuous",
           rotation: 0,
           textLayerStatus: "available",
           ocrStatus: "not-needed",
@@ -295,7 +295,7 @@ describe("AppShell AnnotationSidebar 挂载", () => {
     const reader = makeReader({
       state: {
         status: "ready",
-        defaults: { viewMode: "continuous", zoom: 1 },
+        defaults: { zoomMode: "custom", viewMode: "continuous", zoom: 1 },
         document: {
           documentId: "doc-1",
           path: "test.pdf",
@@ -304,7 +304,7 @@ describe("AppShell AnnotationSidebar 挂载", () => {
           currentPage: 1,
           pageCount: 3,
           zoom: 1,
-          viewMode: "continuous",
+          zoomMode: "custom", viewMode: "continuous",
           rotation: 0,
           textLayerStatus: "available",
           ocrStatus: "not-needed",
@@ -580,7 +580,7 @@ describe("AppShell modes 上下文工具条", () => {
       saveUpdatedBytes,
       state: {
         status: "ready",
-        defaults: { viewMode: "continuous", zoom: 1 },
+        defaults: { zoomMode: "custom", viewMode: "continuous", zoom: 1 },
         document: {
           documentId: "doc-annotation-flatten",
           path: "/case/case.pdf",
@@ -589,7 +589,7 @@ describe("AppShell modes 上下文工具条", () => {
           currentPage: 1,
           pageCount: 1,
           zoom: 1,
-          viewMode: "continuous",
+          zoomMode: "custom", viewMode: "continuous",
           rotation: 0,
           textLayerStatus: "available",
           ocrStatus: "not-needed",
@@ -807,7 +807,7 @@ describe("AppShell annotate overlay wiring (ISS-026 stage 4)", () => {
     return makeReader({
       state: {
         status: "ready",
-        defaults: { viewMode: "continuous", zoom: 1 },
+        defaults: { zoomMode: "custom", viewMode: "continuous", zoom: 1 },
         document: {
           documentId: "doc-1",
           path: "test.pdf",
@@ -816,7 +816,7 @@ describe("AppShell annotate overlay wiring (ISS-026 stage 4)", () => {
           currentPage: 1,
           pageCount,
           zoom: 1,
-          viewMode: "continuous",
+          zoomMode: "custom", viewMode: "continuous",
           rotation: 0,
           textLayerStatus: "available",
           ocrStatus: "not-needed",
@@ -901,7 +901,7 @@ describe("AppShell annotate toolbar integration (ISS-026 stage 4 milestone 2)", 
     const reader = makeReader({
       state: {
         status: "ready",
-        defaults: { viewMode: "continuous", zoom: 1 },
+        defaults: { zoomMode: "custom", viewMode: "continuous", zoom: 1 },
         document: {
           documentId: "doc-1",
           path: "test.pdf",
@@ -910,7 +910,7 @@ describe("AppShell annotate toolbar integration (ISS-026 stage 4 milestone 2)", 
           currentPage: 1,
           pageCount: 1,
           zoom: 1,
-          viewMode: "continuous",
+          zoomMode: "custom", viewMode: "continuous",
           rotation: 0,
           textLayerStatus: "available",
           ocrStatus: "not-needed",
@@ -978,7 +978,7 @@ describe("AppShell annotate toolbar integration (ISS-026 stage 4 milestone 2)", 
     const reader = makeReader({
       state: {
         status: "ready",
-        defaults: { viewMode: "continuous", zoom: 1 },
+        defaults: { zoomMode: "custom", viewMode: "continuous", zoom: 1 },
         document: {
           documentId: "doc-1",
           path: "test.pdf",
@@ -987,7 +987,7 @@ describe("AppShell annotate toolbar integration (ISS-026 stage 4 milestone 2)", 
           currentPage: 1,
           pageCount: 1,
           zoom: 1,
-          viewMode: "continuous",
+          zoomMode: "custom", viewMode: "continuous",
           rotation: 0,
           textLayerStatus: "available",
           ocrStatus: "not-needed",
@@ -1008,7 +1008,7 @@ describe("AppShell AnnotationOverlay ↔ AnnotationSidebar active 联动 (ISS-02
     return makeReader({
       state: {
         status: "ready",
-        defaults: { viewMode: "continuous", zoom: 1 },
+        defaults: { zoomMode: "custom", viewMode: "continuous", zoom: 1 },
         document: {
           documentId: "doc-1",
           path: "test.pdf",
@@ -1017,7 +1017,7 @@ describe("AppShell AnnotationOverlay ↔ AnnotationSidebar active 联动 (ISS-02
           currentPage,
           pageCount,
           zoom: 1,
-          viewMode: "continuous",
+          zoomMode: "custom", viewMode: "continuous",
           rotation: 0,
           textLayerStatus: "available",
           ocrStatus: "not-needed",
@@ -1352,7 +1352,7 @@ describe("AppShell ISS-NEW-H：视图菜单 submenu 命令路由", () => {
     return makeReader({
       state: {
         status: "ready",
-        defaults: { viewMode: "continuous", zoom: 1 },
+        defaults: { zoomMode: "custom", viewMode: "continuous", zoom: 1 },
         document: {
           documentId: "doc-1",
           path: "test.pdf",
@@ -1361,7 +1361,7 @@ describe("AppShell ISS-NEW-H：视图菜单 submenu 命令路由", () => {
           currentPage,
           pageCount: 12,
           zoom: 1,
-          viewMode: "continuous",
+          zoomMode: "custom", viewMode: "continuous",
           rotation: 0,
           textLayerStatus: "available",
           ocrStatus: "not-needed",

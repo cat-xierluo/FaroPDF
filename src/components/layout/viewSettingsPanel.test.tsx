@@ -6,7 +6,7 @@ import { ZOOM_PRESETS } from "../../shared/pdf/types";
 import { ViewSettingsPanel } from "./Sidebar";
 
 describe("ViewSettingsPanel 阅读深化", () => {
-  test("渲染 4 个视图模式按钮：连续 / 单页 / 双页 / 适合宽度", () => {
+  test("渲染 3 个独立视图模式按钮：连续 / 单页 / 双页", () => {
     render(
       <ViewSettingsPanel
         canChangeViewMode={true}
@@ -19,8 +19,8 @@ describe("ViewSettingsPanel 阅读深化", () => {
 
     const grid = screen.getByTestId("view-mode-grid");
     const buttons = within(grid).getAllByRole("button");
-    expect(buttons).toHaveLength(4);
-    expect(buttons.map((button) => button.textContent)).toEqual(["连续", "单页", "双页", "适合宽度"]);
+    expect(buttons).toHaveLength(3);
+    expect(buttons.map((button) => button.textContent)).toEqual(["连续", "单页", "双页"]);
   });
 
   test("点击视图模式按钮调用 onViewModeChange 并高亮当前选中", async () => {
@@ -37,10 +37,10 @@ describe("ViewSettingsPanel 阅读深化", () => {
     );
 
     const viewModeGrid = screen.getByTestId("view-mode-grid");
-    const fitWidthButton = within(viewModeGrid).getByRole("button", { name: "适合宽度" });
+    const fitWidthButton = within(viewModeGrid).getByRole("button", { name: "连续" });
     expect(fitWidthButton).toHaveAttribute("aria-pressed", "false");
     await user.click(fitWidthButton);
-    expect(onViewModeChange).toHaveBeenCalledWith("fit-width");
+    expect(onViewModeChange).toHaveBeenCalledWith("continuous");
 
     // 当前高亮应保持 double
     expect(within(viewModeGrid).getByRole("button", { name: "双页" })).toHaveAttribute("aria-pressed", "true");
@@ -128,15 +128,15 @@ describe("ViewSettingsPanel 阅读深化", () => {
     expect(screen.getByRole("button", { name: "100%" })).toHaveAttribute("aria-pressed", "false");
   });
 
-  test("isFitWidth=true 时强制高亮「适合宽度」预设", () => {
+  test("双页布局也能高亮「适合宽度」缩放预设", () => {
     render(
       <ViewSettingsPanel
         canChangeViewMode={true}
-        isFitWidth={true}
+        activeZoomPresetId="fit-width"
         onRotate={() => undefined}
         onViewModeChange={() => undefined}
         onZoomPresetChange={() => undefined}
-        viewMode="fit-width"
+        viewMode="double"
       />,
     );
 

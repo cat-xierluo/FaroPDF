@@ -23,7 +23,7 @@ function makeSession(overrides: Partial<ReaderSession> = {}): ReaderSession {
     fingerprint: "fingerprint-a",
     currentPage: 7,
     zoom: 1.5,
-    viewMode: "fit-width",
+    viewMode: "continuous", zoomMode: "fit-width",
     rotation: 90,
     savedAt: "2026-06-04T00:00:00.000Z",
     ...overrides,
@@ -31,6 +31,26 @@ function makeSession(overrides: Partial<ReaderSession> = {}): ReaderSession {
 }
 
 describe("readerReducer", () => {
+
+  test("fresh reader fallback opens continuous fit-width without settings hydration", () => {
+    const initial = createInitialReaderState();
+    expect(initial.defaults).toMatchObject({ viewMode: "continuous", zoomMode: "fit-width" });
+    const loaded = readerReducer(initial, {
+      type: "reader/loadSucceeded", payload: { documentId: "document-1", metadata: loadedMetadata },
+    });
+    expect(loaded.document).toMatchObject({ viewMode: "continuous", zoomMode: "fit-width" });
+  });
+
+  test("automatic measured scale remains when reselecting same mode or layout", () => {
+    let loaded = readerReducer(createInitialReaderState({ defaultZoomMode: "fit-page" }), {
+      type: "reader/loadSucceeded", payload: { documentId: "document-1", metadata: loadedMetadata },
+    });
+    loaded = readerReducer(loaded, { type: "reader/zoomMeasured", payload: { kind: "fit-page", zoom: 0.85, generation: loaded.loadGeneration } });
+    expect(loaded.fitZoom).toBe(0.85);
+    expect(readerReducer(loaded, { type: "reader/setZoomMode", payload: { zoomMode: "fit-page" } })).toBe(loaded);
+    expect(readerReducer(loaded, { type: "reader/setViewMode", payload: { viewMode: "continuous" } })).toBe(loaded);
+  });
+
   test("records document state when a PDF is loaded", () => {
     const state = readerReducer(
       createInitialReaderState({ defaultZoom: 1.25, defaultViewMode: "double" }),
@@ -257,15 +277,15 @@ describe("readerReducer", () => {
     });
     const restored = readerReducer(loaded, {
       type: "reader/applySession",
-      payload: { session: makeSession({ currentPage: 9, zoom: 1.75, viewMode: "fit-width", rotation: 90 }) },
+      payload: { session: makeSession({ currentPage: 9, zoom: 1.75, viewMode: "continuous", zoomMode: "fit-width", rotation: 90 }) },
     });
     expect(restored.document).toMatchObject({
       currentPage: 9,
       zoom: 1.75,
-      viewMode: "fit-width",
+      viewMode: "continuous", zoomMode: "fit-width",
       rotation: 90,
     });
-    // fit-width 视为单页，overscan 默认 2，所以是 [7, 8, 9, 10, 11]
+    // 适宽仍为连续布局，overscan 默认 2，所以是 [7, 8, 9, 10, 11]
     expect(restored.renderRange.pageNumbers).toEqual([7, 8, 9, 10, 11]);
   });
 

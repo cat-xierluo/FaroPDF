@@ -1,6 +1,6 @@
 import type { OcrProviderConfig, OcrProviderType } from "../ocr/types";
 import { inferOcrServiceDeployment, isAllowedOcrEndpoint, isCredentialReference, isMaskedSecret, isSafeApiKeyRef } from "../ocr/providerSecurity";
-import type { PdfViewMode } from "../pdf/types";
+import type { PdfViewMode, ZoomMode } from "../pdf/types";
 import type {
   AppSettings,
   AppThemePreference,
@@ -18,7 +18,10 @@ export function isValidDefaultZoom(value: unknown): value is number {
   return typeof value === "number" && Number.isFinite(value) && value >= MIN_DEFAULT_ZOOM && value <= MAX_DEFAULT_ZOOM;
 }
 
-const allowedViewModes = new Set<PdfViewMode>(["continuous", "single", "double", "fit-width"]);
+const allowedViewModes = new Set<PdfViewMode>(["continuous", "single", "double"]);
+function isZoomMode(value: unknown): value is ZoomMode {
+  return value === "fit-width" || value === "fit-page" || value === "custom";
+}
 const allowedSavePolicies = new Set<DefaultSavePolicy>([
   "always-export-copy",
   "ask-each-time",
@@ -78,7 +81,7 @@ function createDefaultOcrProviders(): OcrProviderConfig[] {
 export function createDefaultAppSettings(): AppSettings {
   return {
     defaultZoom: 1,
-    fitPageOnOpen: true,
+    defaultZoomMode: "fit-width",
     defaultViewMode: "continuous",
     defaultSavePolicy: "always-export-copy",
     themePreference: "light",
@@ -144,6 +147,8 @@ export function sanitizeAppSettingsForStorage(settings: AppSettings): AppSetting
     ...normalized,
     // 读回可修复旧数据。写入仍校验调用方的原值，不能用默认值掩盖非法提交。
     defaultZoom: settings.defaultZoom,
+    defaultZoomMode: settings.defaultZoomMode,
+    defaultViewMode: settings.defaultViewMode,
     ocrModelDownloadPrefix: settings.ocrModelDownloadPrefix?.trim() || undefined,
     ocrProviders: normalized.ocrProviders.map((provider) => ({
       ...provider,
@@ -171,13 +176,20 @@ export function normalizeAppSettings(input: unknown): AppSettings {
     return defaults;
   }
 
+  const legacyFitPage = !isZoomMode(input.defaultZoomMode) && input.fitPageOnOpen === true && input.defaultViewMode !== "double";
   return {
     defaultSaveDirectory:
       typeof input.defaultSaveDirectory === "string" ? input.defaultSaveDirectory : defaults.defaultSaveDirectory,
     defaultZoom: isValidDefaultZoom(input.defaultZoom) ? input.defaultZoom : defaults.defaultZoom,
-    // 老配置的手动倍率（含明确设置的 100%）继续生效。
-    fitPageOnOpen: typeof input.fitPageOnOpen === "boolean" ? input.fitPageOnOpen : !isValidDefaultZoom(input.defaultZoom),
-    defaultViewMode: isPdfViewMode(input.defaultViewMode) ? input.defaultViewMode : defaults.defaultViewMode,
+    // Legacy fit-width was a layout alias. The old automatic fit-page flag
+    // moves to continuous + readable fit-width; only an explicit old manual
+    // fitPageOnOpen=false with a valid multiplier becomes custom. New explicit
+    // zoom/layout modes (including optional fit-page) are preserved.
+    defaultZoomMode: input.defaultViewMode === "fit-width" ? "fit-width"
+      : isZoomMode(input.defaultZoomMode) ? input.defaultZoomMode
+      : input.fitPageOnOpen === false && isValidDefaultZoom(input.defaultZoom) ? "custom" : defaults.defaultZoomMode,
+    defaultViewMode: legacyFitPage || input.defaultViewMode === "fit-width" ? defaults.defaultViewMode
+      : isPdfViewMode(input.defaultViewMode) ? input.defaultViewMode : defaults.defaultViewMode,
     defaultSavePolicy: isDefaultSavePolicy(input.defaultSavePolicy)
       ? input.defaultSavePolicy
       : defaults.defaultSavePolicy,
@@ -229,6 +241,8 @@ export function validateAppSettings(settings: AppSettings): SettingsValidationRe
   if (!isValidDefaultZoom(settings.defaultZoom)) {
     errors.push(`默认缩放必须在 ${MIN_DEFAULT_ZOOM} 到 ${MAX_DEFAULT_ZOOM} 之间。`);
   }
+
+  if (!isZoomMode(settings.defaultZoomMode)) errors.push("默认缩放模式无效。");
 
   if (!allowedViewModes.has(settings.defaultViewMode)) {
     errors.push("默认阅读模式无效。");

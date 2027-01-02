@@ -17,7 +17,8 @@ export type {
   PdfStampName,
 } from "./annotation";
 
-export type PdfViewMode = "continuous" | "single" | "double" | "fit-width";
+export type PdfViewMode = "continuous" | "single" | "double";
+export type ZoomMode = "fit-width" | "fit-page" | "custom";
 export type TextLayerStatus = "unknown" | "available" | "partial" | "missing" | "poor";
 export type OcrStatus = "not-needed" | "needed" | "running" | "completed" | "failed";
 export type PageRotation = 0 | 90 | 180 | 270;
@@ -52,6 +53,7 @@ export interface PdfDocumentState {
   pageCount: number;
   currentPage: number;
   zoom: number;
+  zoomMode: ZoomMode;
   viewMode: PdfViewMode;
   rotation: PageRotation;
   dirty: boolean;
@@ -72,6 +74,7 @@ export interface ReaderSession {
   currentPage: number;
   point?: ReaderPoint;
   zoom: number;
+  zoomMode: ZoomMode;
   viewMode: PdfViewMode;
   rotation: PageRotation;
   savedAt: string;

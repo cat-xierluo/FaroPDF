@@ -184,3 +184,71 @@
 }
 
 .release-log-error { position: fixed; z-index: 1001; left: 50%; top: 70px; transform: translateX(-50%); border-radius: 6px; }
+
+/* 状态页码展开向上浮动，不增加固定行高或挤占纸面。 */
+.reading-shell .status-page-control {
+  position: relative;
+  display: flex;
+  align-items: center;
+  flex: 0 0 auto;
+}
+
+.reading-shell .status-page-control__trigger {
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  min-height: 24px;
+  padding: 0 4px;
+  border-radius: 4px;
+  white-space: nowrap;
+}
+
+.reading-shell .status-page-control__trigger:not(:disabled):hover {
+  background: var(--accent-soft);
+  color: var(--fg);
+}
+
+.reading-shell .status-page-control__popup {
+  position: absolute;
+  z-index: 15;
+  inset-block-end: calc(100% + 4px);
+  inset-inline-start: 0;
+  display: flex;
+  gap: 4px;
+  align-items: center;
+  padding: 4px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--fg);
+  box-shadow: 0 2px 8px rgb(0 0 0 / 12%);
+}
+
+.reading-shell .status-page-control__popup button,
+.reading-shell .status-page-control__popup input {
+  height: 32px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  color: var(--fg);
+  background: var(--control-bg);
+}
+
+.reading-shell .status-page-control__popup button {
+  width: 32px;
+  padding: 0;
+}
+
+.reading-shell .status-page-control__popup input {
+  appearance: textfield;
+  width: 7ch;
+  padding: 0 4px;
+  text-align: end;
+  font: inherit;
+}
+
+.reading-shell .status-page-control__popup input::-webkit-inner-spin-button,
+.reading-shell .status-page-control__popup input::-webkit-outer-spin-button {
+  appearance: none;
+  margin: 0;
+}

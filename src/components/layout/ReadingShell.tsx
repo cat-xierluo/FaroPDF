@@ -78,7 +78,7 @@ function ReadingSession({
   const [navigationTab, setNavigationTab] = useState<NavigationTab>("thumbnails");
   const [beforeSettings, setBeforeSettings] = useState<"summary" | "none">("none");
   const searchField = useRef<HTMLInputElement>(null);
-  const pageField = useRef<HTMLInputElement>(null);
+  const [pageJumpRequest, setPageJumpRequest] = useState(0);
   const fileField = useRef<HTMLInputElement>(null);
   const main = useRef<HTMLDivElement>(null);
   const [settingsSection, setSettingsSection] = useState<SectionId>("general");
@@ -204,8 +204,15 @@ function ReadingSession({
     setSearchOpen(true);
   }
 
+  const readingBlocked = !active || utilityPanel === "settings" || review.organizing || leaving || review.busy || !!review.pendingDraft || !!workflow;
+  const pageNavigationEnabled = !readingBlocked && !workflowBusy && !reader.state.passwordChallenge;
+  const leftNavigationBlocked = !active || utilityPanel === "settings" || review.organizing || leaving ||
+    review.busy || !!review.pendingDraft || workflowBusy || !!reader.state.passwordChallenge;
+  const canOrganize = !leftNavigationBlocked && !workflow;
   useReadingShortcuts({
-    reader, search, pageField, searchField, searchOpen, settingsOpen: !active || utilityPanel === "settings" || review.organizing || leaving || review.busy || !!review.pendingDraft || !!workflow,
+    reader, search, requestPageJump: () => {
+      if (pageNavigationEnabled && document) setPageJumpRequest(value => value + 1);
+    }, searchField, searchOpen, settingsOpen: readingBlocked,
     showSearch: showResults, closeSearch,
     toggleBookmark,
     openFile: chooseFile ?? (() => fileField.current?.click()),
@@ -299,12 +306,18 @@ function ReadingSession({
         }}/>}
       <Toolbar
         activeMode="read"
-        documentTools={<ReviewModes hasDocument={!!document} workflow={workflow} onWorkflow={chooseWorkflow} blocked={workflowBusy}/>}
+        documentTools={<ReviewModes hasDocument={!!document} workflow={workflow} onWorkflow={chooseWorkflow} blocked={workflowBusy} navigationInToolbar/>}
         onNewWorkspace={tabs ? () => { if (review.guardDraft()) tabs.add(); } : undefined}
         fileField={fileField}
         onChooseFile={chooseFile}
         searchField={searchField}
-        pageField={pageField}
+        pageNavigationInStatus
+        readingNavigation={{
+          disabled: leftNavigationBlocked,
+          organizing: review.organizing,
+          canOrganize,
+          onOrganize: () => { if (canOrganize && review.guardDraft()) review.openBoard(); },
+        }}
         searchOpen={showSearch}
         bookmarked={!!currentBookmark}
         onToggleBookmark={bookmarkDocument ? toggleBookmark : undefined}
@@ -427,6 +440,13 @@ function ReadingSession({
         language={settings.language}
         showLanguageControls={false}
         readerState={reader.state}
+        pageNavigation={{
+          enabled: pageNavigationEnabled,
+          request: pageJumpRequest,
+          onPage: reader.setCurrentPage,
+          onPrevious: reader.goToPreviousPage,
+          onNext: reader.goToNextPage,
+        }}
       />
       <SettingsPanel
         initialSection={settingsSection}

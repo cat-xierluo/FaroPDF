@@ -5,7 +5,7 @@ import { useReaderKeyboard } from "./useReaderKeyboard";
 interface HarnessProps {
   currentPage: number;
   pageCount: number;
-  viewMode: "continuous" | "single" | "double" | "fit-width";
+  viewMode: "continuous" | "single" | "double";
   onPageChange: (next: number) => void;
   enabled?: boolean;
 }

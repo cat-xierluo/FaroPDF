@@ -418,7 +418,13 @@ async function scenarioKeyboardAndViewModes() {
     );
     await check("双页模式挂载 2 页", doublePages === 2, { doublePages, statusPage: doubleInfo.statusPage });
 
-    await viewMode.selectOption("fit-width");
+    await viewMode.selectOption("continuous");
+    await page.getByRole("combobox", { name: "缩放预设" }).selectOption("fit-width");
+    await page.waitForFunction(() => {
+      const viewport = document.querySelector(".reader__viewport");
+      return viewport?.getAttribute("data-view-mode") === "continuous" &&
+        viewport.getAttribute("data-zoom-mode") === "fit-width";
+    });
     await delay(500);
     await page.keyboard.press("End");
     info = await waitForStatusPage(page, 20);

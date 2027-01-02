@@ -8,6 +8,9 @@ import {
   buildContinuousPageLayout,
   continuousScrollTopForPage,
 } from "../../modules/reader/virtualization";
+import { createReadingPositions } from "../../modules/reader/readingPositions";
+import { createMemoryReaderSessionStorage } from "../../modules/reader/readerSessionStorage";
+import { calculateFitWidthZoom } from "../../modules/reader/viewMode";
 import { ReaderCanvas, type RenderPageToCanvasFn, type RenderTextLayerFn } from "./ReaderCanvas";
 
 const baseDocument: PdfDocumentState = {
@@ -18,7 +21,7 @@ const baseDocument: PdfDocumentState = {
   pageCount: 5,
   currentPage: 1,
   zoom: 1,
-  viewMode: "continuous",
+  zoomMode: "custom", viewMode: "continuous",
   rotation: 0,
   dirty: false,
   textLayerStatus: "available",
@@ -28,7 +31,7 @@ const baseDocument: PdfDocumentState = {
 function makeState(overrides: Partial<ReaderState> & { document?: PdfDocumentState | null } = {}): ReaderState {
   const document = overrides.document === undefined ? baseDocument : overrides.document;
   return {
-    defaults: { viewMode: "continuous", zoom: 1 },
+    defaults: { zoomMode: "custom", viewMode: "continuous", zoom: 1 },
     document,
     errorMessage: undefined,
     pageViewports: [{ height: 792, pageIndex: 0, rotation: 0, scale: 1, width: 612 }],
@@ -63,12 +66,58 @@ describe("ReaderCanvas 阅读深化", () => {
     (globalThis as { ResizeObserver?: typeof ResizeObserver }).ResizeObserver = originalResizeObserver;
   });
 
-  test("fit-width 模式在 data-view-mode 上标记，effective 缩放由容器宽度驱动", () => {
-    const state = makeState({ document: { ...baseDocument, viewMode: "fit-width", zoom: 0.5 } });
+  test("fit-width 缩放在 data-zoom-mode 上标记，effective 缩放由容器宽度驱动", () => {
+    const state = makeState({ document: { ...baseDocument, viewMode: "continuous", zoomMode: "fit-width", zoom: 0.5 } });
     render(<ReaderCanvas readerState={state} />);
 
     const viewport = document.querySelector(".reader__viewport");
-    expect(viewport).toHaveAttribute("data-view-mode", "fit-width");
+    expect(viewport).toHaveAttribute("data-zoom-mode", "fit-width");
+  });
+
+  test("fit-page 在 OCR 提示条挂载完成的同次布局即扣除其高度，后续不延迟改变文字层倍率", () => {
+    const onZoomComputed = vi.fn();
+    const height = vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockImplementation(function (this: HTMLElement) {
+      return this.classList.contains("reader") ? 716 : 0;
+    });
+    const originalRect = Element.prototype.getBoundingClientRect;
+    const box = vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
+      return this.classList.contains("reader__status-banner") ? new DOMRect(0, 0, 1200, 60) : originalRect.call(this);
+    });
+    (globalThis as { ResizeObserver?: typeof ResizeObserver }).ResizeObserver = class {
+      constructor(private readonly callback: ResizeObserverCallback) {}
+      observe(target: Element) {
+        if (target.classList.contains("reader__viewport")) {
+          // A stable viewport width; adding the banner changes only the available height.
+          this.callback([{ target, contentRect: new DOMRect(0, 0, 1200, 0) } as ResizeObserverEntry], this as unknown as ResizeObserver);
+        }
+      }
+      unobserve() {}
+      disconnect() {}
+    } as unknown as typeof ResizeObserver;
+    try {
+      const document = { ...baseDocument, pageCount: 2, zoomMode: "fit-page" as const };
+      const initial = makeState({ document, pageTextLayers: [{ status: "available" }, { status: "unknown" }] });
+      const { rerender } = render(<ReaderCanvas readerState={initial} onZoomComputed={onZoomComputed} />);
+      const before = onZoomComputed.mock.lastCall?.[1] as number;
+      expect(before).toBeGreaterThan(0);
+      rerender(<ReaderCanvas readerState={makeState({
+        document: { ...document, textLayerStatus: "partial", ocrStatus: "needed" },
+        pageTextLayers: [{ status: "available" }, { status: "missing" }],
+      })} onZoomComputed={onZoomComputed} />);
+      expect(screen.getByText("部分页面缺少可搜索文字层（扫描页）。")).toBeInTheDocument();
+      const after = onZoomComputed.mock.lastCall?.[1] as number;
+      expect(before - after).toBeCloseTo(60 / 792, 5);
+      // An unrelated state render must not be required to finally apply the banner height.
+      const calls = onZoomComputed.mock.calls.length;
+      rerender(<ReaderCanvas readerState={makeState({
+        document: { ...document, dirty: true, textLayerStatus: "partial", ocrStatus: "needed" },
+        pageTextLayers: [{ status: "available" }, { status: "missing" }],
+      })} onZoomComputed={onZoomComputed} />);
+      expect(onZoomComputed.mock.calls.length).toBe(calls);
+    } finally {
+      height.mockRestore();
+      box.mockRestore();
+    }
   });
 
   test("double 模式按 viewMode=double 渲染", () => {
@@ -152,7 +201,7 @@ describe("ReaderCanvas 阅读深化", () => {
 
   test("混合尺寸：逐页 viewport registry 驱动每页容器真实宽高（不再首页复制全卷）", () => {
     const state = makeState({
-      document: { ...baseDocument, pageCount: 3, viewMode: "continuous" },
+      document: { ...baseDocument, pageCount: 3, zoomMode: "custom", viewMode: "continuous" },
       pageViewports: [
         { pageIndex: 0, width: 595.28, height: 841.89, rotation: 0, scale: 1 },
         { pageIndex: 1, width: 841.89, height: 595.28, rotation: 0, scale: 1 },
@@ -432,7 +481,7 @@ describe("ReaderCanvas 阅读深化", () => {
   });
 
   test("active hit 对应页加 data-active-hit=true，其他页不加", () => {
-    const state = makeState({ document: { ...baseDocument, viewMode: "continuous", currentPage: 2 } });
+    const state = makeState({ document: { ...baseDocument, zoomMode: "custom", viewMode: "continuous", currentPage: 2 } });
     const searchState = {
       query: "foo",
       normalizedQuery: "foo",
@@ -524,7 +573,7 @@ describe("ReaderCanvas 单/双页点击翻页守卫（ISS-QA-24）", () => {
   test("适合宽度属于连续滚动，点击空白不翻页", () => {
     mockSelection(true);
     const onPageNavigate = vi.fn();
-    const state = makeState({ document: { ...baseDocument, viewMode: "fit-width", currentPage: 1 } });
+    const state = makeState({ document: { ...baseDocument, viewMode: "continuous", zoomMode: "fit-width", currentPage: 1 } });
     render(<ReaderCanvas onPageNavigate={onPageNavigate} readerState={state} />);
     fireEvent.click(screen.getByLabelText("第 1 页"));
     expect(onPageNavigate).not.toHaveBeenCalled();
@@ -709,6 +758,95 @@ describe("ReaderCanvas 连续阅读虚拟化（ISS-RDR-01）", () => {
   afterEach(() => {
     (globalThis as { ResizeObserver?: typeof ResizeObserver }).ResizeObserver = originalResizeObserver;
     vi.restoreAllMocks();
+  });
+
+  test.each([{ startingTop: 0, restored: false }, { startingTop: 200, restored: false },
+    { startingTop: 0, restored: true }, { startingTop: 200, restored: true }])("delayed partial OCR banner preserves origin or reading point ($startingTop px, restored=$restored)", async ({ startingTop, restored }) => {
+    const viewportHeight = 740;
+    const bannerHeight = 54;
+    let width = 850;
+    let resizeViewport: (() => void) | undefined;
+    let top = 0;
+    const originalTop = Object.getOwnPropertyDescriptor(Element.prototype, "scrollTop");
+    Object.defineProperty(Element.prototype, "scrollTop", {
+      configurable: true,
+      get() { return this.classList.contains("reader") ? top : originalTop?.get?.call(this) ?? 0; },
+      set(value: number) { if (this.classList.contains("reader")) top = Math.max(0, value); else originalTop?.set?.call(this, value); },
+    });
+    vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockImplementation(function (this: HTMLElement) {
+      return this.classList.contains("reader") ? viewportHeight : 0;
+    });
+    vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockImplementation(function (this: HTMLElement) {
+      return this.classList.contains("reader") ? width : 0;
+    });
+    vi.spyOn(HTMLElement.prototype, "scrollHeight", "get").mockReturnValue(6000);
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+      if (this.classList.contains("reader")) return new DOMRect(0, 0, width, viewportHeight);
+      if (this.classList.contains("reader__status-banner")) return makeRect(-top, bannerHeight);
+      const n = Number(this.dataset.pageNumber);
+      if (n > 0) {
+        const h = parseFloat(this.style.minHeight);
+        const banner = this.closest(".reader")?.querySelector(".reader__status-banner") ? bannerHeight : 0;
+        return new DOMRect(0, banner + 28 + (n - 1) * (h + 18) - top, parseFloat(this.style.width), h);
+      }
+      return makeRect(0, 0);
+    });
+    globalThis.ResizeObserver = class {
+      constructor(private readonly callback: ResizeObserverCallback) {}
+      observe(target: Element) {
+        if (target.classList.contains("reader__viewport")) {
+          resizeViewport = () => this.callback([{ target, contentRect: new DOMRect(0, 0, width, 0) } as ResizeObserverEntry], this as unknown as ResizeObserver);
+          resizeViewport();
+        }
+      }
+      unobserve() {}
+      disconnect() {}
+    } as unknown as typeof ResizeObserver;
+    try {
+      const document = { ...baseDocument, pageCount: 2, zoomMode: "fit-width" as const };
+      const expectedHeight = Math.round(792 * calculateFitWidthZoom(612, width));
+      const positions = restored ? createReadingPositions(createMemoryReaderSessionStorage()) : undefined;
+      const positionRequest = restored ? { page: 1, point: { x: 0.5, y: (viewportHeight / 2 + startingTop - 28) / expectedHeight } } : undefined;
+      const initial = makeState({ document, positionRequest, pageTextLayers: [{ status: "available" }, { status: "unknown" }] });
+      const { rerender } = render(<ReaderCanvas positions={positions} readerState={initial} />);
+      const main = readerMain();
+      expect(main.scrollTop).toBeCloseTo(restored ? startingTop : 0, 0);
+      if (startingTop && !restored) {
+        main.scrollTop = startingTop;
+        fireEvent.scroll(main);
+        await flushReaderFrame();
+      }
+      const paper = main.querySelector<HTMLElement>(".pdf-page[data-page-number='1']")!;
+      const paperHeight = paper.getBoundingClientRect().height;
+      expect(paperHeight).toBeGreaterThan(viewportHeight);
+      expect(main.scrollTop).toBeCloseTo(startingTop, 0);
+      rerender(<ReaderCanvas positions={positions} readerState={{ ...initial, document: { ...document, textLayerStatus: "partial" },
+        pageTextLayers: [{ status: "available" }, { status: "missing" }] }} />);
+      await flushReaderFrame();
+      const banner = screen.getByRole("status");
+      expect(banner).toHaveClass("reader__status-banner--ocr-partial");
+      expect(paper.getBoundingClientRect().height).toBe(paperHeight);
+      const hasReadingPoint = restored || startingTop > 0;
+      expect(main.scrollTop).toBeCloseTo(hasReadingPoint ? startingTop + bannerHeight : 0, 0);
+      if (!hasReadingPoint) expect(banner.getBoundingClientRect().top).toBeCloseTo(0, 0);
+      // Removing the banner also keeps a genuine reading point, not the old absolute pixel offset.
+      rerender(<ReaderCanvas positions={positions} readerState={initial} />);
+      await flushReaderFrame();
+      expect(screen.queryByRole("status")).not.toBeInTheDocument();
+      expect(main.scrollTop).toBeCloseTo(startingTop, 0);
+      // A real change of page width still uses the existing content anchor.
+      if (startingTop > 0) {
+        const fractionBefore = (main.scrollTop + viewportHeight / 2 - 28) / paperHeight;
+        width = 1000;
+        act(() => resizeViewport?.());
+        await flushReaderFrame();
+        const resizedHeight = paper.getBoundingClientRect().height;
+        expect(resizedHeight).toBeGreaterThan(paperHeight);
+        expect((main.scrollTop + viewportHeight / 2 - 28) / resizedHeight).toBeCloseTo(fractionBefore, 4);
+      }
+    } finally {
+      if (originalTop) Object.defineProperty(Element.prototype, "scrollTop", originalTop);
+    }
   });
 
   test("continuous 渲染 spacer 高度 = 未挂载页占位（窗口外整卷滚动空间保留）", () => {

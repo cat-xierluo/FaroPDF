@@ -45,7 +45,7 @@ describe("settings service", () => {
         configurable: true, get() { throw new Error("blocked"); },
       });
       const backend = createRuntimeSettingsBackend();
-      const settings = { ...createDefaultAppSettings(), defaultZoom: 1.5, fitPageOnOpen: false };
+      const settings = { ...createDefaultAppSettings(), defaultZoom: 1.5, defaultZoomMode: "custom" as const };
       await backend.writeSettings(settings);
       expect(await backend.readSettings()).toEqual(settings);
     } finally {

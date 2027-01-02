@@ -15,7 +15,7 @@ const baseDocument: PdfDocumentState = {
   pageCount: 5,
   currentPage: 1,
   zoom: 1,
-  viewMode: "continuous",
+  zoomMode: "custom", viewMode: "continuous",
   rotation: 0,
   dirty: false,
   textLayerStatus: "available",
@@ -25,7 +25,7 @@ const baseDocument: PdfDocumentState = {
 function makeState(overrides: Partial<ReaderState> & { document?: PdfDocumentState | null } = {}): ReaderState {
   const document = overrides.document === undefined ? baseDocument : overrides.document;
   return {
-    defaults: { viewMode: "continuous", zoom: 1 },
+    defaults: { zoomMode: "custom", viewMode: "continuous", zoom: 1 },
     document,
     errorMessage: undefined,
     pageViewports: [{ height: 792, pageIndex: 0, rotation: 0, scale: 1, width: 612 }],

@@ -192,7 +192,6 @@ describe("app command catalog", () => {
     expect(nativeIds).toEqual(expect.arrayContaining<AppCommandId>([
       "file-open",
       "file-save-as",
-      "view-pages",
       "view-settings",
       "export-watermark-text",
       "export-watermark-image",
@@ -208,6 +207,7 @@ describe("app command catalog", () => {
     ]));
     expect(nativeIds).not.toContain("file-new-window");
     expect(nativeIds).not.toContain("view-fullscreen");
+    expect(nativeIds).not.toContain("view-pages");
     expect(getCommandById("help-about")?.feedback).toBeUndefined();
     expect(getCommandById("help-about")?.targetUtilityPanel).toBe("settings");
   });
@@ -288,6 +288,9 @@ describe("app command catalog", () => {
     }
     expect(commandControlProps("go-previous-page", {...enabled, currentPage: 1}).disabled).toBe(true);
     expect(commandControlProps("go-next-page", {...enabled, currentPage: 3}).disabled).toBe(true);
+    for (const id of ["go-page-number", "go-previous-page", "go-next-page"] as const) {
+      expect(getCommandById(id)?.entryPoints).toEqual(["statusbar"]);
+    }
     expect(commandControlProps("view-zoom-out", {...enabled, zoom: .25}).disabled).toBe(true);
     expect(commandControlProps("view-zoom-in", {...enabled, zoom: 4}).disabled).toBe(true);
     for (const id of ["file-new-workspace", "file-close-tab"] as const) {

@@ -9,7 +9,7 @@ test("滚动合并写入，立即换卷保存最后位置，上一卷回调不�
   const storage = createMemoryReaderSessionStorage();
   const save = vi.spyOn(storage, "save");
   const tracker = createReadingPositions(storage);
-  const view = { currentPage: 3, zoom: 3, rotation: 90, viewMode: "continuous" } as const;
+  const view = { currentPage: 3, zoom: 3, rotation: 90, zoomMode: "custom", viewMode: "continuous" } as const;
   let point = { x: 0.3, y: 0.6 };
   const detach = tracker.attach(() => point);
   tracker.update({ ...view, fingerprint: "first" });
@@ -39,7 +39,7 @@ test("切到后台后，窗口和标签关闭不会用空坐标覆盖最后阅�
   const tracker = createReadingPositions(storage);
   const point = { x: 0.62, y: 0.31 };
   const detach = tracker.attach(() => point);
-  tracker.update({ currentPage: 3, zoom: 3, rotation: 0, viewMode: "continuous", fingerprint: "A" });
+  tracker.update({ currentPage: 3, zoom: 3, rotation: 0, zoomMode: "custom", viewMode: "continuous", fingerprint: "A" });
   tracker.flush();
   detach();
   tracker.flush();

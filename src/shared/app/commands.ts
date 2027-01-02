@@ -1,6 +1,6 @@
 export type AppCommandLayer = "primary" | "secondary" | "tertiary";
 
-export type AppCommandEntryPoint = "toolbar" | "titlebar" | "context-toolbar" | "more-menu" | "native-menu" | "panel";
+export type AppCommandEntryPoint = "toolbar" | "titlebar" | "statusbar" | "context-toolbar" | "more-menu" | "native-menu" | "panel";
 
 export type AppCommandGroup =
   | "file"
@@ -211,7 +211,7 @@ export const APP_COMMANDS: AppCommandDefinition[] = [
     label: "页码",
     layer: "primary",
     group: "view",
-    entryPoints: ["toolbar"],
+    entryPoints: ["statusbar"],
     requiresDocument: true,
     controlLabel: "页码",
     enabled: (state) => state.hasDocument,
@@ -324,7 +324,7 @@ export const APP_COMMANDS: AppCommandDefinition[] = [
     requiresDocument: false,
     targetMode: "read",
     targetUtilityPanel: "summary",
-    controlLabel: "缩略图与大纲",
+    controlLabel: "综合侧栏",
     enabled: (state) => state.hasDocument,
     enableLabel: "需要已打开文档",
   },
@@ -334,8 +334,11 @@ export const APP_COMMANDS: AppCommandDefinition[] = [
     description: "独立页面网格，适合旋转、删除和重排。",
     layer: "primary",
     group: "view",
-    entryPoints: ["toolbar", "more-menu", "native-menu"],
-    requiresDocument: false,
+    entryPoints: ["toolbar"],
+    requiresDocument: true,
+    controlLabel: "页面整理",
+    enabled: state => state.hasDocument && !state.busy,
+    enableLabel: "需要已打开文档且可整理",
     targetMode: "pages",
   },
   {
@@ -835,7 +838,7 @@ export const APP_COMMANDS: AppCommandDefinition[] = [
     description: "跳到当前页的上一页。",
     layer: "primary",
     group: "view",
-    entryPoints: ["toolbar"],
+    entryPoints: ["statusbar"],
     requiresDocument: true,
     controlLabel: "上一页",
     enabled: (state) => state.hasDocument && state.currentPage !== undefined && state.currentPage > 1,
@@ -848,7 +851,7 @@ export const APP_COMMANDS: AppCommandDefinition[] = [
     description: "跳到当前页的下一页。",
     layer: "primary",
     group: "view",
-    entryPoints: ["toolbar"],
+    entryPoints: ["statusbar"],
     requiresDocument: true,
     controlLabel: "下一页",
     enabled: (state) => state.hasDocument && state.currentPage !== undefined && state.pageCount !== undefined && state.currentPage < state.pageCount,
