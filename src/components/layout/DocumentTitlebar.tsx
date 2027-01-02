@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
 import type { TabControls } from "../../modules/reader/documentTabs";
+import { commandControlProps } from "../../shared/app/commands";
 import { ChevronLeft, ChevronRight, FileText, Plus, X } from "./MatrixIcons";
 import "./DocumentTitlebar.css";
 
@@ -26,6 +27,7 @@ export function DocumentTitlebar({ name, onClose, busy, tabs }: DocumentTitlebar
   const active = tabs?.active ?? 0;
   const order = rows.map(t => t.id).join(",");
   const index = rows.findIndex(t => t.id === active);
+  const commandState = { hasDocument: rows.some(t => t.state === "ready"), canAddTab: !!tabs, canCloseTab: !!onClose, busy };
 
   useLayoutEffect(() => {
     const node = rail.current;
@@ -113,7 +115,7 @@ export function DocumentTitlebar({ name, onClose, busy, tabs }: DocumentTitlebar
           </button>
           {onClose && <button type="button" className="document-tab__close"
             aria-label={selected ? "关闭当前 PDF" : "关闭 " + title} title={selected ? "关闭当前 PDF (⌘W / Ctrl+W)" : "关闭 " + title}
-            data-tauri-drag-region="false" disabled={busy} onClick={() => tabs ? tabs.close(tab.id) : onClose()}>
+            data-tauri-drag-region="false" {...commandControlProps("file-close-tab", commandState)} onClick={() => tabs ? tabs.close(tab.id) : onClose()}>
             <X size={14} aria-hidden="true" />
           </button>}
         </div>;
@@ -124,7 +126,7 @@ export function DocumentTitlebar({ name, onClose, busy, tabs }: DocumentTitlebar
       <button type="button" aria-label="下一个标签页" onClick={() => activateAt(index + 1)}><ChevronRight size={14}/></button>
     </div>}
     {tabs && <button className="document-add" type="button" aria-label="新建标签页" title="新建空白标签页 (⌘T / Ctrl+T)"
-      data-tauri-drag-region="false" onClick={tabs.add} disabled={busy}><Plus size={15}/></button>}
+      data-tauri-drag-region="false" onClick={tabs.add} {...commandControlProps("file-new-workspace", commandState)}><Plus size={15}/></button>}
     {macTitleRegion && <span className="document-drag-space" data-tauri-drag-region={macTitleRegion} aria-hidden="true"/>}
   </div>;
 }

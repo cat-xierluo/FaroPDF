@@ -39,7 +39,7 @@ const fileInputStyle: CSSProperties = {
 };
 
 /** Welcome 屏最近文件区最大展示数量 */
-const RECENT_PREVIEW_LIMIT = 4;
+const RECENT_PREVIEW_LIMIT = 5;
 
 export function WelcomeScreen({
   onChooseFile,

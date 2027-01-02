@@ -1,4 +1,3 @@
-import { FileText, X } from "../../../components/layout/MatrixIcons";
 import { useState } from "react";
 import type {
   AppSettings,
@@ -11,6 +10,7 @@ import type {
 import { useI18n } from "../../../shared/i18n/useI18n";
 import type { SectionProps } from "./types";
 
+/** Retained reader-mode contract; recent-file actions now live exclusively in Welcome. */
 export interface ReaderSettingsActions {
   openRecent: (file: RecentPdfFile) => void;
   removeRecent: (file: RecentPdfFile) => void;
@@ -68,7 +68,9 @@ export function GeneralSection({ settings, onChange, readerActions }: GeneralSec
   return (
     <section className="settings-section" aria-label={dict.settings.general.title}>
       <h2 className="settings-section__title">{dict.settings.general.title}</h2>
-      <p className="settings-section__hint">{readerActions ? dict.settings.general.readingHint : dict.settings.general.hint}</p>
+      <p className="settings-section__hint">{settings.language === "en"
+        ? readerActions ? "Changes apply to this device." : "Appearance and default save behavior."
+        : readerActions ? "更改仅适用于本机。" : "外观与默认保存行为。"}</p>
 
       <label className="settings-field" htmlFor="app-language">
         <span>{settings.language === "en" ? "Interface language" : "界面语言"}</span>
@@ -194,56 +196,6 @@ export function GeneralSection({ settings, onChange, readerActions }: GeneralSec
         </select>
       </label>
 
-      <section className="settings-recent" aria-label={dict.settings.general.recentSection}>
-        <div className="settings-recent__heading">
-          <h3>{dict.settings.general.recentSection}</h3>
-          {readerActions && settings.recentFiles.length > 0 && (
-            <button className="settings-action-button settings-recent__clear" type="button" onClick={readerActions.clearRecent}>
-              {dict.welcome.clearRecent}
-            </button>
-          )}
-        </div>
-        {settings.recentFiles.length === 0 ? (
-          <p className="settings-section__empty">{dict.settings.general.recentEmpty}</p>
-        ) : (
-          <ul className="settings-recent__list">
-            {settings.recentFiles.map((file) => readerActions ? (
-              <li className="settings-recent__row" key={file.path}>
-                <button
-                  className="settings-action-button settings-recent__open"
-                  type="button"
-                  title={file.name}
-                  onClick={() => readerActions.openRecent(file)}
-                >
-                  <FileText size={16} aria-hidden="true" />
-                  <span className="settings-recent__name">{file.name}</span>
-                  <span className="settings-recent__meta">
-                    {file.lastPage
-                      ? dict.welcome.lastPage(file.lastPage)
-                      : file.lastOpenedAt.slice(0, 10)}
-                  </span>
-                </button>
-                <button
-                  className="settings-action-button settings-recent__remove"
-                  aria-label={dict.welcome.removeRecent(file.name)}
-                  onClick={() => readerActions.removeRecent(file)}
-                  type="button"
-                >
-                  <X size={14} aria-hidden="true" />
-                </button>
-              </li>
-            ) : (
-              <li className="settings-recent__item" key={file.path}>
-                <span className="settings-recent__name">{file.name}</span>
-                <span className="settings-recent__meta">
-                  {file.lastOpenedAt}
-                  {typeof file.lastPage === "number" ? ` · 第 ${file.lastPage} 页` : ""}
-                </span>
-              </li>
-            ))}
-          </ul>
-        )}
-      </section>
     </section>
   );
 }
