@@ -347,7 +347,7 @@ function DocumentReader({ document, positions, positionRequest, onZoomComputed, 
   const lastSeenPageRef = useRef<number | null>(null);
   const lastModeKeyRef = useRef<string | null>(null);
   /** 上一帧几何签名（检测缩放 / fit-width / 旋转 / registry 补全引起的几何变化） */
-  const prevGeometryRef = useRef<{ pageHeights: number[]; rotation: number; viewportHeight: number } | null>(null);
+  const prevGeometryRef = useRef<{ pageHeights: number[]; rotation: number; viewportHeight: number; availableHeight: number } | null>(null);
 
   const isContinuousLike = document.viewMode !== "single" && document.viewMode !== "double";
 
@@ -683,7 +683,7 @@ function DocumentReader({ document, positions, positionRequest, onZoomComputed, 
   // ── 缩放 / fit-width / 旋转 / registry 补全锚点保持：几何变化前后看同一段内容 ──
   useLayoutEffect(() => {
     const prev = prevGeometryRef.current;
-    prevGeometryRef.current = { pageHeights, rotation, viewportHeight };
+    prevGeometryRef.current = { pageHeights, rotation, viewportHeight, availableHeight };
     const scroller = scrollerRef.current;
     if (!scroller || !isContinuousLike || pendingScrollRef.current != null) {
       return;
@@ -700,6 +700,18 @@ function DocumentReader({ document, positions, positionRequest, onZoomComputed, 
     if (!m || !anchor) {
       return;
     }
+    // The late partial-OCR banner reduces the available height even in
+    // fit-width, where the paper itself has not changed size. At an untouched
+    // page-one origin, keep the banner visible instead of following a center
+    // anchor into page content. An actual scroll or saved reading point keeps
+    // the existing content-anchor behavior.
+    if (zoomMode === "fit-width" && showPartialOcrBanner && document.currentPage === 1 &&
+        !positionRequest?.point && m.scrollTop === 0 && anchor.page === 1 &&
+        prev.availableHeight > availableHeight && prev.rotation === rotation &&
+        prev.viewportHeight === viewportHeight && prev.pageHeights.every((height, index) => height === pageHeights[index])) {
+      recordAnchor(m);
+      return;
+    }
     const anchorPageTop = continuousPageTop(m.layout, anchor.page);
     const targetRaw = anchorPageTop + anchor.fraction * continuousPageHeight(m.layout, anchor.page) - m.viewportHeight / 2;
     const maxScroll = Math.max(0, scroller.scrollHeight - scroller.clientHeight);
@@ -709,7 +721,7 @@ function DocumentReader({ document, positions, positionRequest, onZoomComputed, 
       applyWindowFromMeasurement(m, applied);
       recordAnchor(m, anchor.page);
     }
-  }, [pageHeights, rotation, viewportHeight, isContinuousLike, measureContinuousScroll, applyProgrammaticScroll, applyWindowFromMeasurement, recordAnchor]);
+  }, [pageHeights, rotation, viewportHeight, availableHeight, isContinuousLike, zoomMode, showPartialOcrBanner, document.currentPage, positionRequest, measureContinuousScroll, applyProgrammaticScroll, applyWindowFromMeasurement, recordAnchor]);
 
   // ── 旋转的水平轴残留清除（CORE-01 known-failure 根因）──
   // 垂直轴由上面的锚点保持 effect 承载；水平轴从无人管理（scrollLeft 在 src 中

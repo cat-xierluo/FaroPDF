@@ -8,6 +8,9 @@ import {
   buildContinuousPageLayout,
   continuousScrollTopForPage,
 } from "../../modules/reader/virtualization";
+import { createReadingPositions } from "../../modules/reader/readingPositions";
+import { createMemoryReaderSessionStorage } from "../../modules/reader/readerSessionStorage";
+import { calculateFitWidthZoom } from "../../modules/reader/viewMode";
 import { ReaderCanvas, type RenderPageToCanvasFn, type RenderTextLayerFn } from "./ReaderCanvas";
 
 const baseDocument: PdfDocumentState = {
@@ -755,6 +758,95 @@ describe("ReaderCanvas 连续阅读虚拟化（ISS-RDR-01）", () => {
   afterEach(() => {
     (globalThis as { ResizeObserver?: typeof ResizeObserver }).ResizeObserver = originalResizeObserver;
     vi.restoreAllMocks();
+  });
+
+  test.each([{ startingTop: 0, restored: false }, { startingTop: 200, restored: false },
+    { startingTop: 0, restored: true }, { startingTop: 200, restored: true }])("delayed partial OCR banner preserves origin or reading point ($startingTop px, restored=$restored)", async ({ startingTop, restored }) => {
+    const viewportHeight = 740;
+    const bannerHeight = 54;
+    let width = 850;
+    let resizeViewport: (() => void) | undefined;
+    let top = 0;
+    const originalTop = Object.getOwnPropertyDescriptor(Element.prototype, "scrollTop");
+    Object.defineProperty(Element.prototype, "scrollTop", {
+      configurable: true,
+      get() { return this.classList.contains("reader") ? top : originalTop?.get?.call(this) ?? 0; },
+      set(value: number) { if (this.classList.contains("reader")) top = Math.max(0, value); else originalTop?.set?.call(this, value); },
+    });
+    vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockImplementation(function (this: HTMLElement) {
+      return this.classList.contains("reader") ? viewportHeight : 0;
+    });
+    vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockImplementation(function (this: HTMLElement) {
+      return this.classList.contains("reader") ? width : 0;
+    });
+    vi.spyOn(HTMLElement.prototype, "scrollHeight", "get").mockReturnValue(6000);
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+      if (this.classList.contains("reader")) return new DOMRect(0, 0, width, viewportHeight);
+      if (this.classList.contains("reader__status-banner")) return makeRect(-top, bannerHeight);
+      const n = Number(this.dataset.pageNumber);
+      if (n > 0) {
+        const h = parseFloat(this.style.minHeight);
+        const banner = this.closest(".reader")?.querySelector(".reader__status-banner") ? bannerHeight : 0;
+        return new DOMRect(0, banner + 28 + (n - 1) * (h + 18) - top, parseFloat(this.style.width), h);
+      }
+      return makeRect(0, 0);
+    });
+    globalThis.ResizeObserver = class {
+      constructor(private readonly callback: ResizeObserverCallback) {}
+      observe(target: Element) {
+        if (target.classList.contains("reader__viewport")) {
+          resizeViewport = () => this.callback([{ target, contentRect: new DOMRect(0, 0, width, 0) } as ResizeObserverEntry], this as unknown as ResizeObserver);
+          resizeViewport();
+        }
+      }
+      unobserve() {}
+      disconnect() {}
+    } as unknown as typeof ResizeObserver;
+    try {
+      const document = { ...baseDocument, pageCount: 2, zoomMode: "fit-width" as const };
+      const expectedHeight = Math.round(792 * calculateFitWidthZoom(612, width));
+      const positions = restored ? createReadingPositions(createMemoryReaderSessionStorage()) : undefined;
+      const positionRequest = restored ? { page: 1, point: { x: 0.5, y: (viewportHeight / 2 + startingTop - 28) / expectedHeight } } : undefined;
+      const initial = makeState({ document, positionRequest, pageTextLayers: [{ status: "available" }, { status: "unknown" }] });
+      const { rerender } = render(<ReaderCanvas positions={positions} readerState={initial} />);
+      const main = readerMain();
+      expect(main.scrollTop).toBeCloseTo(restored ? startingTop : 0, 0);
+      if (startingTop && !restored) {
+        main.scrollTop = startingTop;
+        fireEvent.scroll(main);
+        await flushReaderFrame();
+      }
+      const paper = main.querySelector<HTMLElement>(".pdf-page[data-page-number='1']")!;
+      const paperHeight = paper.getBoundingClientRect().height;
+      expect(paperHeight).toBeGreaterThan(viewportHeight);
+      expect(main.scrollTop).toBeCloseTo(startingTop, 0);
+      rerender(<ReaderCanvas positions={positions} readerState={{ ...initial, document: { ...document, textLayerStatus: "partial" },
+        pageTextLayers: [{ status: "available" }, { status: "missing" }] }} />);
+      await flushReaderFrame();
+      const banner = screen.getByRole("status");
+      expect(banner).toHaveClass("reader__status-banner--ocr-partial");
+      expect(paper.getBoundingClientRect().height).toBe(paperHeight);
+      const hasReadingPoint = restored || startingTop > 0;
+      expect(main.scrollTop).toBeCloseTo(hasReadingPoint ? startingTop + bannerHeight : 0, 0);
+      if (!hasReadingPoint) expect(banner.getBoundingClientRect().top).toBeCloseTo(0, 0);
+      // Removing the banner also keeps a genuine reading point, not the old absolute pixel offset.
+      rerender(<ReaderCanvas positions={positions} readerState={initial} />);
+      await flushReaderFrame();
+      expect(screen.queryByRole("status")).not.toBeInTheDocument();
+      expect(main.scrollTop).toBeCloseTo(startingTop, 0);
+      // A real change of page width still uses the existing content anchor.
+      if (startingTop > 0) {
+        const fractionBefore = (main.scrollTop + viewportHeight / 2 - 28) / paperHeight;
+        width = 1000;
+        act(() => resizeViewport?.());
+        await flushReaderFrame();
+        const resizedHeight = paper.getBoundingClientRect().height;
+        expect(resizedHeight).toBeGreaterThan(paperHeight);
+        expect((main.scrollTop + viewportHeight / 2 - 28) / resizedHeight).toBeCloseTo(fractionBefore, 4);
+      }
+    } finally {
+      if (originalTop) Object.defineProperty(Element.prototype, "scrollTop", originalTop);
+    }
   });
 
   test("continuous 渲染 spacer 高度 = 未挂载页占位（窗口外整卷滚动空间保留）", () => {
