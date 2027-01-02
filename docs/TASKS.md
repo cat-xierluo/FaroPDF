@@ -126,11 +126,11 @@ FaroPDF 特定的额外约束（不在 skill 里、必须保留）：
 | ISS-UX-21 | DONE（#136，#143） | 直接接线控件纳入命令目录；隐窗验证缩放接线与批注右栏不回归 |
 | ISS-UX-22 | REVIEW（#137 已关闭） | 联网 OCR provider 协议层验证脚本已合并（#141）；真实 PaddleOCR/MinerU 成功记录 NOT_VERIFIED，待用户在有凭证的机器回填 |
 | ISS-UX-23 | TODO（#138） | rapidocr 传递依赖哈希锁（pip --require-hashes 全树分平台锁） |
-| ISS-UX-24 | REVIEW（#148，#158 已合并） | 六节点埋点与 Chromium 合成卷宗基线已合并；隐藏 WKWebView 真实基线采集待跑，优化项待基线数据 |
-| ISS-UX-25 | TODO（#149，PR #157 待修） | 本地复核发现 fit-page 默认下 A4 文字仅 8.7px 不可选、pointer down 触发 20px 位移；建议默认改 continuous + fit-width，见 PR 评论 |
+| ISS-UX-24 | REVIEW（#148 已关闭；#171 接续） | 基础埋点 #158 与本机四组各三次原生采集完成；12/12 成功，较大体积样张及部分极短段重复性待补 |
+| ISS-UX-25 | TODO（#149，PR #157 返修） | 用户确定默认 continuous + fit-width；最新候选已改默认与旧设置迁移，托管 E2E 仍有 5 项失败，待本机试用后合并 |
 | ISS-UX-26 | DONE（#150，#155） | 设置面板固定 744×600、五分类切换零位移；最近文件迁欢迎页；隐窗验证通过 |
 | ISS-UX-27 | DONE（#151，#154） | 关于页六块结构就位，公众号改链接；隐窗验证通过 |
-| ISS-UX-28 | REVIEW（#152，#156 阶段一） | deployment 元数据与探针契约已合并；UI「检测连接」与 deployment 选择器属阶段二，待开 PR |
+| ISS-UX-28 | TODO（#152 已关闭；#170 阶段二） | #156 元数据和探针契约已合；阶段二为设置接线、显式检测与本地服务真实识别验证 |
 | ISS-UX-29 | TODO（#162） | 工具栏信息架构重构已定稿（DEC-234，依据本机调研素材 L3 五段几何）：左上三控件 → 缩放 → 五个一级模式 → ＋ → 搜索；页码/翻页/视图模式迁出顶栏 |
 | ISS-UX-30 | TODO（与 #162 同 PR） | 顶栏瘦身：去掉常驻页码/翻页/缩放/视图模式控件，释放阅读区；状态栏页码段可点击跳页（依赖 ISS-UX-29 决策） |
 | ISS-UX-31 | DONE（#160，#163） | 海洋行星封面与值班日志叙事层已合并；封面渲染与导语计数核对通过 |
@@ -1007,7 +1007,7 @@ FaroPDF 特定的额外约束（不在 skill 里、必须保留）：
 
 ### ISS-UX-24　打开性能：真实链路埋点量化与基线　[P1]
 
-- **状态**：TODO（GitHub #148；2027-01-02 登记；可云端领取量化段；优化项待基线数据后再派）
+- **状态**：REVIEW（#148 基础云端交付已关闭，2027-01-02 原生隔离采集 12/12 成功，详见 DEC-236；较大体积基准、重复性补测与瓶颈分析由 #171 接续）
 - **背景**：用户反馈大文件打开慢。现有打开链路没有任何计时埋点。ISS-PERF-01 的 CORE-08 观察指出 `read_pdf_file_from_path` 把整个 PDF 以 JSON 数字数组经 IPC 传给前端，300 页判决的表示成本是源字节的 3.44 倍，但**从未测过真实时延、IPC 字节与峰值内存**，不能据此下结论。仓库已有 `tests/fixtures/legal-corpus/` 四份样张（5/40/60/100/300 页）与 `tests/fixtures/perf/README.md`。
 - **目标**：在真实 WKWebView 链路上建立可重复的打开性能基线，定位时间花在哪一段，再决定优化项。
 - **交付物**：
@@ -1026,15 +1026,17 @@ FaroPDF 特定的额外约束（不在 skill 里、必须保留）：
 - **设计决策（本地已定）**：阅读模式（连续 / 单页 / 双页）与缩放预设（适合宽度 / 适合整页 / 固定倍率）是两个正交维度，必须解耦：
   - `PdfViewMode` 只保留 `continuous | single | double`；
   - 新增 `ZoomMode = "fit-width" | "fit-page" | "custom"`，与 `zoom` 一起存在文档状态里；
-  - 「适合整页」= `ZoomMode: fit-page` + 保持当前阅读模式；「连续 + 适合整页」是合法且默认的组合（每页缩放到视口高度，纵向连续滚动）；
-  - 打开文档时：阅读模式取会话 → 设置默认 → `continuous`；缩放取会话 → 设置默认 → `fit-page`。默认即「连续 + 适合整页」。
+  - 「适合整页」= `ZoomMode: fit-page` + 保持当前阅读模式；「连续 + 适合整页」仍为可选组合（每页缩放到视口高度，纵向连续滚动）；
+  - 打开文档时：阅读模式取会话 → 设置默认 → `continuous`；缩放取会话 → 设置默认 → `fit-width`。默认即「连续 + 适合宽度」。
 - **允许修改**：`src/shared/pdf/types.ts`、`src/modules/reader/viewMode.ts`、`readerState.ts`、`useReaderController.ts`、`ReaderCanvas.tsx`（测量与布局）、设置页阅读 section 的默认视图选项、相关单测与 e2e、`docs/DESIGN.md` §3、`docs/ARCHITECTURE.md` 数据流、会话迁移（旧 `viewMode: "fit-width"` 会话映射为 `viewMode: "continuous" + zoomMode: "fit-width"`）。
 - **验收**：
-  - 新建会话默认 `continuous + fit-page`，上下滚动可连续经过多页；
+  - 新建会话默认 `continuous + fit-width`，上下滚动可连续经过多页；
   - 选「单页」后上下滚动翻页、不连续；选「双页」同理；「适合整页」不再改变阅读模式；
   - 旧会话（`viewMode: "fit-width"` / `"single"`）迁移后行为与迁移前视觉一致；
   - 单测覆盖预设 × 模式全组合；e2e 在 Chromium 与隐藏 WKWebView 各跑一次「打开 → 连续滚 3 页 → 切单页 → 切回连续」。
 - **非目标**：不改快捷键绑定；不改工具栏布局（由 ISS-UX-29/30 处理）。
+
+- **最新复核**：#157 当前候选已实现适宽默认，完整托管 E2E 共 5 项失败，待云端沿 PR 返修；本机试用包及用户真实卷宗验收先于合并。
 
 ### ISS-UX-26　设置面板固定尺寸与「最近文件」归属　[P1]
 
@@ -1063,15 +1065,15 @@ FaroPDF 特定的额外约束（不在 skill 里、必须保留）：
 
 ### ISS-UX-28　PaddleOCR / MinerU 接入用户本地部署服务　[P2]
 
-- **状态**：TODO（GitHub #152；2027-01-02 登记；可云端领取）
+- **状态**：TODO（#152 第一阶段已关闭；#170 承接设置接线、显式检测与真实本地服务验证）
 - **背景**：用户指出 PaddleOCR 与 MinerU 都有本地部署形态（PaddleOCR 本地 Python 推理服务、MinerU 本地 `magic-pdf` 服务），希望像 RapidOCR 一样能接入本机模型。当前 provider 模型把二者视为纯云端接口：`requiresNetworkConsent: true`，endpoint 校验虽已允许 `http://127.0.0.1`（`providerSecurity.ts`），但没有「这是本机服务」的表达，也没有连通性检测。
 - **设计决策（本地已定）**：
   - provider 配置新增 `deployment: "cloud" | "local"`（默认 `cloud`，迁移时按 endpoint 是否 loopback 推断）；
-  - `deployment: "local"` 时：卡片文案改「本地服务」、`requiresNetworkConsent` 视为 false（不出上传确认）、endpoint 默认填该引擎常见本地端口（PaddleOCR `http://127.0.0.1:8080`、MinerU `http://127.0.0.1:8888`，仅为默认值可改）；
-  - 设置页每个 provider 卡片加「检测连接」按钮：Rust 新增 `ocr_probe_provider` 命令，对 endpoint 发轻量请求（GET 健康路径或 OPTIONS，3 秒超时），返回 `reachable / wrong-path / timeout / refused` 四态与耗时；结果只用于提示，不自动改配置；
+  - 本地部署显示本地服务，允许明确配置回环地址。先接续 #156 已验的严格本地探针，再验证实际本地 OCR 传输与同意边界；探测结果或部署标签自身不豁免上传确认。
+  - 设置页每个 provider 卡片加「检测连接」按钮：Rust 新增 `ocr_probe_provider` 命令，对 endpoint 发轻量请求（复用 #156 的有界 HEAD 探针，3 秒超时），返回 `reachable / wrong-path / timeout / refused` 四态与耗时；结果只用于提示，不自动改配置；
   - 本地服务的请求体与云端完全相同（`/ocr/pdf`、`/mineru/ocr`），用户若用官方本地服务需自行对齐路径，卡片上显示最终请求 URL。
 - **允许修改**：`src/shared/ocr/types.ts`、`providerSecurity.ts`、`defaults.ts`（迁移）、`OcrProviderSection.tsx`、`src-tauri/src/ocr_dispatch.rs` 或新 `ocr_probe.rs`、`lib.rs` 命令注册、相关单测与 e2e、`docs/ARCHITECTURE.md`。
-- **验收**：迁移测试覆盖旧设置 → `deployment` 推断；本机起一个回环 HTTP fixture 分别模拟四态，前端显示对应文案；`deployment: local` 时 OCR 任务不弹上传确认；`privacy_check` 通过。
+- **验收**：迁移测试覆盖旧设置 → `deployment` 推断；回环合成服务四态与超时、拒绝路径分别验证且前端显示对应文案；本地 OCR 使用明确指定服务、文件传输边界及用户知情语义得到端到端验证；`privacy_check` 通过。
 - **非目标**：不在应用内安装或管理本地模型；不改云端 provider 协议。
 
 ### ISS-UX-29　工具栏信息架构重构　[P0][TODO]
