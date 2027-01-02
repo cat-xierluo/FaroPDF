@@ -120,7 +120,12 @@ FaroPDF 特定的额外约束（不在 skill 里、必须保留）：
 | ISS-UX-14 | REVIEW | 设置页 UI 统一与尺寸收敛，重排 OCR 服务设置层级（#111 已关闭；#116 落地，隐藏 WKWebView 验证通过，待用户体验） |
 | ISS-UX-15 | DONE | OCR 内置化：内置双层 PDF 与纠偏能力，默认仅 RapidOCR |
 | ISS-UX-16 | REVIEW | 首次 OCR 的模块下载：引导、进度、校验与离线安装；干净 venv 完整安装链路已隐窗验证 |
-| ISS-UX-17 | TODO | 设置页按钮浅色/深色对比度不足，出现白底白字（GitHub #110） |
+| ISS-UX-18 | TODO（#133） | 应用内真实升级链路验证：发现新版本 → 下载 → 验签 → 替换 → 重启（含失败恢复） |
+| ISS-UX-19 | TODO（#134） | 首次 OCR 模块安装在 Windows / Intel macOS / Python ≤ 3.10 的分档验证与 CI 覆盖 |
+| ISS-UX-20 | TODO（#135） | OCR 离线安装：从本地文件导入模型与自定义镜像地址 |
+| ISS-UX-21 | TODO（#136） | 把直接接线的工具栏控件纳入命令目录，补齐命令树 |
+| ISS-UX-22 | TODO（#137） | 联网 OCR 真实 provider 调用验证（PaddleOCR / MinerU，含失败路径） |
+| ISS-UX-23 | TODO（#138） | rapidocr 传递依赖哈希锁（pip --require-hashes 全树分平台锁） |
 
 ### 旧代码资产判定协议（每张实现卡开工前必做）
 
@@ -911,6 +916,80 @@ FaroPDF 特定的额外约束（不在 skill 里、必须保留）：
 - **允许范围**：Rust 新增模块下载命令与队列阶段、`ReaderOcrPanel` 的状态卡与进度 UI、设置页「模型目录/离线安装」、`faropdf_pdf_processor_bridge.py` 的环境检查报告、相关测试与 DESIGN。
 - **验收**：全新机器（无 rapidocr、无模型）首次打开 OCR 面板看到引导卡且不会自动联网；点击下载后三项模型与依赖逐项显示进度，可取消并从断点续传；校验失败的文件不会进入模型目录；完成后同一面板直接开始识别且不再提示；断网/代理错误可见并可重试；离线安装后 `rg` 环境检查通过且不发起网络请求；模型与依赖就绪的机器不出现引导卡。
 - **交付物**：模块下载命令、setup 阶段与进度 UI、引导卡与设置入口、真实下载与本机 HTTP fixture 的集成测试。
+
+### ISS-UX-18　应用内真实升级链路验证　[P1]
+
+- **状态**：TODO（GitHub #133；2027-01-02 登记；可云端领取，需本机安装目录隔离的验证宿主）
+- **背景**：v0.4.1 发布后真机只验证了「已是最新版本」分支（DEC-229）。「发现新版本 → 下载 → 验签 → 替换 → 重启 → 数据兼容」这条链路，包括 v0.4.0 在内，从未在任何版本上真实验证过；本机两次安装均为覆盖安装。release-workflow `updater-hotfix.md` 要求逐阶段留证。
+- **目标**：建立可重复的升级验证流程，并在下一次有新版本可用时跑通；若发现缺陷则修复。
+- **实施要求**：
+  - 用隔离安装目录与隔离数据根（`FAROPDF_AUDIT_DIR` 或等效机制）放一份旧版 `.app`，不改 `/Applications`，不扫真实 HOME。
+  - 用本机 HTTP fixture 提供受控 `latest.json` 与候选包（签名用测试密钥对，公钥写进验证宿主配置），分别模拟：有新版本、签名不匹配、下载中断、prepare 失败。
+  - 按阶段记录：检查 → 下载字节与 SHA → 验签 → prepare/备份 → 替换 → 重启后版本与数据 → 失败时旧 bundle 与数据可恢复。
+  - 若暴露产品缺陷（例如 helper 未回收、备份不完整），在独立 PR 修复并补 Rust/前端测试。
+- **验收**：每阶段有结构化报告与退出码；成功路径替换后二进制哈希与候选一致、用户设置与批注逐字节保留；三类失败注入均能恢复且错误在界面可见。真实公开 Release 的升级由用户在下一个版本确认。
+- **非目标**：不改 updater 协议与公钥；不公证；不在本任务内发布新版本。
+
+### ISS-UX-19　首次 OCR 模块安装的分平台验证与 CI 覆盖　[P2]
+
+- **状态**：TODO（GitHub #134；2027-01-02 登记；可云端领取）
+- **背景**：#126 把 pip 直接依赖精确锁定并按 Python 版本与 Intel macOS 分档，但只在 macOS arm64 + Python 3.14.7 实测过（DEC-228）。Windows、Intel macOS、Python 3.10 及以下分档均为 NOT_VERIFIED；现有 Rust CI 只跑 ubuntu-24.04。
+- **目标**：让首次安装链路在受支持的平台/解释器组合上可重复验证，分档选择有机械证据。
+- **实施要求**：
+  - 新增 CI workflow（`ocr-setup-matrix.yml`），矩阵至少含 windows-latest、macos-15-intel、macos-15（arm64），Python 3.9/3.10/3.11/3.14 各取代表组合；用 `ocr_setup.rs` 同一份 `PIP_PACKAGES` 列表（从源码解析或导出，禁止在 workflow 里复制粘贴版本号）执行 `pip install --target` 到临时目录，并校验 `rapidocr`、`onnxruntime`、`pymupdf`、`pillow` 可导入且版本与锁定一致。
+  - 用 `scripts/ocr/fetch_models.py` 下载三份模型并校验 SHA-256，证明模型源在各平台可达。
+  - 任一分档无 wheel 或安装失败时 CI 红灯，并在 PR 里调整分档（不在 CI 里静默跳过）。
+- **验收**：矩阵全绿；`PIP_PACKAGES` 与 workflow 用例同源（修改一处另一处自动跟随，由测试锁定）；把实际跑过的组合写回 DEC-228。
+- **非目标**：不跑真实 OCR 识别；不改运行时 Python 包。
+
+### ISS-UX-20　OCR 离线安装：本地模型导入与自定义镜像　[P2]
+
+- **状态**：TODO（GitHub #135；2027-01-02 登记；可云端领取）
+- **背景**：ISS-UX-16 的设计要求含「从本地文件安装」与「可配置镜像地址」，当前只实现了「模型目录」字段（`ocrModelDir`）；无网/企业环境只能手工把三份 `.onnx` 放进目录，且下载源固定为 ModelScope。
+- **目标**：提供不联网也能完成首次安装的路径，以及在 ModelScope 不可达时切换镜像的能力。
+- **实施要求**：
+  - 设置页 OCR › 高级：新增「从本地文件安装」入口（原生文件多选，限定 `.onnx`），按清单 `bytes` + `sha256` 校验后原子移动到模型目录；校验失败不落盘并给出明确错误。
+  - 新增「模型下载地址前缀」字段（默认空 = ModelScope 官方地址），下载前在卡片上显示最终 URL；前缀只接受 `https://`，拒绝含凭据的 URL。
+  - Rust 侧新增 `ocr_setup_import_models` 命令与单测（正确文件、错误哈希、错误大小、越界文件名、目标已存在时不覆盖）。
+  - 两个新字段进入 settings schema 与迁移测试，旧设置无字段时默认行为不变。
+- **验收**：断网环境下用本地三份文件完成安装并 `ocr_setup_status.ready == true`；镜像前缀生效且卡片 URL 与实际请求一致；组件测试覆盖导入与镜像 UI；文档更新 DEC-228 与 CHANGELOG。
+- **非目标**：不做离线 pip 包安装；不做多模型源聚合。
+
+### ISS-UX-21　直接接线控件纳入命令目录　[P2]
+
+- **状态**：TODO（GitHub #136；2026-12-31 登记；可云端领取）
+- **背景**：`docs/COMMANDS.md` §2.1 如实列出 14 个在 `Toolbar.tsx` / `DocumentTitlebar.tsx` 直接绑定行为、尚无 `AppCommandId` 的控件（书签、历史、翻页、页码、缩放、视图模式、旋转等）。这使命令树的「同一命令只在一个层级出现」与启用条件一致性无法机械校验。
+- **目标**：把这些控件接入 `src/shared/app/commands.ts` 命令目录，让启用条件、快捷键与命名只有一处定义。
+- **实施要求**：
+  - 为每个控件补 `AppCommandId`、`enabled` 谓词与快捷键声明；Toolbar 改为从目录渲染或至少从目录读取启用条件，删除散落的 `disabled=` 手写判断。
+  - 原生菜单与前端命令 id 保持一一对应；不新增 accelerator（DEC：原生接管按键会绕过前端 `settingsOpen` 守卫）。
+  - 更新 `docs/COMMANDS.md` 生成器与锁定测试，§2.1 清空；e2e 覆盖每条命令的启用/禁用状态与触发。
+- **验收**：命令目录测试断言 14 个控件全部有 id 与启用谓词；COMMANDS.md 不再有「未进命令目录」小节；现有 22 项缩放/翻页 e2e 与原生菜单四态隐窗验证不回归。
+- **非目标**：不改快捷键绑定本身；不新增功能。
+
+### ISS-UX-22　联网 OCR 真实 provider 调用验证　[P2]
+
+- **状态**：TODO（GitHub #137；2027-01-02 登记；需用户提供测试凭证或在有凭证的机器执行；云端可做协议层）
+- **背景**：PaddleOCR / MinerU 派发只经本机 HTTP fixture 验证（含 #128 的 stdin 配置与表单注入防护），从未对真实服务调用；ISS-UX-07 与 DEC-229 均标 NOT_VERIFIED。
+- **目标**：在不写入真实凭证到仓库的前提下，验证真实 provider 的成功、鉴权失败、超时与大文件路径。
+- **实施要求**：
+  - 提供一个仅本机运行的验证脚本（读环境变量里的 endpoint/key，不落盘、不打印），对 PaddleOCR 与 MinerU 各跑：小 PDF 成功并产出可解析双层 PDF、错误 key 返回可读错误、超时被 `--max-time` 截断且不留半成品、取消能终止 curl。
+  - 脚本与结果模板入库，凭证不入库；把「实际跑过的 provider、日期、结果」写回 DEC。
+  - 若协议与 fixture 不一致（字段名、返回结构），修 `ocr_dispatch.rs` 并补 fixture 测试。
+- **验收**：两家 provider 各至少一次真实成功记录（可由用户在有凭证的机器执行后回填）；四类异常路径有结构化结果；仓库无凭证。
+- **非目标**：不默认开启联网 OCR；不改上传前逐次确认流程。
+
+### ISS-UX-23　rapidocr 传递依赖哈希锁　[P3]
+
+- **状态**：TODO（GitHub #138；2027-01-02 登记；可云端领取）
+- **背景**：DEC-228 只锁定了直接依赖版本，`rapidocr` 的传递依赖（opencv、numpy、onnxruntime 的平台轮子等）仍由 pip 解析；`--require-hashes` 需要整棵依赖树的全平台哈希锁，当时未落地。
+- **目标**：让首次安装的 Python 运行库字节级可复现。
+- **实施要求**：
+  - 用 `pip-compile --generate-hashes` 或 `uv pip compile` 生成覆盖 macOS arm64/x86_64、Windows x64、Linux x64 与 Python 3.9–3.14 的锁文件（按平台/版本拆多个文件亦可），提交到 `scripts/ocr/locks/`。
+  - `ocr_setup.rs` 的 `run_pip` 改为 `pip install --require-hashes --no-deps -r <lock>`，按 `sys_platform`/`platform_machine`/`python_version` 选锁；`PIP_PACKAGES` 常量退役或改为从锁文件派生，保持现有测试同源。
+  - CI（ISS-UX-19 的矩阵）在 `--require-hashes` 下全绿。
+- **验收**：连续两次干净安装得到的 `site-packages` 文件哈希清单一致；锁文件有生成脚本与更新说明；DEC-228 的残余风险关闭。
+- **非目标**：不升级依赖大版本；不改模型清单。
 
 ## 暂缓区
 
