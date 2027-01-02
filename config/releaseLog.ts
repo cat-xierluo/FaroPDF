@@ -79,25 +79,34 @@ export function dutyIntro(version: string, release: ReleaseEntry): string[] {
   ];
 }
 
-/** Original, deterministic ocean surface: three interacting tidal fields and a
- * sparse, radially fading rim. No orbital path, imported art, or randomness. */
+/** Original, dense ocean point field. Project waves and illumination onto a
+ * sphere, retaining its silhouette with a gently thinning dotted limb.
+ * No drawn contour, solid fill, orbit, imported art, or random state. */
 export function oceanPlanetDots() {
   const dots: { x: number; y: number; size: number; opacity: number }[] = [];
   const clamp = (value: number) => Math.max(0, Math.min(1, value));
-  for (let iy = -24; iy <= 24; iy++) for (let ix = -24; ix <= 24; ix++) {
-    const radial = Math.hypot(ix, iy) / 22;
-    if (radial > 1.09) continue;
-    const fade = clamp((1.09 - radial) / .22);
-    const sample = (((ix + 24) * 73 + (iy + 24) * 151 + (ix + 24) * (iy + 24) * 19) % 97) / 97;
-    if (radial > .87 && sample > fade) continue;
-    const tide = .50 * Math.sin(ix * .32 + iy * .49 + 1.35 * Math.sin(iy * .19))
-      + .32 * Math.sin(ix * .47 - iy * .23 + .8 * Math.sin(ix * .16 + iy * .17))
-      + .18 * Math.cos(ix * .17 + iy * .72);
-    const swell = clamp((tide + 1) / 2);
-    const sphere = Math.sqrt(Math.max(0, 1 - Math.min(radial, 1) ** 2));
-    const size = Math.max(.3, Math.round((.48 + .94 * swell) * (.68 + .32 * sphere) * (.65 + .35 * fade) * 10) / 10);
-    const opacity = Math.max(.05, Math.round((.20 + .72 * swell) * (.70 + .30 * sphere) * fade * 20) / 20);
-    dots.push({ x: ix * 3.15, y: iy * 3.15, size, opacity });
+  const spacing = 2.25, radius = 70;
+  for (let iy = -37; iy <= 37; iy++) for (let ix = -32; ix <= 32; ix++) {
+    // Staggered fine points give an even field without horizontal banding.
+    const hash = ((ix + 40) * 73 + (iy + 40) * 151 + (ix + 40) * (iy + 40) * 19) % 97 / 97;
+    const x = (ix + (iy % 2 === 0 ? 0 : .5)) * spacing + (hash - .5) * .29;
+    const y = iy * spacing * .866 + (hash - .5) * .19;
+    const nx = x / radius, ny = y / radius, radial = Math.hypot(nx, ny);
+    if (radial > 1) continue;
+    const limb = clamp((1 - radial) / .105);
+    if (radial > .935 && hash > .62 + .38 * limb) continue;
+    const depth = Math.sqrt(Math.max(0, 1 - radial ** 2));
+    // Asymmetric interleaved currents on the curved surface, not parallel
+    // latitude lines. The upper-left light and dark far limb give volume.
+    const current = .52 * Math.sin(5.6 * nx + 7.2 * ny + 2.6 * Math.sin(3.0 * nx - 2.2 * ny) + 1.4 * depth)
+      + .30 * Math.cos(9.0 * nx - 3.4 * ny + 2.1 * depth + 1.8 * Math.sin(4.1 * ny))
+      + .18 * Math.sin(13.6 * nx + 10.2 * ny + 2.5 * Math.sin(3.8 * nx));
+    const swell = clamp((current + 1) / 2);
+    const light = clamp((-.53 * nx + .61 * ny + .59 * depth + 1) / 2);
+    const density = clamp(.32 + .72 * swell + .32 * (1 - light));
+    const size = Math.round((.46 + .57 * density) * (.70 + .30 * limb) * 100) / 100;
+    const opacity = Math.round((.42 + .52 * density) * (.55 + .45 * limb) * 100) / 100;
+    dots.push({ x, y, size, opacity });
   }
   return dots;
 }

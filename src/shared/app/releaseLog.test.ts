@@ -68,18 +68,21 @@ describe("值班记录事实与原创封面", () => {
     expect(() => readVersionEntry("## [1.0.0]\n## [1.0.0]", "1.0.0")).toThrow("Duplicate version entry");
   });
 
-  test("海洋点阵确定、边缘稀疏淡出、所有点限于球体，不存在椭圆轨道", () => {
+  test("海洋星球使用密集确定性点阵塑造体积，边缘渐细而非硬轮廓", () => {
     const dots = oceanPlanetDots();
     expect(oceanPlanetDots()).toEqual(dots);
-    expect(dots.length).toBeGreaterThan(1000);
-    const core = dots.filter(p => Math.hypot(p.x, p.y) < 22 * 3.15 * .80);
-    const edge = dots.filter(p => Math.hypot(p.x, p.y) > 22 * 3.15);
-    expect(edge.length).toBeGreaterThan(0);
-    expect(edge.length).toBeLessThan(core.length / 5);
-    expect(Math.max(...edge.map(p => p.opacity))).toBeLessThan(Math.max(...core.map(p => p.opacity)));
-    expect(new Set(dots.map(p => p.size)).size).toBeGreaterThan(3);
+    expect(dots.length).toBeGreaterThan(3200);
+    const core = dots.filter(p => Math.hypot(p.x, p.y) < 60);
+    const edge = dots.filter(p => Math.hypot(p.x, p.y) > 66);
+    expect(edge.length).toBeGreaterThan(180);
+    const mean = (points: typeof dots, key: "size" | "opacity") => points.reduce((sum, p) => sum + p[key], 0) / points.length;
+    expect(mean(edge, "size")).toBeLessThan(mean(core, "size"));
+    expect(mean(edge, "opacity")).toBeLessThan(mean(core, "opacity"));
+    expect(new Set(dots.map(p => p.size)).size).toBeGreaterThan(20);
     for (const p of dots) {
-      expect(Math.hypot(p.x, p.y)).toBeLessThanOrEqual(22 * 3.15 * 1.09 + 1e-9);
+      expect(Math.hypot(p.x, p.y)).toBeLessThanOrEqual(70 + 1e-9);
+      expect(p.size).toBeGreaterThan(.3);
+      expect(p.size).toBeLessThan(1.1);
       expect(p.opacity).toBeGreaterThan(0);
       expect(p.opacity).toBeLessThanOrEqual(1);
     }
