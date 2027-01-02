@@ -171,13 +171,16 @@ private struct RasterDiagnostic: Encodable {
     var displaySize: [Double?]? = nil
     var expectedDisplaySize: [Int]? = nil
     var pixelTarget: [Int]? = nil
-    var targetRect: [Double?]? = nil
+    var targetRect: [Double?]? = nil // actual bitmap pixel rectangle
+    var logicalDrawingTarget: [Double?]? = nil
+    var bitmapScale: [Double?]? = nil
     var initialCTM: [Double?]? = nil
+    var scaledCTM: [Double?]? = nil
     var drawingTransform: [Double?]? = nil
     var fullCTM: [Double?]? = nil
     var determinant: Double? = nil
     var rawCorners: [[Double?]]? = nil
-    var drawingCorners: [[Double?]]? = nil
+    var drawingCorners: [[Double?]]? = nil // logical drawing transform, before bitmap scale
     var actualCorners: [[Double?]]? = nil
     var expectedCorners: [[Double?]]? = nil
     var cornerMatches: [Bool]? = nil
@@ -320,8 +323,21 @@ private func rasterize(_ page: CGPDFPage, spec: ScanSpec, authored: Raster, diag
     diagnostic.stage = "transform"
     context.interpolationQuality = .none
     diagnostic.initialCTM = diagnosticAffine(context.ctm)
-    let drawing = page.getDrawingTransform(.cropBox, rect: target, rotate: 0, preserveAspectRatio: true)
+    // The real macOS 15 Intel and arm64 probe centered A at its original
+    // 440 x 300 size when asked for an 880 x 600 target. Do not assume the
+    // PDF drawing transform enlarges to bitmap pixel dimensions. Ask for
+    // the rotation-aware logical display rectangle and make the DPI scale
+    // explicit. Concatenation order matters: raw PDF -> logical -> pixels.
+    let logical = CGRect(x: 0, y: 0, width: w, height: h)
+    let scaleX = CGFloat(context.width) / logical.width
+    let scaleY = CGFloat(context.height) / logical.height
+    diagnostic.logicalDrawingTarget = diagnosticRect(logical)
+    diagnostic.bitmapScale = [finite(scaleX), finite(scaleY)]
+    guard scaleX.isFinite, scaleY.isFinite, scaleX > 0, scaleY > 0 else { throw PDFProbeFailure.rasterTransform }
+    let drawing = page.getDrawingTransform(.cropBox, rect: logical, rotate: 0, preserveAspectRatio: true)
     diagnostic.drawingTransform = diagnosticAffine(drawing)
+    context.scaleBy(x: scaleX, y: scaleY)
+    diagnostic.scaledCTM = diagnosticAffine(context.ctm)
     context.concatenate(drawing)
     let actualCTM = context.ctm
     let affine = [actualCTM.a, actualCTM.b, actualCTM.c, actualCTM.d, actualCTM.tx, actualCTM.ty]
