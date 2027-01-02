@@ -13,6 +13,7 @@ import Foundation
 
 private enum PDFProbeFailure: String, Error {
     case fixture, rasterGeometry, rasterMismatch, unsupportedLanguage, selection, observationMismatch
+    case rasterBoxes, rasterDimensions, rasterTransform, rasterCorners
 }
 
 private struct Marker {
@@ -154,6 +155,34 @@ private struct RenderReport: Encodable {
     let markerInkOverlap: [Double]
 }
 
+// Only fixed synthetic fixture geometry. Optional values remain absent until a
+// stage is reached; non-finite numeric components become JSON null rather than
+// preventing the HOLD report from being encoded.
+private struct RasterDiagnostic: Encodable {
+    let page: Int
+    var stage = "started"
+    var rotation: Int? = nil
+    var expectedRotation: Int? = nil
+    var mediaBox: [Double?]? = nil
+    var rawCropBox: [Double?]? = nil // CGPDFPage API crop, before intersection
+    var effectiveCropBox: [Double?]? = nil
+    var expectedMediaBox: [Double?]? = nil
+    var expectedCropBox: [Double?]? = nil
+    var displaySize: [Double?]? = nil
+    var expectedDisplaySize: [Int]? = nil
+    var pixelTarget: [Int]? = nil
+    var targetRect: [Double?]? = nil
+    var initialCTM: [Double?]? = nil
+    var drawingTransform: [Double?]? = nil
+    var fullCTM: [Double?]? = nil
+    var determinant: Double? = nil
+    var rawCorners: [[Double?]]? = nil
+    var drawingCorners: [[Double?]]? = nil
+    var actualCorners: [[Double?]]? = nil
+    var expectedCorners: [[Double?]]? = nil
+    var cornerMatches: [Bool]? = nil
+}
+
 private struct PDFObservation: Encodable {
     let text: String
     let confidence: Float
@@ -180,6 +209,7 @@ private struct PDFReport: Encodable {
     let supportedLanguages: [String]
     let selectedPages: [Int]
     let renderedPages: [RenderReport]
+    let rasterDiagnostics: [RasterDiagnostic]
     let recognitionAttemptedPages: [Int]
     let recognitionPages: [RecognitionPage]
     let reason: String?
@@ -189,13 +219,21 @@ private func numbers(_ rect: CGRect) -> [Double] {
     [Double(rect.minX), Double(rect.minY), Double(rect.width), Double(rect.height)]
 }
 private func point(_ p: CGPoint) -> [Double] { [Double(p.x), Double(p.y)] }
+private func finite(_ value: CGFloat) -> Double? { value.isFinite ? Double(value) : nil }
+private func diagnosticRect(_ rect: CGRect) -> [Double?] {
+    [rect.minX, rect.minY, rect.width, rect.height].map(finite)
+}
+private func diagnosticAffine(_ transform: CGAffineTransform) -> [Double?] {
+    [transform.a, transform.b, transform.c, transform.d, transform.tx, transform.ty].map(finite)
+}
+private func diagnosticPoint(_ p: CGPoint) -> [Double?] { [finite(p.x), finite(p.y)] }
 private func area(_ rect: CGRect) -> CGFloat { rect.isNull || rect.isEmpty ? 0 : rect.width * rect.height }
 
 private func near(_ actual: CGPoint, _ expected: CGPoint) -> Bool {
     abs(actual.x - expected.x) < 0.01 && abs(actual.y - expected.y) < 0.01
 }
 
-private func checkCorners(_ transform: CGAffineTransform, crop: CGRect, spec: ScanSpec, width: Int, height: Int) throws {
+private func checkCorners(_ transform: CGAffineTransform, drawing: CGAffineTransform, crop: CGRect, spec: ScanSpec, width: Int, height: Int, diagnostic: inout RasterDiagnostic) throws {
     let raw = [CGPoint(x: crop.minX, y: crop.minY), CGPoint(x: crop.maxX, y: crop.minY),
                CGPoint(x: crop.maxX, y: crop.maxY), CGPoint(x: crop.minX, y: crop.maxY)]
     let w = CGFloat(width), h = CGFloat(height)
@@ -204,8 +242,15 @@ private func checkCorners(_ transform: CGAffineTransform, crop: CGRect, spec: Sc
     let expected = spec.page == 1
         ? [CGPoint(x: 0, y: 0), CGPoint(x: w, y: 0), CGPoint(x: w, y: h), CGPoint(x: 0, y: h)]
         : [CGPoint(x: 0, y: h), CGPoint(x: 0, y: 0), CGPoint(x: w, y: 0), CGPoint(x: w, y: h)]
-    guard zip(raw, expected).allSatisfy({ near($0.0.applying(transform), $0.1) })
-    else { throw PDFProbeFailure.rasterGeometry }
+    let actual = raw.map { $0.applying(transform) }
+    let matches = zip(actual, expected).map { near($0.0, $0.1) }
+    diagnostic.rawCorners = raw.map(diagnosticPoint)
+    diagnostic.drawingCorners = raw.map { diagnosticPoint($0.applying(drawing)) }
+    diagnostic.actualCorners = actual.map(diagnosticPoint)
+    diagnostic.expectedCorners = expected.map(diagnosticPoint)
+    diagnostic.cornerMatches = matches
+    // Same four exact checks and tolerance; diagnostics never turn HOLD into PASS.
+    guard matches.allSatisfy({ $0 }) else { throw PDFProbeFailure.rasterCorners }
 }
 
 // An independent dark-ink overlap oracle compares the actual PDF raster to the
@@ -244,32 +289,64 @@ private func checkRaster(_ actual: Raster, _ authored: Raster, spec: ScanSpec) t
     }
 }
 
-private func rasterize(_ page: CGPDFPage, spec: ScanSpec, authored: Raster) throws -> (Raster, CGAffineTransform, RenderReport) {
+private func rasterize(_ page: CGPDFPage, spec: ScanSpec, authored: Raster, diagnostic: inout RasterDiagnostic) throws -> (Raster, CGAffineTransform, RenderReport) {
+    diagnostic.stage = "boxes"
     let media = page.getBoxRect(.mediaBox)
-    let crop = page.getBoxRect(.cropBox).intersection(media)
+    let rawCrop = page.getBoxRect(.cropBox)
+    let crop = rawCrop.intersection(media)
     let rotation = Int(page.rotationAngle)
     let expectedMedia = spec.page == 1 ? CGRect(x: 0, y: 0, width: 440, height: 300) : CGRect(x: 0, y: 0, width: 430, height: 630)
     let expectedCrop = spec.page == 1 ? expectedMedia : CGRect(x: 47, y: 67, width: 300, height: 500)
-    guard media == expectedMedia, crop == expectedCrop, rotation == (spec.page == 1 ? 0 : 90) else { throw PDFProbeFailure.rasterGeometry }
+    diagnostic.rotation = rotation
+    diagnostic.expectedRotation = spec.page == 1 ? 0 : 90
+    diagnostic.mediaBox = diagnosticRect(media)
+    diagnostic.rawCropBox = diagnosticRect(rawCrop)
+    diagnostic.effectiveCropBox = diagnosticRect(crop)
+    diagnostic.expectedMediaBox = diagnosticRect(expectedMedia)
+    diagnostic.expectedCropBox = diagnosticRect(expectedCrop)
+    guard media == expectedMedia, crop == expectedCrop, rotation == (spec.page == 1 ? 0 : 90) else { throw PDFProbeFailure.rasterBoxes }
     // Effective crop and existing PDF rotation determine the actual raster size.
     let w = rotation == 90 ? crop.height : crop.width
     let h = rotation == 90 ? crop.width : crop.height
-    guard w == CGFloat(spec.width), h == CGFloat(spec.height) else { throw PDFProbeFailure.rasterGeometry }
+    diagnostic.stage = "dimensions"
+    diagnostic.displaySize = [finite(w), finite(h)]
+    diagnostic.expectedDisplaySize = [spec.width, spec.height]
+    guard w == CGFloat(spec.width), h == CGFloat(spec.height) else { throw PDFProbeFailure.rasterDimensions }
+    diagnostic.stage = "bitmap"
     let context = try rgbBitmap(width: Int(w) * renderScale, height: Int(h) * renderScale)
     let target = CGRect(x: 0, y: 0, width: CGFloat(context.width), height: CGFloat(context.height))
+    diagnostic.pixelTarget = [context.width, context.height]
+    diagnostic.targetRect = diagnosticRect(target)
+    diagnostic.stage = "transform"
     context.interpolationQuality = .none
-    context.concatenate(page.getDrawingTransform(.cropBox, rect: target, rotate: 0, preserveAspectRatio: true))
+    diagnostic.initialCTM = diagnosticAffine(context.ctm)
+    let drawing = page.getDrawingTransform(.cropBox, rect: target, rotate: 0, preserveAspectRatio: true)
+    diagnostic.drawingTransform = diagnosticAffine(drawing)
+    context.concatenate(drawing)
     let actualCTM = context.ctm
     let affine = [actualCTM.a, actualCTM.b, actualCTM.c, actualCTM.d, actualCTM.tx, actualCTM.ty]
+    diagnostic.fullCTM = diagnosticAffine(actualCTM)
+    diagnostic.determinant = finite(actualCTM.a * actualCTM.d - actualCTM.b * actualCTM.c)
     guard affine.allSatisfy({ $0.isFinite }),
-          abs(actualCTM.a * actualCTM.d - actualCTM.b * actualCTM.c) > 0.001 else { throw PDFProbeFailure.rasterGeometry }
-    try checkCorners(actualCTM, crop: crop, spec: spec, width: context.width, height: context.height)
+          abs(actualCTM.a * actualCTM.d - actualCTM.b * actualCTM.c) > 0.001 else { throw PDFProbeFailure.rasterTransform }
+    diagnostic.stage = "corners"
+    try checkCorners(actualCTM, drawing: drawing, crop: crop, spec: spec, width: context.width, height: context.height, diagnostic: &diagnostic)
+    diagnostic.stage = "raster"
     context.drawPDFPage(page)
     let raster = try snapshot(context)
     let overlap = try checkRaster(raster, authored, spec: spec)
+    diagnostic.stage = "complete"
     return (raster, actualCTM, RenderReport(page: spec.page, rotation: rotation, mediaBox: numbers(media),
                                           effectiveCropBox: numbers(crop), pixels: [raster.width, raster.height],
                                           pdfToPixel: affine.map { Double($0) }, markerInkOverlap: overlap))
+}
+
+// Preserve partial diagnostics even if the selected page throws before render.
+private func recordedRaster(_ page: CGPDFPage, spec: ScanSpec, authored: Raster,
+                            diagnostics: inout [RasterDiagnostic]) throws -> (Raster, CGAffineTransform, RenderReport) {
+    var diagnostic = RasterDiagnostic(page: spec.page)
+    defer { diagnostics.append(diagnostic) }
+    return try rasterize(page, spec: spec, authored: authored, diagnostic: &diagnostic)
 }
 
 @available(macOS 10.15, *)
@@ -317,6 +394,7 @@ private struct PDFRecognitionProbe {
         guard CommandLine.arguments.count == 1 else { exit(2) }
         let os = ProcessInfo.processInfo.operatingSystemVersionString
         var rendered: [RenderReport] = [], attempted: [Int] = [], recognized: [RecognitionPage] = []
+        var diagnostics: [RasterDiagnostic] = []
         var revision: Int? = nil, supported: [String] = []
         let selected = [2]
         var status = "HOLD", reason: String? = nil
@@ -331,9 +409,10 @@ private struct PDFRecognitionProbe {
                 guard let provider = CGDataProvider(data: data as CFData), let document = CGPDFDocument(provider),
                       document.numberOfPages == 2, let pageA = document.page(at: 1), let pageB = document.page(at: 2)
                 else { throw PDFProbeFailure.fixture }
-                let control = try rasterize(pageA, spec: scanA, authored: a)
-                let selectedRaster = try rasterize(pageB, spec: scanB, authored: b)
-                rendered = [control.2, selectedRaster.2]
+                let control = try recordedRaster(pageA, spec: scanA, authored: a, diagnostics: &diagnostics)
+                rendered.append(control.2)
+                let selectedRaster = try recordedRaster(pageB, spec: scanB, authored: b, diagnostics: &diagnostics)
+                rendered.append(selectedRaster.2)
                 // A is a raster-only control. The helper is invoked exactly once,
                 // on B, for the only selected page; no recognition of A takes place.
                 guard selected == [2] else { throw PDFProbeFailure.selection }
@@ -350,7 +429,7 @@ private struct PDFRecognitionProbe {
             reason = "unsupported-macos-version"
         }
         let report = PDFReport(operatingSystem: os, status: status, revision: revision, supportedLanguages: supported,
-                               selectedPages: selected, renderedPages: rendered, recognitionAttemptedPages: attempted,
+                               selectedPages: selected, renderedPages: rendered, rasterDiagnostics: diagnostics, recognitionAttemptedPages: attempted,
                                recognitionPages: recognized, reason: reason)
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys]
