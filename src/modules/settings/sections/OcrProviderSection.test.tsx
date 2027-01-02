@@ -45,6 +45,67 @@ describe("OcrProviderSection", () => {
     expect(invoke).not.toHaveBeenCalled();
   });
 
+  test("mirror only saves explicitly, native selection cancellation and failure are visible", async () => {
+    vi.stubGlobal("__TAURI_INTERNALS__", {});
+    const initial = createDefaultAppSettings();
+    vi.mocked(invoke).mockImplementation(async command => {
+      if (command === "read_app_settings") return {} as never;
+      if (command === "ocr_setup_status") return { python: "/fixture/python", deps_ok: false, models: [], missing_dependencies: [], models_ok: false, ready: false } as never;
+      if (command === "ocr_setup_import_models") return false as never;
+      throw Error("unexpected IPC");
+    });
+    const user = userEvent.setup();
+    const { lastChange } = mount(initial);
+    await user.click(screen.getByText("高级配置"));
+    const field = screen.getByLabelText("模型下载地址前缀");
+    await user.type(field, "http://mirror.example.test");
+    await user.click(screen.getByRole("button", { name: "保存高级配置" }));
+    expect(screen.getByRole("status")).toHaveTextContent("HTTPS");
+    expect(lastChange).not.toHaveBeenCalled();
+    await user.clear(field);
+    await user.type(field, "https://mirror.example.test/models");
+    expect(screen.getByRole("button", { name: "从本地文件安装" })).toBeDisabled();
+    await user.click(screen.getByRole("button", { name: "保存高级配置" }));
+    expect(lastChange.mock.calls.at(-1)?.[0].ocrModelDownloadPrefix).toBe("https://mirror.example.test/models");
+    // Host readback still reflects the old settings, so neither picker nor installation can run.
+    await user.click(screen.getByRole("button", { name: "从本地文件安装" }));
+    await waitFor(() => expect(screen.getByRole("status")).toHaveTextContent("尚未确认落盘"));
+    expect(invoke).not.toHaveBeenCalledWith("ocr_setup_import_models");
+    expect(vi.mocked(invoke).mock.calls.some(([command]) => command === "ocr_setup_start")).toBe(false);
+  });
+
+  test("native picker uses no file path IPC; cancellation and host failure do not report success", async () => {
+    vi.stubGlobal("__TAURI_INTERNALS__", {});
+    let outcome: "cancel" | "failed" | "done" = "cancel";
+    vi.mocked(invoke).mockImplementation(async command => {
+      if (command === "read_app_settings") return {} as never;
+      if (command === "ocr_setup_status") return { python: "/fixture/python", deps_ok: false, models: [], missing_dependencies: [], models_ok: false, ready: false } as never;
+      if (command === "ocr_setup_import_models") {
+        if (outcome === "failed") throw "模型 SHA-256 校验失败";
+        return (outcome === "done") as never;
+      }
+      throw Error("unexpected IPC");
+    });
+    const user = userEvent.setup();
+    mount();
+    await user.click(screen.getByText("高级配置"));
+    await user.click(screen.getByRole("button", { name: "从本地文件安装" }));
+    await waitFor(() => expect(screen.getByRole("status")).toHaveTextContent("已取消"));
+    expect(invoke).toHaveBeenCalledWith("ocr_setup_import_models");
+    outcome = "failed";
+    await user.click(screen.getByRole("button", { name: "从本地文件安装" }));
+    await waitFor(() => expect(screen.getByRole("status")).toHaveTextContent("SHA-256 校验失败"));
+    const updated = vi.fn();
+    window.addEventListener("faropdf:ocr-models-imported", updated);
+    try {
+      outcome = "done";
+      await user.click(screen.getByRole("button", { name: "从本地文件安装" }));
+      await waitFor(() => expect(screen.getByRole("status")).toHaveTextContent("模型已导入"));
+      expect(updated).toHaveBeenCalledTimes(1);
+    } finally { window.removeEventListener("faropdf:ocr-models-imported", updated); }
+    expect(vi.mocked(invoke).mock.calls.some(([command]) => command === "ocr_setup_start")).toBe(false);
+  });
+
   test("persists pending selection, explicit config save and switching with all existing refs retained", async () => {
     const user = userEvent.setup();
     const initial = createDefaultAppSettings();
@@ -100,7 +161,7 @@ describe("OcrProviderSection", () => {
     mount();
     await waitFor(() => expect(screen.getByLabelText("本机环境状态")).toHaveTextContent("已就绪"));
     expect(invoke).toHaveBeenCalledWith("ocr_setup_status");
-    expect(invoke).not.toHaveBeenCalledWith("ocr_setup_start");
+    expect(vi.mocked(invoke).mock.calls.some(([command]) => command === "ocr_setup_start")).toBe(false);
   });
 
   test("keychain late response updates captured provider only after changing default", async () => {
