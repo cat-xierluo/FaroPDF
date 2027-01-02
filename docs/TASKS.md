@@ -120,11 +120,11 @@ FaroPDF 特定的额外约束（不在 skill 里、必须保留）：
 | ISS-UX-14 | REVIEW | 设置页 UI 统一与尺寸收敛，重排 OCR 服务设置层级（#111 已关闭；#116 落地，隐藏 WKWebView 验证通过，待用户体验） |
 | ISS-UX-15 | DONE | OCR 内置化：内置双层 PDF 与纠偏能力，默认仅 RapidOCR |
 | ISS-UX-16 | REVIEW | 首次 OCR 的模块下载：引导、进度、校验与离线安装；干净 venv 完整安装链路已隐窗验证 |
-| ISS-UX-18 | TODO（#133） | 应用内真实升级链路验证：发现新版本 → 下载 → 验签 → 替换 → 重启（含失败恢复） |
+| ISS-UX-18 | REVIEW（#133 已关闭） | 应用内真实升级链路验证宿主：阶段一合成契约已合并（#144）；真实下载→替换→重启链路 NOT_VERIFIED，待用户在下一个版本确认 |
 | ISS-UX-19 | TODO（#134） | 首次 OCR 模块安装在 Windows / Intel macOS / Python ≤ 3.10 的分档验证与 CI 覆盖 |
-| ISS-UX-20 | REVIEW（#135，#145 已合并） | OCR 离线模型导入与镜像字段已合并并隐窗验证；真实三份模型导入、镜像网络下载与整批崩溃原子性 NOT_VERIFIED |
+| ISS-UX-20 | REVIEW（#135 已关闭） | OCR 离线模型导入与镜像字段已合并并隐窗验证（#145）；真实三份模型导入、镜像网络下载与整批崩溃原子性 NOT_VERIFIED |
 | ISS-UX-21 | DONE（#136，#143） | 直接接线控件纳入命令目录；隐窗验证缩放接线与批注右栏不回归 |
-| ISS-UX-22 | TODO（#137） | 联网 OCR 真实 provider 调用验证（PaddleOCR / MinerU，含失败路径） |
+| ISS-UX-22 | REVIEW（#137 已关闭） | 联网 OCR provider 协议层验证脚本已合并（#141）；真实 PaddleOCR/MinerU 成功记录 NOT_VERIFIED，待用户在有凭证的机器回填 |
 | ISS-UX-23 | TODO（#138） | rapidocr 传递依赖哈希锁（pip --require-hashes 全树分平台锁） |
 | ISS-UX-24 | REVIEW（#148，#158 已合并） | 六节点埋点与 Chromium 合成卷宗基线已合并；隐藏 WKWebView 真实基线采集待跑，优化项待基线数据 |
 | ISS-UX-25 | TODO（#149，PR #157 待修） | 本地复核发现 fit-page 默认下 A4 文字仅 8.7px 不可选、pointer down 触发 20px 位移；建议默认改 continuous + fit-width，见 PR 评论 |
